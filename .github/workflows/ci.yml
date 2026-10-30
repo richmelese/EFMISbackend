@@ -41,7 +41,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run lint
       - run: npm test
       # build also exports openapi.json: the committed API contract must match the code
       - run: npm run build

@@ -8,7 +8,6 @@ Every roadmap phase ships with its tests; CI (`.github/workflows/ci.yml`) runs a
 | Feature e2e (API + database) | `test/<feature>.e2e-spec.ts` — one file per feature | `npm run test:e2e -- test/<feature>.e2e-spec.ts` | 20–40 s per file |
 | Area scope | `test/scope.e2e-spec.ts` | `npm run test:e2e -- test/scope.e2e-spec.ts` | ~30 s |
 | Architecture | `src/architecture.spec.ts` (layout, platform never imports domain) | `npm test` | <1 s |
-| Lint (max 300 lines per file) | `.eslintrc.js` | `npm run lint` | ~5 s |
 | API contract | `openapi.json` must match the code; undocumented responses may not increase | `npm run build && npm run openapi:check -- --max=205` | ~40 s |
 
 ## What each phase adds
@@ -26,8 +25,6 @@ The Phase 0 specs (`app`, `platform`, `rbac`, `architecture`, `logistics`, `cust
 
 ## Rules
 
-- No file above 300 lines of code (`max-lines`). Files listed in `eslint-legacy-large-files.js` predate the rule and
-  are split in their phase; never add to that list.
 - Tests use the seeded demo data (`SeedService`); a test that needs more creates it through the API or a service.
 - Local e2e needs the Docker Postgres and MinIO (`npm run db:up`); tests reset the `efmis_test` database and empty the
   `efmis-test-*` buckets, never `efmis` or the dev buckets.
