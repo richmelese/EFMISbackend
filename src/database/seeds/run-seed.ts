@@ -7,6 +7,7 @@ import { SeedService } from './seed.service';
 
 async function main() {
   process.env.SCHEDULER_ENABLED = 'false';
+  process.env.OUTBOX_POLL_MS = '0'; // no background sending from a CLI (and no polling while reset drops the tables)
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn', 'log'] });
   const seeder = app.get(SeedService);
   if (process.argv.includes('--reset')) {
