@@ -1,9 +1,10 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, Min, MinLength, ValidateNested
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested
 } from 'class-validator';
 import { RULES } from '../../../common/constants/rules';
+import { IRRIGATION_TYPES } from '../entities/farm.entity';
 import { PageQueryDto } from '../../../common/dto/pagination.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -29,6 +30,30 @@ export class GpsDto {
   @ApiProperty({ example: 39.27 }) @IsNumber() @Min(33) @Max(48) lng: number;
 }
 
+/** One farm (land certificate, size, tenure, irrigation, GPS, previous-season crops). */
+export class FarmInputDto {
+  @ApiProperty({ example: 'NRLAIS-OR-AD-99001-2025' }) @Transform(trim) @IsString() @MinLength(3) @MaxLength(60) landCertNumber: string;
+  @ApiProperty({ example: 1.25, description: 'Hectares, 2 decimals' }) @Type(() => Number) @IsNumber() sizeHa: number;
+  @ApiPropertyOptional({ enum: RULES.landTenures }) @IsOptional() @IsIn(RULES.landTenures) tenure?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() irrigation?: boolean;
+  @ApiPropertyOptional({ enum: IRRIGATION_TYPES }) @IsOptional() @IsIn(IRRIGATION_TYPES) irrigationType?: string;
+  @ApiPropertyOptional({ example: 'Awash River Basin Canal' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(120) irrigationDetail?: string;
+  @ApiPropertyOptional({ type: () => GpsDto }) @IsOptional() @ValidateNested() @Type(() => GpsDto) gps?: GpsDto;
+  @ApiPropertyOptional({ type: [String], description: 'Crops grown in the previous season' }) @IsOptional() @IsArray() @IsString({ each: true }) crops?: string[];
+}
+
+/** Farm edit (the land certificate is fixed: remove the farm and add a new one instead). */
+export class UpdateFarmDto extends PartialType(OmitType(FarmInputDto, ['landCertNumber'] as const)) {
+  @ApiPropertyOptional({ description: 'Optimistic concurrency: the farm version last read by the client' })
+  @IsOptional()
+  @IsInt()
+  version?: number;
+}
+
+export class RemoveFarmDto {
+  @ApiProperty({ example: 'Plot sold to a neighbour' }) @IsString() @MinLength(3) reason: string;
+}
+
 /** REQ-1.1-001 farmer registration (DA screen). Business-rule checks (phone format, farm size, name) run in the service. */
 export class RegisterFarmerDto {
   @ApiProperty({ example: 'Abebe' }) @Transform(trim) @IsString() @MinLength(1) firstName: string;
@@ -47,12 +72,14 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() cooperativeMember?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() cooperative?: string;
   @ApiPropertyOptional({ example: 'KEB-01' }) @IsOptional() @IsString() kebeleId?: string;
-  @ApiProperty({ example: 'NRLAIS-OR-AD-99001-2025' }) @Transform(trim) @IsString() @MinLength(3) landCertNumber: string;
-  @ApiProperty({ example: 3.75 }) @Type(() => Number) @IsNumber() farmSizeHa: number;
+  // First farm (more farms are added on the farmer profile)
+  @ApiProperty({ example: 'NRLAIS-OR-AD-99001-2025' }) @Transform(trim) @IsString() @MinLength(3) @MaxLength(60) landCertNumber: string;
+  @ApiProperty({ example: 3.75, description: 'Hectares, 2 decimals' }) @Type(() => Number) @IsNumber() farmSizeHa: number;
   @ApiPropertyOptional({ enum: RULES.landTenures }) @IsOptional() @IsIn(RULES.landTenures) landTenure?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() irrigationAccess?: boolean;
-  @ApiPropertyOptional() @IsOptional() @IsString() irrigationType?: string;
-  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @IsString({ each: true }) crops?: string[];
+  @ApiPropertyOptional({ description: 'River, Dam, Well, Other, or a free-text source (kept as detail)' }) @IsOptional() @IsString() irrigationType?: string;
+  @ApiPropertyOptional({ example: 'Awash River Basin Canal' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(120) irrigationDetail?: string;
+  @ApiPropertyOptional({ type: [String], description: 'Crops grown in the previous season' }) @IsOptional() @IsArray() @IsString({ each: true }) crops?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() targetCrop?: string;
   @ApiPropertyOptional({ example: 'Meher 2026' }) @IsOptional() @IsString() season?: string;
   @ApiPropertyOptional({ type: [DemandLineDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => DemandLineDto) demands?: DemandLineDto[];
@@ -66,7 +93,10 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional({ example: '2026-08-25 08:00:00' }) @IsOptional() @IsString() clientTimestamp?: string;
 }
 
-/** Editable fields of a pending record (identity, land certificate and kebele are fixed). */
+/**
+ * Editable fields of a pending record (identity, land certificate and kebele are fixed). The farm fields (farmSizeHa,
+ * landTenure, irrigation, gps, crops) edit the farmer's only farm; with several farms, edit each farm instead.
+ */
 export class UpdateFarmerDto extends PartialType(OmitType(RegisterFarmerDto, ['firstName', 'landCertNumber', 'faydaId', 'kebeleId'] as const)) {
   @ApiPropertyOptional({ description: 'Optimistic concurrency: the version last read by the client' })
   @IsOptional()
@@ -79,7 +109,10 @@ export class DeleteFarmerDto {
 }
 
 export class ListFarmersQueryDto extends PageQueryDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() q?: string;
+  @ApiPropertyOptional({ description: 'Name, farmer id, Fayda id, land certificate, phone or kebele (contains)' }) @IsOptional() @IsString() q?: string;
+  @ApiPropertyOptional({ description: 'Unit on the unit tree; farmers in it and below' }) @IsOptional() @IsString() unitId?: string;
+  @ApiPropertyOptional({ enum: ['VERIFIED_ACTIVE', 'FAYDA_VERIFICATION_PENDING'] }) @IsOptional() @IsString() faydaStatus?: string;
+  @ApiPropertyOptional({ enum: RULES.genders }) @IsOptional() @IsString() gender?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() kebeleId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() woredaId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() regionId?: string;
@@ -91,9 +124,12 @@ export class ListFarmersQueryDto extends PageQueryDto {
   @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsString() order?: string;
 }
 
-export class CheckDuplicateQueryDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() faydaId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() landCertNumber?: string;
+/** POST /farmers/lookup: what the DA has typed so far (any of the three). */
+export class FarmerLookupDto {
+  @ApiPropertyOptional({ example: 'FAN-9482-1049-3821' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(40) faydaId?: string;
+  @ApiPropertyOptional({ example: 'NRLAIS-OR-AD-99001-2025' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(60) landCertNumber?: string;
+  @ApiPropertyOptional({ description: 'Kebele being registered in (default: your own kebele); decides "registered elsewhere" in ATI', example: 'KEB-01' })
+  @IsOptional() @IsString() kebeleId?: string;
 }
 
 export class SyncRecordDto {

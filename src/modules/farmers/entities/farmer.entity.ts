@@ -9,14 +9,18 @@ import {
   VersionColumn,
 } from "typeorm";
 import { FarmerDemand } from "./farmer-demand.entity";
+import { Farm } from "./farm.entity";
 
 /**
- * Farmer registry record (REQ-1.1-001). One record per farmer per season.
+ * Farmer registry record (REQ-1.1-001): identity, contact and location; land lives in `farms`.
+ * Season, approval and demand fields stay here until Phase 3 moves them to demand submissions (one record per farmer
+ * per season until then).
  * approvalLevel values: 'Pending Kebele Review' | 'Kebele Approved • Forwarded to Woreda' | 'Returned for Revision' |
  * 'Rejected by Kebele' | 'Partially Approved • Revision Requested' | 'Woreda Approved' | 'Zone Approved' | 'Region Approved'
  */
 @Entity("farmers")
 @Index(["kebeleId"])
+@Index("IDX_farmers_admin_unit_id", ["adminUnitId"])
 @Index(["regionId"])
 export class Farmer {
   /** FARM-YYYY-XXXXX */
@@ -52,6 +56,18 @@ export class Farmer {
   })
   faydaStatus: string;
 
+  /** The farmer's record in the ATI national farmer registry (REQ-1.5-003) */
+  @Index("uq_farmers_ati_active", {
+    unique: true,
+    where: "ati_farmer_id IS NOT NULL AND deleted = false",
+  })
+  @Column({ type: "varchar", length: 40, nullable: true })
+  atiFarmerId: string | null;
+
+  /** LINKED | NOT_FOUND | PENDING (registry unavailable) | NOT_CHECKED (registered before the check existed) */
+  @Column({ type: "varchar", length: 20, default: "NOT_CHECKED" })
+  atiStatus: string;
+
   @Column({ type: "varchar", length: 40, nullable: true }) nationalIdNumber:
     | string
     | null;
@@ -73,13 +89,23 @@ export class Farmer {
     | string
     | null;
 
+  /** The farmer's kebele on the unit tree (scope); the legacy chain below is derived from it */
+  @Column({ type: "varchar", length: 40 }) adminUnitId: string;
+
+  /** Region or city administration */
   @Column({ type: "varchar", length: 40 }) regionId: string;
-  @Column({ type: "varchar", length: 40 }) zoneId: string;
+  /** Null under a special woreda or a city administration */
+  @Column({ type: "varchar", length: 40, nullable: true }) zoneId:
+    | string
+    | null;
+  /** Woreda or special woreda */
   @Column({ type: "varchar", length: 40 }) woredaId: string;
   @Column({ type: "varchar", length: 40 }) kebeleId: string;
   /** Denormalised display names (frontend shape) */
   @Column({ type: "varchar", length: 160 }) region: string;
-  @Column({ type: "varchar", length: 160 }) zone: string;
+  @Column({ type: "varchar", length: 160, nullable: true }) zone:
+    | string
+    | null;
   @Column({ type: "varchar", length: 160 }) woreda: string;
   @Column({ type: "varchar", length: 160 }) kebele: string;
 
@@ -87,22 +113,6 @@ export class Farmer {
     | string
     | null;
 
-  @Index("uq_farmers_land_cert_active", {
-    unique: true,
-    where: "deleted = false",
-  })
-  @Column({ type: "varchar", length: 60 })
-  landCertNumber: string;
-
-  @Column({ type: "boolean", default: false }) landCertVerified: boolean;
-  @Column({ type: "double precision" }) farmSizeHa: number;
-  @Column({ type: "varchar", length: 120, nullable: true }) irrigationAccess:
-    | string
-    | null;
-  @Column({ type: "varchar", length: 20, nullable: true }) landTenure:
-    | string
-    | null;
-  @Column({ type: "jsonb", default: () => `'[]'` }) crops: string[];
   @Column({ type: "varchar", length: 120, nullable: true }) targetCrop:
     | string
     | null;
@@ -133,8 +143,6 @@ export class Farmer {
   approvalLevel: string;
 
   @Column({ type: "text", nullable: true }) notes: string | null;
-  @Column({ type: "double precision", nullable: true }) gpsLat: number | null;
-  @Column({ type: "double precision", nullable: true }) gpsLng: number | null;
   @Column({ type: "boolean", default: false }) consentGiven: boolean;
 
   /** ONLINE | OFFLINE_SYNC */
@@ -155,6 +163,9 @@ export class Farmer {
   @Column({ type: "boolean", default: false }) deleted: boolean;
   @CreateDateColumn({ type: "timestamptz" }) createdAt: Date;
   @UpdateDateColumn({ type: "timestamptz" }) updatedAt: Date;
+
+  @OneToMany(() => Farm, (f) => f.farmer)
+  farms: Farm[];
 
   @OneToMany(() => FarmerDemand, (d) => d.farmer, { cascade: true })
   demands: FarmerDemand[];

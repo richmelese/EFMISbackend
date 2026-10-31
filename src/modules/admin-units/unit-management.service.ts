@@ -45,7 +45,7 @@ const ID_PREFIX: Record<AdminUnitType, string> = {
 };
 
 /**
- * Legacy hierarchy tables still read by older modules (farmer registration resolves kebeles there) until Phase 8
+ * Legacy hierarchy tables still read by older modules (aggregation, kebele figures, quota) until Phase 8
  * retires them: region/zone/woreda/kebele units are mirrored into them when their parent is mirrored too.
  */
 const LEGACY: Partial<

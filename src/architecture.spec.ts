@@ -14,7 +14,6 @@ const KNOWN_DEBT: Record<string, string> = {
   'scheduler -> farmers': 'kebele reminders read farmers; moves onto workflow deadlines in Phase 4',
   'scheduler -> national': 'document signature reminders; moves onto workflow deadlines in Phase 7',
   'scheduler -> quota': 'letter / PO reminders; moves onto workflow deadlines and outbox ack in Phases 8-9',
-  'external -> farmers': 'Fayda verification cache lives in farmer tables; split in Phase 2',
   'auth -> logistics': 'session revocation uses the logistics HotStateService (Redis); moves to a platform cache in Phase 10'
 };
 

@@ -4,10 +4,12 @@ import { MulterModule } from '@nestjs/platform-express';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { memoryStorage } from 'multer';
 import { Farmer } from './entities/farmer.entity';
+import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
 import { FarmerDocument } from './entities/farmer-document.entity';
-import { FaydaVerification } from './entities/fayda-verification.entity';
+import { FarmerVerification } from './entities/farmer-verification.entity';
 import { FarmersService } from './farmers.service';
+import { FarmerVerificationService } from './verification.service';
 import { FarmersController } from './farmers.controller';
 import { IdentityController } from './identity.controller';
 import { RULES } from '../../common/constants/rules';
@@ -15,7 +17,7 @@ import { Errors } from '../../common/utils/errors';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Farmer, FarmerDemand, FarmerDocument, FaydaVerification]),
+    TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification]),
     // REQ-1.1-002 uploads: memory storage, size limit from config, JPEG/PNG/PDF only
     MulterModule.registerAsync({
       inject: [ConfigService],
@@ -28,7 +30,7 @@ import { Errors } from '../../common/utils/errors';
     })
   ],
   controllers: [FarmersController, IdentityController],
-  providers: [FarmersService],
-  exports: [FarmersService, TypeOrmModule]
+  providers: [FarmersService, FarmerVerificationService],
+  exports: [FarmersService, FarmerVerificationService, TypeOrmModule]
 })
 export class FarmersModule {}

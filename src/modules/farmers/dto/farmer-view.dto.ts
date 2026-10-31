@@ -1,0 +1,167 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export class GpsViewDto {
+  @ApiProperty({ example: 8.54 }) lat: number;
+  @ApiProperty({ example: 39.27 }) lng: number;
+}
+
+export class FarmViewDto {
+  @ApiProperty({ example: 'PLOT-2026-04821' }) id: string;
+  @ApiProperty({ example: 'NRLAIS-OR-AD-88492-2024' }) landCertNumber: string;
+  @ApiProperty({ enum: ['VERIFIED', 'PENDING'], description: 'PENDING: NRLAIS was unavailable when the farm was added' }) landCertStatus: string;
+  @ApiProperty() landCertVerified: boolean;
+  @ApiProperty({ example: 3.75 }) sizeHa: number;
+  @ApiProperty({ nullable: true, type: String, example: 'Owner' }) tenure: string | null;
+  @ApiProperty() irrigation: boolean;
+  @ApiProperty({ nullable: true, type: String, enum: ['River', 'Dam', 'Well', 'Other'] }) irrigationType: string | null;
+  @ApiProperty({ nullable: true, type: String, example: 'Awash River Basin Canal' }) irrigationDetail: string | null;
+  @ApiProperty({ nullable: true, type: GpsViewDto }) gps: GpsViewDto | null;
+  @ApiProperty({ type: [String], description: 'Crops grown in the previous season' }) crops: string[];
+  @ApiProperty() version: number;
+}
+
+export class DemandLineViewDto {
+  @ApiProperty({ example: 'NPSB' }) type: string;
+  @ApiProperty() requestedQtl: number;
+  @ApiProperty() recommendedQtl: number;
+  @ApiProperty({ nullable: true, type: Number }) approvedQtl: number | null;
+  @ApiProperty({ example: 'PENDING_REVIEW' }) status: string;
+  @ApiPropertyOptional() reviewComment?: string;
+}
+
+export class QualityFlagDto {
+  @ApiProperty({ example: 'DEMAND_ANOMALY' }) code: string;
+  @ApiProperty({ enum: ['WARNING', 'BLOCKING'] }) severity: string;
+  @ApiPropertyOptional() type?: string;
+  @ApiProperty() message: string;
+}
+
+/**
+ * Farmer record as the screens read it. `farms` is the land; the single-farm fields (landCertNumber, farmSizeHa …)
+ * summarise it for screens written before farms existed: farmSizeHa is the total of the active farms, the others come
+ * from the first farm.
+ */
+export class FarmerViewDto {
+  @ApiProperty({ example: 'FARM-2026-04821' }) id: string;
+  @ApiProperty() name: string;
+  @ApiProperty({ nullable: true, type: String }) firstName: string | null;
+  @ApiProperty({ nullable: true, type: String }) middleName: string | null;
+  @ApiProperty({ nullable: true, type: String }) lastName: string | null;
+  @ApiProperty({ nullable: true, type: String }) motherName: string | null;
+  @ApiProperty({ nullable: true, type: String }) faydaId: string | null;
+  @ApiProperty({ example: 'VERIFIED_ACTIVE' }) faydaStatus: string;
+  @ApiProperty({ nullable: true, type: String, description: 'ATI national farmer registry record' }) atiFarmerId: string | null;
+  @ApiProperty({ enum: ['LINKED', 'NOT_FOUND', 'PENDING', 'NOT_CHECKED'] }) atiStatus: string;
+  @ApiProperty({ nullable: true, type: String }) nationalIdNumber: string | null;
+  @ApiProperty() phone: string;
+  @ApiProperty({ nullable: true, type: String }) phoneSecondary: string | null;
+  @ApiProperty({ nullable: true, type: String }) gender: string | null;
+  @ApiProperty({ nullable: true, type: String }) ageGroup: string | null;
+  @ApiProperty({ nullable: true, type: Number }) householdSize: number | null;
+  @ApiProperty({ nullable: true, type: String }) educationLevel: string | null;
+  @ApiProperty({ nullable: true, type: String }) primaryOccupation: string | null;
+  @ApiProperty({ description: "The farmer's kebele on the unit tree" }) adminUnitId: string;
+  @ApiProperty() region: string;
+  @ApiProperty({ nullable: true, type: String }) zone: string | null;
+  @ApiProperty() woreda: string;
+  @ApiProperty() kebele: string;
+  @ApiProperty() regionId: string;
+  @ApiProperty({ nullable: true, type: String }) zoneId: string | null;
+  @ApiProperty() woredaId: string;
+  @ApiProperty() kebeleId: string;
+  @ApiProperty({ nullable: true, type: String }) cooperative: string | null;
+  @ApiProperty({ type: [FarmViewDto] }) farms: FarmViewDto[];
+  @ApiProperty({ nullable: true, type: String, description: 'First farm' }) landCertNumber: string | null;
+  @ApiProperty({ description: 'Every active farm verified in NRLAIS' }) landCertVerified: boolean;
+  @ApiProperty({ description: 'Total of the active farms (ha)' }) farmSizeHa: number;
+  @ApiProperty({ nullable: true, type: String, description: 'First farm, e.g. "Yes (Awash River Basin Canal)" or "No"' }) irrigationAccess: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'First farm' }) landTenure: string | null;
+  @ApiProperty({ type: [String], description: 'Crops of all active farms' }) crops: string[];
+  @ApiProperty({ nullable: true, type: String }) targetCrop: string | null;
+  @ApiProperty({ example: 'Meher 2026' }) season: string;
+  @ApiProperty({ type: [DemandLineViewDto] }) demands: DemandLineViewDto[];
+  @ApiProperty({ nullable: true, type: String }) submissionDate: string | null;
+  @ApiProperty({ nullable: true, type: String }) daName: string | null;
+  @ApiProperty({ nullable: true, type: Number }) creditScore: number | null;
+  @ApiProperty() creditArrearsETB: number;
+  @ApiProperty({ nullable: true, type: String }) telebirrPhone: string | null;
+  @ApiProperty({ nullable: true, type: String }) cbeAccount: string | null;
+  @ApiProperty({ nullable: true, type: String }) photoUrl: string | null;
+  @ApiProperty({ example: 'Pending Kebele Review' }) approvalLevel: string;
+  @ApiProperty({ nullable: true, type: String }) notes: string | null;
+  @ApiProperty({ nullable: true, type: GpsViewDto, description: 'First farm' }) gps: GpsViewDto | null;
+  @ApiProperty({ example: 'ONLINE' }) source: string;
+  @ApiProperty() version: number;
+  @ApiProperty({ nullable: true, type: String }) updatedAt: string | null;
+  @ApiProperty({ type: [QualityFlagDto] }) qualityFlags: QualityFlagDto[];
+}
+
+/** POST /farmers: the new record plus verification warnings (NRLAIS not found, Fayda pending). */
+export class FarmerCreatedDto extends FarmerViewDto {
+  @ApiProperty({ type: [String] }) warnings: string[];
+}
+
+/** A farmer EFMIS already holds (duplicate registration). `inScope`: the user may open the record. */
+export class ExistingFarmerDto {
+  @ApiProperty({ example: 'FARM-2026-04821' }) id: string;
+  @ApiProperty() name: string;
+  @ApiProperty() kebele: string;
+  @ApiProperty() inScope: boolean;
+}
+
+/** The part of a Fayda record a lookup returns (pre-fills the form; not stored by the lookup). */
+export class FaydaPersonDto {
+  @ApiProperty({ nullable: true, type: String }) firstName: string | null;
+  @ApiProperty({ nullable: true, type: String }) middleName: string | null;
+  @ApiProperty({ nullable: true, type: String }) lastName: string | null;
+  @ApiProperty({ nullable: true, type: String, enum: ['Male', 'Female'] }) gender: string | null;
+  @ApiProperty({ nullable: true, type: String, example: '1981-04-12' }) dateOfBirth: string | null;
+  @ApiProperty({ nullable: true, type: String, example: '36-45' }) ageGroup: string | null;
+  @ApiProperty({ nullable: true, type: String }) nationalIdNumber: string | null;
+}
+
+export class FaydaLookupDto {
+  @ApiProperty({ enum: ['VERIFIED', 'PARTIAL', 'INVALID', 'UNAVAILABLE'] }) status: string;
+  @ApiProperty({ nullable: true, type: String, description: 'Message from REQ-1.1-003 Error Handling' }) message: string | null;
+  @ApiProperty({ nullable: true, type: FaydaPersonDto }) record: FaydaPersonDto | null;
+  @ApiProperty({ type: [String], description: 'Fields Fayda did not return (PARTIAL)' }) missing: string[];
+}
+
+export class LandLookupDto {
+  @ApiProperty({ enum: ['VERIFIED', 'NOT_FOUND', 'UNAVAILABLE'] }) status: string;
+  @ApiProperty({ nullable: true, type: String }) message: string | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'Area registered in NRLAIS (ha)' }) registeredAreaHa: number | null;
+}
+
+export class AtiFarmerDto {
+  @ApiProperty({ example: 'ATI-0042817' }) atiFarmerId: string;
+  @ApiProperty() fullName: string;
+  @ApiProperty({ nullable: true, type: String }) faydaId: string | null;
+  @ApiProperty({ nullable: true, type: String }) phone: string | null;
+  @ApiProperty({ nullable: true, type: String }) region: string | null;
+  @ApiProperty({ nullable: true, type: String }) woreda: string | null;
+  @ApiProperty({ nullable: true, type: String }) kebele: string | null;
+  @ApiProperty({ nullable: true, type: String }) kebeleId: string | null;
+  @ApiProperty({ enum: ['ACTIVE', 'INACTIVE'] }) status: string;
+  @ApiProperty({ nullable: true, type: String }) registeredAt: string | null;
+}
+
+export class AtiLookupDto {
+  @ApiProperty({ enum: ['NO_MATCH', 'MATCH', 'REGISTERED_ELSEWHERE', 'UNAVAILABLE'] }) status: string;
+  @ApiProperty({ nullable: true, type: String }) message: string | null;
+  @ApiProperty({ nullable: true, type: AtiFarmerDto }) record: AtiFarmerDto | null;
+}
+
+export class LookupDuplicatesDto {
+  @ApiProperty({ nullable: true, type: ExistingFarmerDto }) byFaydaId: ExistingFarmerDto | null;
+  @ApiProperty({ nullable: true, type: ExistingFarmerDto }) byLandCertificate: ExistingFarmerDto | null;
+  @ApiProperty({ nullable: true, type: ExistingFarmerDto, description: 'Farmer already linked to the ATI record found' }) byAti: ExistingFarmerDto | null;
+}
+
+/** POST /farmers/lookup: Fayda, NRLAIS and ATI answers plus farmers EFMIS already holds. Null: not asked. */
+export class FarmerLookupResultDto {
+  @ApiProperty({ nullable: true, type: FaydaLookupDto }) fayda: FaydaLookupDto | null;
+  @ApiProperty({ nullable: true, type: LandLookupDto }) land: LandLookupDto | null;
+  @ApiProperty({ nullable: true, type: AtiLookupDto }) ati: AtiLookupDto | null;
+  @ApiProperty({ type: LookupDuplicatesDto }) duplicates: LookupDuplicatesDto;
+}

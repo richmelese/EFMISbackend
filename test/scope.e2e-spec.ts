@@ -23,9 +23,6 @@ const SCOPED = /^\/api\/(audit|farmers|integrations\/(fayda|nrlais|nsis)|kebele|
 /** Routes of those modules that are intentionally not unit-scoped, with the reason. */
 const EXEMPT: Record<string, string> = {
   'GET /api/farmers/recommendation': 'agronomic formula preview; no unit data',
-  'GET /api/farmers/check-duplicate': 'REQ-1.1-004: a farmer is registered once nationally, so the check searches every unit',
-  'POST /api/integrations/fayda/verify': 'national ID registry lookup; no unit-owned record',
-  'POST /api/integrations/nrlais/verify': 'national land registry lookup; no unit-owned record',
   'POST /api/regions/{id}/submissions/{sid}/acknowledge': 'national:edit only (MoA acknowledges every region)',
   'GET /api/quota/weights': 'national quota formula weights (Phase 8 decides regional visibility of the model)',
   'PUT /api/quota/weights': 'quota:generate, national only',
@@ -221,6 +218,11 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
         reqNpsb: 1, reqUrea: 1, consent: true
       }));
     },
+    'POST /api/farmers/lookup': async () => {
+      // the kebele being registered in must be the officer's; the registries themselves are national
+      outOfScope(await api('post', '/farmers/lookup', 'DA_KOKA').send({ faydaId: 'FAN-1234-5678-9012', kebeleId: 'KEB-01' }));
+      expect((await api('post', '/farmers/lookup', 'DA_KOKA').send({ faydaId: 'FAN-1234-5678-9012' })).status).toBe(200);
+    },
     'POST /api/farmers/sync': async () => {
       const data = { firstName: 'Scope', lastName: 'Sync', phone: '0911000998', landCertNumber: 'NRLAIS-OR-AD-SCOPE-2', farmSizeHa: 1, kebeleId: 'KEB-01', reqNpsb: 1, reqUrea: 1 };
       const checksum = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
@@ -234,6 +236,15 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     },
     'DELETE /api/farmers/{id}': async () => {
       outOfScope(await api('delete', `/farmers/${ADAMA_FARMER}`, 'DA_KOKA').send({ reason: 'Scope test delete' }));
+    },
+    'POST /api/farmers/{id}/farms': async () => {
+      outOfScope(await api('post', `/farmers/${ADAMA_FARMER}/farms`, 'DA_KOKA').send({ landCertNumber: 'NRLAIS-OR-AD-55001-2025', sizeHa: 1 }));
+    },
+    'PATCH /api/farmers/{id}/farms/{farmId}': async () => {
+      outOfScope(await api('patch', `/farmers/${ADAMA_FARMER}/farms/PLOT-2026-04821`, 'DA_KOKA').send({ sizeHa: 2 }));
+    },
+    'DELETE /api/farmers/{id}/farms/{farmId}': async () => {
+      outOfScope(await api('delete', `/farmers/${ADAMA_FARMER}/farms/PLOT-2026-04821`, 'DA_KOKA').send({ reason: 'Scope test remove' }));
     },
     'POST /api/farmers/{id}/documents': async () => {
       outOfScope(await t.call('post', `/farmers/${ADAMA_FARMER}/documents`, tok.DA_KOKA).field('docType', 'PHOTO').field('consent', 'true')

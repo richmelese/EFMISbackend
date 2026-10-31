@@ -29,6 +29,8 @@ import { Kebele } from '../../modules/admin-units/entities/kebele.entity';
 import { NsisSoilProfile } from '../../modules/admin-units/entities/nsis-soil-profile.entity';
 import { Farmer } from '../../modules/farmers/entities/farmer.entity';
 import { FarmerDemand } from '../../modules/farmers/entities/farmer-demand.entity';
+import { Farm } from '../../modules/farmers/entities/farm.entity';
+import { irrigationOf } from '../../modules/farmers/farmers.service';
 import { CarryOverFacility, CarryOverStock } from '../../modules/national/entities/carry-over.entities';
 import { FtwgSession } from '../../modules/national/entities/ftwg.entities';
 import { DemandDocument, DocumentSignature } from '../../modules/national/entities/demand-document.entities';
@@ -171,6 +173,7 @@ export class SeedService {
         dailyDeliveryRateMT: EFMIS_DATA.logistics.dailyDeliveryRateMT
       },
       anomalyThresholdPct: RULES.anomalyThresholdPct,
+      maxFarmSizeHa: { default: RULES.defaultMaxFarmSizeHa, byRegion: { 'REG-SOMALI': 80 } },
       kebeleEscalationDays: this.config.get<number>('kebeleEscalationDays') ?? 7
     };
     await m.getRepository(Setting).save(Object.entries(settings).map(([key, value]) => ({ key, value, updatedBy: 'seed' })));
@@ -254,11 +257,15 @@ export class SeedService {
         id: f.id, firstName: first, middleName: middle, lastName: rest.join(' '), name: f.name, faydaId: f.faydaId, faydaStatus: f.faydaStatus,
         nationalIdNumber: f.nationalIdNumber, phone: f.phone, gender: f.gender, ageGroup: f.ageGroup, householdSize: f.householdSize,
         educationLevel: f.educationLevel, primaryOccupation: f.primaryOccupation, regionId: chain.regionId, zoneId: chain.zoneId, woredaId: chain.woredaId,
-        kebeleId, region: f.region, zone: f.zone, woreda: f.woreda, kebele: f.kebele, cooperative: f.cooperative, landCertNumber: f.landCertNumber,
-        landCertVerified: true, farmSizeHa: f.farmSizeHa, irrigationAccess: f.irrigationAccess, landTenure: f.landTenure, crops: f.crops, season,
+        kebeleId, adminUnitId: kebeleId, region: f.region, zone: f.zone, woreda: f.woreda, kebele: f.kebele, cooperative: f.cooperative, season,
         submissionDate: f.submissionDate, daUserId: da?.id ?? null, daName: f.daName, creditScore: f.creditScore, creditArrearsEtb: f.creditArrearsETB,
         telebirrPhone: f.telebirrPhone, cbeAccount: f.cbeAccount, photoUrl: f.photoUrl, approvalLevel: f.approvalLevel, notes: f.notes, consentGiven: true,
         createdAt: created, updatedAt: created
+      });
+      const irrigation = /^\s*yes/i.test(f.irrigationAccess || '') ? irrigationOf(true, /\(([^)]*)\)/.exec(f.irrigationAccess)?.[1]) : irrigationOf(false);
+      await m.getRepository(Farm).insert({
+        id: f.id.replace(/^FARM-/, 'PLOT-'), farmerId: f.id, landCertNumber: f.landCertNumber, landCertStatus: 'VERIFIED', sizeHa: f.farmSizeHa,
+        tenure: f.landTenure, ...irrigation, crops: f.crops, createdAt: created, updatedAt: created
       });
       await m.getRepository(FarmerDemand).insert(f.demands.map((d: any) => ({
         farmerId: f.id, type: d.type, requestedQtl: d.requestedQtl, recommendedQtl: d.recommendedQtl, approvedQtl: d.approvedQtl, status: d.status

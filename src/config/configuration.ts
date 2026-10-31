@@ -34,13 +34,34 @@ export interface AppConfig {
   };
   schedulerEnabled: boolean;
   kebeleEscalationDays: number;
-  integrations: { faydaUrl: string; faydaSimulateOutage: boolean; nrlaisUrl: string; nsisUrl: string; eabcUrl: string; ussdGatewayKey: string };
+  integrations: { nsisUrl: string; eabcUrl: string; ussdGatewayKey: string };
+  /** National registries (REQ-1.1-003, REQ-1.5-003): an empty url uses the simulated registry */
+  registries: Record<'fayda' | 'nrlais' | 'ati', RegistryConfig>;
   redisUrl: string;
   logistics: {
     traccar: { url: string; user: string; password: string; webhookSecret: string; pollSeconds: number };
     routingProviderUrl: string;
   };
 }
+
+export interface RegistryConfig {
+  url: string;
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+  timeoutMs: number;
+  /** Simulated registry only: answer "unavailable" to every call */
+  simulateOutage: boolean;
+}
+
+const registry = (prefix: string): RegistryConfig => ({
+  url: process.env[`${prefix}_API_URL`] || '',
+  tokenUrl: process.env[`${prefix}_TOKEN_URL`] || '',
+  clientId: process.env[`${prefix}_CLIENT_ID`] || '',
+  clientSecret: process.env[`${prefix}_CLIENT_SECRET`] || '',
+  timeoutMs: num(process.env[`${prefix}_TIMEOUT_MS`], 8000),
+  simulateOutage: bool(process.env[`${prefix}_SIMULATE_OUTAGE`], false)
+});
 
 export default (): AppConfig => {
   const cfg: AppConfig = {
@@ -67,10 +88,8 @@ export default (): AppConfig => {
     maxUploadBytes: num(process.env.MAX_UPLOAD_MB, 5) * 1024 * 1024,
     schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
     kebeleEscalationDays: num(process.env.KEBELE_ESCALATION_DAYS, 7),
+    registries: { fayda: registry('FAYDA'), nrlais: registry('NRLAIS'), ati: registry('ATI') },
     integrations: {
-      faydaUrl: process.env.FAYDA_API_URL || '',
-      faydaSimulateOutage: bool(process.env.FAYDA_SIMULATE_OUTAGE, false),
-      nrlaisUrl: process.env.NRLAIS_API_URL || '',
       nsisUrl: process.env.NSIS_API_URL || '',
       eabcUrl: process.env.EABC_API_URL || '',
       ussdGatewayKey: process.env.USSD_GATEWAY_KEY || ''
@@ -102,6 +121,11 @@ export default (): AppConfig => {
       routingProviderUrl: process.env.ROUTING_PROVIDER_URL || ''
     }
   };
+  for (const [name, r] of Object.entries(cfg.registries)) {
+    if (r.url && !(r.tokenUrl && r.clientId && r.clientSecret)) {
+      throw new Error(`${name.toUpperCase()}_TOKEN_URL, _CLIENT_ID and _CLIENT_SECRET are required with ${name.toUpperCase()}_API_URL`);
+    }
+  }
   if (cfg.env === 'production') {
     if (cfg.jwt.secret === 'change-me-efmis-dev-secret') throw new Error('JWT_SECRET must be set in production');
     if (cfg.jwt.secret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters in production');

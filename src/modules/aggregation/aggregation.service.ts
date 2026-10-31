@@ -142,14 +142,14 @@ export class AggregationService {
     if (level === 'KEBELE') {
       const k = await this.kebeles.findOneBy({ id });
       if (!k) throw Errors.notFound('Kebele');
-      const farmers = await this.farmers.find({ where: { kebeleId: id, deleted: false }, relations: { demands: true }, order: { id: 'ASC' } });
+      const farmers = await this.farmers.find({ where: { kebeleId: id, deleted: false }, relations: { demands: true, farms: true }, order: { id: 'ASC' } });
       return {
         level, unit: { id: k.id, name: k.name, da: k.daName, status: k.status }, breadcrumb: await this.breadcrumb('KEBELE', id),
         totals: { demandMT: k.demandMt, registeredFarmers: k.farmers, recordsInSystem: farmers.length },
         byFertilizer: this.byType(k.demandMt),
         approvedFarmerDemand: await this.approvedFarmerDemand('kebeleId', id),
         children: farmers.map(f => ({
-          level: 'FARMER', id: f.id, name: f.name, farmSizeHa: f.farmSizeHa, approvalLevel: f.approvalLevel,
+          level: 'FARMER', id: f.id, name: f.name, farmSizeHa: round(f.farms.filter(x => x.active).reduce((s, x) => s + x.sizeHa, 0)), approvalLevel: f.approvalLevel,
           demands: f.demands.map(d => ({ type: d.type, requestedQtl: d.requestedQtl, approvedQtl: d.approvedQtl, status: d.status })),
           approvedMT: round(f.demands.reduce((s, d) => s + (d.approvedQtl || 0), 0) / 10, 2)
         }))

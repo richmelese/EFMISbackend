@@ -1,0 +1,336 @@
+// Phase 2: the farmer registry (REQ-1.1-001, -003, -004; REQ-1.5-003).
+// Stage A: a farmer is one identity with one or more farms, placed on the unit tree — farms migration, farm add / edit
+// / remove with their rules, kebeles under a special woreda, list filters.
+// Stage B: identity and land checks — look-up, every Fayda / NRLAIS / ATI outcome at registration, the verification
+// log. The simulated registries' fixed answers are listed in src/modules/external/connectors/simulated.ts.
+// Wrong-unit cases for the same endpoints are in scope.e2e-spec.ts.
+import { DataSource } from 'typeorm';
+import { FAYDA_MESSAGES } from '../src/modules/external/connectors/types';
+import { simulatedCitizen } from '../src/modules/external/connectors/simulated';
+import { ATI_MESSAGES, LAND_MESSAGES, NO_FAYDA_MESSAGE } from '../src/modules/farmers/verification-rules';
+import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
+
+describe('Farmer registry: farmers & farms (e2e)', () => {
+  let t: TestApi;
+  let ds: DataSource;
+  let admin: string;
+  let da: string;
+  let adama: string;
+  let oromia: string;
+
+  const api = (method: 'get' | 'post' | 'patch' | 'delete', url: string, token = da) => t.call(method, url, token);
+  const lastAudit = async (action: string, target: string) => {
+    const [r] = await ds.query(`SELECT details, old_values, new_values, unit_id FROM audit_log WHERE action = $1 AND target = $2 ORDER BY seq DESC LIMIT 1`, [action, target]);
+    const parse = (v: string | null) => (v ? JSON.parse(v) : null);
+    return { details: parse(r.details), old: parse(r.old_values), new: parse(r.new_values), unitId: r.unit_id };
+  };
+  const newFarmer = (n: number, extra: Record<string, unknown> = {}) => ({
+    firstName: 'Tolosa', lastName: `Farm${n}`, phone: '0911556677', landCertNumber: `NRLAIS-OR-AD-6${String(n).padStart(4, '0')}-2026`,
+    farmSizeHa: 1.25, landTenure: 'Owner', reqNpsb: 2.5, reqUrea: 3, consent: true, ...extra
+  });
+
+  beforeAll(async () => {
+    t = await startTestApi();
+    ds = t.app.get(DataSource);
+    admin = await t.loginAs('ADMIN');
+    da = await t.loginAsUser(SEED_USERS.DA_WONJI);
+    adama = await t.loginAsUser(SEED_USERS.ADAMA_WOREDA);
+    oromia = await t.loginAsUser(SEED_USERS.OROMIA_REGION);
+  });
+
+  afterAll(async () => {
+    await t?.close();
+  });
+
+  describe('migration', () => {
+    it('moves land to farms and back without loss (both Phase 2 migrations down + up on the seeded registry)', async () => {
+      const snapshot = () => ds.query(
+        `SELECT p.id, p.farmer_id, p.land_cert_number, p.land_cert_status, p.size_ha, p.tenure, p.irrigation, p.irrigation_type,
+                p.irrigation_detail, p.crops, p.active, f.admin_unit_id, f.ati_status
+           FROM farms p JOIN farmers f ON f.id = p.farmer_id ORDER BY p.id`
+      );
+      const before = await snapshot();
+      expect(before.length).toBeGreaterThan(0);
+      expect(before.find((r: any) => r.id === 'PLOT-2026-04821')).toMatchObject({
+        size_ha: '3.75', irrigation: true, irrigation_type: 'River', irrigation_detail: 'Awash River Basin Canal', admin_unit_id: 'KEB-01'
+      });
+
+      await ds.undoLastMigration({ transaction: 'all' }); // FarmerVerifications
+      await ds.undoLastMigration({ transaction: 'all' }); // FarmerFarms
+      const [legacy] = await ds.query(`SELECT land_cert_number, farm_size_ha, irrigation_access FROM farmers WHERE id = 'FARM-2026-04823'`);
+      expect(legacy).toMatchObject({ land_cert_number: 'NRLAIS-OR-LU-38291-2025', farm_size_ha: 5.2, irrigation_access: 'Yes (Koka Dam Pump)' });
+
+      await ds.runMigrations({ transaction: 'all' });
+      expect(await snapshot()).toEqual(before);
+    });
+  });
+
+  describe('farmer with farms', () => {
+    let id: string;
+
+    it('registers a farmer with a first farm (exact size, irrigation classified, kebele from the unit tree)', async () => {
+      const r = await api('post', '/farmers').send(newFarmer(1, { farmSizeHa: 1.256, irrigationAccess: true, irrigationType: 'River / Canal', gps: { lat: 8.512345, lng: 39.271234 } }));
+      expect(r.status).toBe(201);
+      id = r.body.id;
+      expect(r.body).toMatchObject({ adminUnitId: 'KEB-01', kebeleId: 'KEB-01', woredaId: 'WOR-OR-ADAMA', zoneId: 'ZONE-OR-ESHEWA', regionId: 'REG-OROMIA' });
+      expect(r.body.farms).toEqual([
+        expect.objectContaining({
+          id: expect.stringMatching(/^PLOT-\d{4}-\d{5}$/), sizeHa: 1.26, irrigation: true, irrigationType: 'River', irrigationDetail: 'River / Canal',
+          gps: { lat: 8.512345, lng: 39.271234 }, version: 1
+        })
+      ]);
+      expect(r.body).toMatchObject({ farmSizeHa: 1.26, landTenure: 'Owner', irrigationAccess: 'Yes (River / Canal)' });
+      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(2.52);
+      expect(await lastAudit('FARMER_REGISTERED', id)).toMatchObject({ unitId: 'KEB-01', new: { farms: [expect.objectContaining({ sizeHa: 1.26 })] } });
+    });
+
+    it('adds a second farm: total area drives the recommendation, back to kebele review, audited', async () => {
+      const r = await api('post', `/farmers/${id}/farms`).send({ landCertNumber: 'NRLAIS-OR-AD-70001-2026', sizeHa: 0.74, tenure: 'Tenant', irrigation: true, irrigationType: 'Well', crops: ['Maize'] });
+      expect(r.status).toBe(201);
+      expect(r.body.farms).toHaveLength(2);
+      expect(r.body.farmSizeHa).toBe(2);
+      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(4);
+      expect(r.body.approvalLevel).toBe('Pending Kebele Review');
+      const added = r.body.farms.find((f: any) => f.landCertNumber === 'NRLAIS-OR-AD-70001-2026');
+      expect(added).toMatchObject({ landCertVerified: true, tenure: 'Tenant', irrigationType: 'Well' });
+      expect(await lastAudit('FARM_ADDED', id)).toMatchObject({ unitId: 'KEB-01', new: { id: added.id, sizeHa: 0.74 } });
+    });
+
+    it('refuses a land certificate already held by an active farm, and a total above the region maximum', async () => {
+      const dup = await api('post', `/farmers/${id}/farms`).send({ landCertNumber: 'NRLAIS-OR-AD-88492-2024', sizeHa: 1 });
+      expect(dup.status).toBe(409);
+      const tooBig = await api('post', `/farmers/${id}/farms`).send({ landCertNumber: 'NRLAIS-OR-AD-70002-2026', sizeHa: 48.5 });
+      expect(tooBig.status).toBe(422);
+      expect(JSON.stringify(tooBig.body)).toMatch(/at most 50 ha in total/);
+      const zero = await api('post', `/farmers/${id}/farms`).send({ landCertNumber: 'NRLAIS-OR-AD-70003-2026', sizeHa: 0 });
+      expect(zero.status).toBe(422);
+    });
+
+    it('edits a farm with its version; old and new values are audited', async () => {
+      const farmer = (await api('get', `/farmers/${id}`)).body;
+      const farm = farmer.farms.find((f: any) => f.landCertNumber === 'NRLAIS-OR-AD-70001-2026');
+      const stale = await api('patch', `/farmers/${id}/farms/${farm.id}`).send({ sizeHa: 1, version: farm.version + 1 });
+      expect(stale.status).toBe(409);
+      const r = await api('patch', `/farmers/${id}/farms/${farm.id}`).send({ sizeHa: 1.74, irrigation: false, version: farm.version });
+      expect(r.status).toBe(200);
+      expect(r.body.farmSizeHa).toBe(3);
+      expect(r.body.farms.find((f: any) => f.id === farm.id)).toMatchObject({ sizeHa: 1.74, irrigation: false, irrigationType: null, version: farm.version + 1 });
+      expect(r.body.demands.find((d: any) => d.type === 'UREA').recommendedQtl).toBe(7.2);
+      expect(await lastAudit('FARM_UPDATED', id)).toMatchObject({ old: { sizeHa: 0.74, irrigation: true }, new: { sizeHa: 1.74, irrigation: false } });
+    });
+
+    it('the single-farm fields of the farmer edit are refused once there are several farms', async () => {
+      const r = await api('patch', `/farmers/${id}`).send({ farmSizeHa: 2 });
+      expect(r.status).toBe(422);
+      expect(JSON.stringify(r.body)).toMatch(/several farms/);
+      expect((await api('patch', `/farmers/${id}`).send({ phoneSecondary: '0711223344' })).status).toBe(200);
+    });
+
+    it('removes a farm (reason required, at least one kept); its land certificate is free again', async () => {
+      const farmer = (await api('get', `/farmers/${id}`)).body;
+      const second = farmer.farms.find((f: any) => f.landCertNumber === 'NRLAIS-OR-AD-70001-2026');
+      expect((await api('delete', `/farmers/${id}/farms/${second.id}`).send({})).status).toBe(422);
+      const r = await api('delete', `/farmers/${id}/farms/${second.id}`).send({ reason: 'Plot returned to the kebele' });
+      expect(r.status).toBe(200);
+      expect(r.body.farms).toHaveLength(1);
+      expect(r.body.farmSizeHa).toBe(1.26);
+      expect(await lastAudit('FARM_REMOVED', id)).toMatchObject({ details: { reason: 'Plot returned to the kebele' }, old: expect.objectContaining({ id: second.id }) });
+
+      const last = await api('delete', `/farmers/${id}/farms/${r.body.farms[0].id}`).send({ reason: 'Remove the last one' });
+      expect(last.status).toBe(422);
+
+      const reuse = await api('post', '/farmers').send(newFarmer(2, { landCertNumber: 'NRLAIS-OR-AD-70001-2026' }));
+      expect(reuse.status).toBe(201);
+    });
+
+    it('farms of a record past kebele review cannot change', async () => {
+      // FARM-2026-04821 is "Woreda Approved" in the seed
+      const r = await api('post', '/farmers/FARM-2026-04821/farms').send({ landCertNumber: 'NRLAIS-OR-AD-70004-2026', sizeHa: 1 });
+      expect(r.status).toBe(409);
+      expect((await api('patch', '/farmers/FARM-2026-04821/farms/PLOT-2026-04821').send({ sizeHa: 2 })).status).toBe(409);
+    });
+
+    it('deleting a farmer frees the land certificates of their farms', async () => {
+      const r = await api('post', '/farmers').send(newFarmer(3));
+      expect(r.status).toBe(201);
+      expect((await t.call('delete', `/farmers/${r.body.id}`, admin).send({ reason: 'Registered twice' })).status).toBe(200);
+      expect((await api('post', '/farmers').send(newFarmer(3, { lastName: 'Again' }))).status).toBe(201);
+    });
+  });
+
+  describe('kebeles anywhere on the unit tree', () => {
+    it('a kebele under a special woreda holds farmers (no zone); scope follows the unit tree', async () => {
+      const spw = await t.call('post', '/v1/admin-units', admin).send({ type: 'SPECIAL_WOREDA', parentId: 'REG-OROMIA', code: 'FTS', name: 'Fentale Special Woreda' });
+      expect(spw.status).toBe(201);
+      const keb = await t.call('post', '/v1/admin-units', admin).send({ type: 'KEBELE', parentId: spw.body.id, code: 'FTS01', name: 'Haro Adi' });
+      expect(keb.status).toBe(201);
+
+      const r = await t.call('post', '/farmers', admin).send(newFarmer(4, { kebeleId: keb.body.id }));
+      expect(r.status).toBe(201);
+      expect(r.body).toMatchObject({
+        adminUnitId: keb.body.id, kebele: 'Haro Adi', woredaId: spw.body.id, woreda: 'Fentale Special Woreda', zoneId: null, zone: null,
+        regionId: 'REG-OROMIA', region: 'Oromia Region'
+      });
+      expect((await t.call('get', `/farmers/${r.body.id}`, oromia)).status).toBe(200);
+      expect((await t.call('get', `/farmers/${r.body.id}`, adama)).status).toBe(403);
+      expect((await t.call('get', `/farmers?unitId=${spw.body.id}`, oromia)).body.map((f: any) => f.id)).toEqual([r.body.id]);
+    });
+
+    it('a deactivated kebele takes no new farmers', async () => {
+      const keb = await t.call('post', '/v1/admin-units', admin).send({ type: 'KEBELE', parentId: 'WOR-OR-ADAMA', code: 'CLOSED1', name: 'Closed Kebele' });
+      expect((await t.call('post', `/v1/admin-units/${keb.body.id}/deactivate`, admin).send({ reason: 'Merged' })).status).toBeLessThan(300);
+      expect((await t.call('post', '/farmers', admin).send(newFarmer(5, { kebeleId: keb.body.id }))).status).toBe(422);
+    });
+  });
+
+  describe('identity and land checks', () => {
+    let n = 100;
+    /** A registration whose name and gender match what (simulated) Fayda holds for the ID. */
+    const withFayda = (faydaId: string, extra: Record<string, unknown> = {}) => {
+      const c = simulatedCitizen(faydaId);
+      return newFarmer(++n, { faydaId, firstName: c.firstName, gender: c.gender ?? undefined, ...extra });
+    };
+    const logOf = (farmerId: string) =>
+      ds.query(`SELECT kind, result, source FROM farmer_verifications WHERE farmer_id = $1 ORDER BY id`, [farmerId]);
+
+    it('look-up pre-fills from Fayda, NRLAIS and ATI and names farmers EFMIS already holds', async () => {
+      const r = await api('post', '/farmers/lookup').send({ faydaId: 'fan-1234-5678-9012', landCertNumber: 'NRLAIS-OR-AD-81001-2026' });
+      expect(r.status).toBe(200);
+      const c = simulatedCitizen('FAN-1234-5678-9012');
+      expect(r.body.fayda).toMatchObject({ status: 'VERIFIED', message: null, missing: [], record: { firstName: c.firstName, gender: c.gender, dateOfBirth: c.dateOfBirth } });
+      expect(r.body.fayda.record.ageGroup).toMatch(/^\d{2}-\d{2}$|^65\+$/);
+      expect(r.body.fayda.record).not.toHaveProperty('placeOfBirth'); // data minimisation
+      expect(r.body.land).toMatchObject({ status: 'VERIFIED', registeredAreaHa: expect.any(Number) });
+      expect(r.body.ati).toEqual({ status: 'NO_MATCH', message: null, record: null });
+      expect(r.body.duplicates).toEqual({ byFaydaId: null, byLandCertificate: null, byAti: null });
+
+      const known = await api('post', '/farmers/lookup').send({ faydaId: 'FAN-9482-1049-3821', landCertNumber: 'NRLAIS-OR-LU-38291-2025' });
+      expect(known.body.duplicates.byFaydaId).toEqual({ id: 'FARM-2026-04821', name: 'Girma Wolde Aragaw', kebele: 'Wonji Gefersa', inScope: true });
+      expect(known.body.duplicates.byLandCertificate).toMatchObject({ id: 'FARM-2026-04823', inScope: false }); // Lume woreda
+    });
+
+    it('look-up answers: invalid, unavailable, partial, not in NRLAIS, ATI elsewhere / here / unavailable', async () => {
+      const look = async (body: Record<string, string>) => (await api('post', '/farmers/lookup').send(body)).body;
+      expect((await look({ faydaId: 'FAN-12-34' })).fayda).toEqual({ status: 'INVALID', message: FAYDA_MESSAGES.INVALID, record: null, missing: [] });
+      expect((await look({ faydaId: 'FAN-12-34' })).ati).toBeNull();
+      expect((await look({ faydaId: 'FAN-1111-2222-5030' })).fayda).toMatchObject({ status: 'UNAVAILABLE', message: FAYDA_MESSAGES.UNAVAILABLE });
+      expect((await look({ faydaId: 'FAN-1111-2222-9999' })).fayda).toMatchObject({ status: 'PARTIAL', message: FAYDA_MESSAGES.PARTIAL, missing: ['gender', 'dateOfBirth', 'nationalIdNumber'] });
+      expect((await look({ landCertNumber: 'LAND-12345' })).land).toEqual({ status: 'NOT_FOUND', message: LAND_MESSAGES.NOT_FOUND, registeredAreaHa: null });
+      expect((await look({ landCertNumber: 'NRLAIS-OR-AD-50300-2026' })).land).toMatchObject({ status: 'UNAVAILABLE', message: LAND_MESSAGES.UNAVAILABLE });
+      expect((await look({ faydaId: 'FAN-1111-2222-7777' })).ati).toMatchObject({ status: 'REGISTERED_ELSEWHERE', message: ATI_MESSAGES.ELSEWHERE, record: { kebele: 'Kurt Bahir' } });
+      expect((await look({ faydaId: 'FAN-1111-2222-5555' })).ati).toMatchObject({ status: 'MATCH', record: { kebeleId: 'KEB-01' } });
+      expect((await look({ faydaId: 'FAN-1111-2222-5031' })).ati).toMatchObject({ status: 'UNAVAILABLE', message: ATI_MESSAGES.UNAVAILABLE });
+    });
+
+    it('registers a farmer verified in Fayda, NRLAIS and ATI; the three checks are logged against the farmer', async () => {
+      const r = await api('post', '/farmers').send(withFayda('FAN-2222-3333-4444'));
+      expect(r.status).toBe(201);
+      expect(r.body).toMatchObject({ faydaStatus: 'VERIFIED_ACTIVE', atiStatus: 'NOT_FOUND', atiFarmerId: null, landCertVerified: true, warnings: [] });
+      expect(r.body.farms[0].landCertStatus).toBe('VERIFIED');
+      expect(r.body.nationalIdNumber).toBe(simulatedCitizen('FAN-2222-3333-4444').nationalIdNumber);
+      expect(await logOf(r.body.id)).toEqual([
+        { kind: 'FAYDA', result: 'VERIFIED', source: 'SIMULATED' },
+        { kind: 'NRLAIS', result: 'VERIFIED', source: 'SIMULATED' },
+        { kind: 'ATI', result: 'NO_MATCH', source: 'SIMULATED' }
+      ]);
+    });
+
+    it('refuses an unknown or malformed Fayda ID, and a name or gender that differs from Fayda (each attempt logged)', async () => {
+      const unknown = await api('post', '/farmers').send(withFayda('FAN-2222-3333-0000'));
+      expect(unknown.status).toBe(422);
+      expect(unknown.body.error).toMatchObject({ message: FAYDA_MESSAGES.INVALID, details: [{ field: 'faydaId' }] });
+
+      const c = simulatedCitizen('FAN-2222-3333-4445');
+      const wrong = await api('post', '/farmers').send(withFayda('FAN-2222-3333-4445', { firstName: `${c.firstName}x`, gender: c.gender === 'Male' ? 'Female' : 'Male' }));
+      expect(wrong.status).toBe(422);
+      expect(wrong.body.error.message).toBe(FAYDA_MESSAGES.MISMATCH);
+      expect(wrong.body.error.details.map((d: any) => d.field)).toEqual(['firstName', 'gender']);
+      const [log] = await ds.query(`SELECT result, reason, farmer_id FROM farmer_verifications WHERE subject = 'FAN-2222-3333-4445' ORDER BY id DESC LIMIT 1`);
+      expect(log).toEqual({ result: 'MISMATCH', reason: 'fields: firstName, gender', farmer_id: null });
+    });
+
+    it('Fayda unavailable or partial: registered, flagged, with the spec message as a warning', async () => {
+      const down = await api('post', '/farmers').send(newFarmer(++n, { faydaId: 'FAN-2222-3333-5030' }));
+      expect(down.status).toBe(201);
+      expect(down.body.faydaStatus).toBe('FAYDA_VERIFICATION_PENDING');
+      expect(down.body.warnings).toEqual([FAYDA_MESSAGES.UNAVAILABLE]);
+      expect(down.body.qualityFlags.map((f: any) => f.code)).toContain('FAYDA_PENDING');
+
+      const partial = await api('post', '/farmers').send(withFayda('FAN-2222-3333-9999', { gender: 'Female' }));
+      expect(partial.status).toBe(201);
+      expect(partial.body).toMatchObject({ faydaStatus: 'VERIFIED_ACTIVE', gender: 'Female', warnings: [FAYDA_MESSAGES.PARTIAL] });
+
+      const none = await api('post', '/farmers').send(newFarmer(++n));
+      expect(none.body.warnings).toEqual([NO_FAYDA_MESSAGE]);
+    });
+
+    it('NRLAIS: an unknown certificate is refused; unavailable registers the farm as pending', async () => {
+      const unknown = await api('post', '/farmers').send(newFarmer(++n, { landCertNumber: 'LAND-12345' }));
+      expect(unknown.status).toBe(422);
+      expect(unknown.body.error).toMatchObject({ message: LAND_MESSAGES.NOT_FOUND, details: [{ field: 'landCertNumber' }] });
+
+      const down = await api('post', '/farmers').send(newFarmer(++n, { landCertNumber: 'NRLAIS-OR-AD-50300-2026' }));
+      expect(down.status).toBe(201);
+      expect(down.body.farms[0].landCertStatus).toBe('PENDING');
+      expect(down.body.landCertVerified).toBe(false);
+      expect(down.body.warnings).toContain(LAND_MESSAGES.UNAVAILABLE);
+
+      const farm = await api('post', `/farmers/${down.body.id}/farms`).send({ landCertNumber: 'LAND-67890', sizeHa: 1 });
+      expect(farm.status).toBe(422);
+    });
+
+    it('ATI: registered in another kebele is refused with the record; the same farmer here is linked once', async () => {
+      const elsewhere = await api('post', '/farmers').send(withFayda('FAN-2222-3333-7777'));
+      expect(elsewhere.status).toBe(409);
+      expect(elsewhere.body.error).toMatchObject({ message: ATI_MESSAGES.ELSEWHERE, details: { atiRecord: { kebele: 'Kurt Bahir', status: 'ACTIVE' } } });
+
+      const here = await api('post', '/farmers').send(withFayda('FAN-2222-3333-5555'));
+      expect(here.status).toBe(201);
+      expect(here.body).toMatchObject({ atiStatus: 'LINKED', atiFarmerId: expect.stringMatching(/^ATI-\d{7}$/) });
+
+      // another farmer already holding that ATI record (e.g. linked by hand) blocks a second link
+      const other = await api('post', '/farmers').send(withFayda('FAN-2222-3334-5555'));
+      expect(other.status).toBe(201);
+      const atiId = (await api('post', '/farmers/lookup').send({ faydaId: 'FAN-2222-3335-5555' })).body.ati.record.atiFarmerId;
+      await ds.query(`UPDATE farmers SET ati_farmer_id = $1 WHERE id = $2`, [atiId, other.body.id]);
+      const twice = await api('post', '/farmers').send(withFayda('FAN-2222-3335-5555'));
+      expect(twice.status).toBe(409);
+      expect(twice.body.error).toMatchObject({ message: ATI_MESSAGES.LINKED, details: { existingFarmer: { id: other.body.id, inScope: true } } });
+
+      const down = await api('post', '/farmers').send(withFayda('FAN-2222-3333-5031'));
+      expect(down.status).toBe(201);
+      expect(down.body.atiStatus).toBe('PENDING');
+      expect(down.body.warnings).toEqual([ATI_MESSAGES.UNAVAILABLE]);
+    });
+
+    it('a duplicate Fayda ID or land certificate names the farmer who holds it', async () => {
+      const fayda = await api('post', '/farmers').send(withFayda('FAN-9482-1049-3821'));
+      expect(fayda.status).toBe(409);
+      expect(fayda.body.error).toMatchObject({ message: FAYDA_MESSAGES.DUPLICATE, details: { field: 'faydaId', existingFarmer: { id: 'FARM-2026-04821', inScope: true } } });
+      const cert = await api('post', '/farmers').send(newFarmer(++n, { landCertNumber: 'NRLAIS-OR-LU-38291-2025' }));
+      expect(cert.status).toBe(409);
+      expect(cert.body.error.details.existingFarmer).toMatchObject({ id: 'FARM-2026-04823', inScope: false });
+    });
+  });
+
+  describe('list', () => {
+    it('filters by unit (with its subtree), land certificate search, Fayda status, gender; sorts by total area', async () => {
+      const inAdama = (await t.call('get', '/farmers?unitId=WOR-OR-ADAMA', oromia)).body;
+      expect(inAdama.length).toBeGreaterThan(0);
+      expect(inAdama.every((f: any) => f.woredaId === 'WOR-OR-ADAMA')).toBe(true);
+
+      const byCert = (await t.call('get', '/farmers?q=38291', oromia)).body;
+      expect(byCert.map((f: any) => f.id)).toEqual(['FARM-2026-04823']);
+
+      const pending = (await t.call('get', '/farmers?faydaStatus=FAYDA_VERIFICATION_PENDING', oromia)).body;
+      expect(pending.length).toBeGreaterThan(0);
+      expect(pending.every((f: any) => f.faydaStatus === 'FAYDA_VERIFICATION_PENDING')).toBe(true);
+
+      const women = (await t.call('get', '/farmers?gender=Female', admin)).body;
+      expect(women.every((f: any) => f.gender === 'Female')).toBe(true);
+
+      const sorted = (await t.call('get', '/farmers?sort=farmSize&order=desc', admin)).body.map((f: any) => f.farmSizeHa);
+      expect(sorted).toEqual([...sorted].sort((a: number, b: number) => b - a));
+    });
+  });
+});

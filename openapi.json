@@ -3061,8 +3061,42 @@
             "name": "q",
             "required": false,
             "in": "query",
+            "description": "Name, farmer id, Fayda id, land certificate, phone or kebele (contains)",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Unit on the unit tree; farmers in it and below",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "faydaStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "VERIFIED_ACTIVE",
+                "FAYDA_VERIFICATION_PENDING"
+              ]
+            }
+          },
+          {
+            "name": "gender",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Male",
+                "Female"
+              ]
             }
           },
           {
@@ -3151,13 +3185,13 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Total count in the X-Total-Count header when paged",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/FarmerViewDto"
                   }
                 }
               }
@@ -3193,7 +3227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/FarmerCreatedDto"
                 }
               }
             }
@@ -3204,7 +3238,7 @@
             "bearer": []
           }
         ],
-        "summary": "Register a farmer & demand (REQ-1.1-001: validation, Fayda/NRLAIS verification, anomaly flagging)",
+        "summary": "Register a farmer with their first farm & demand (REQ-1.1-001: validation, Fayda/NRLAIS verification, anomaly flagging)",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -3239,30 +3273,30 @@
         ]
       }
     },
-    "/api/farmers/check-duplicate": {
-      "get": {
-        "operationId": "FarmersController_checkDuplicate",
-        "parameters": [
-          {
-            "name": "faydaId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "landCertNumber",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
+    "/api/farmers/lookup": {
+      "post": {
+        "operationId": "FarmersController_lookup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FarmerLookupDto"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerLookupResultDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3270,7 +3304,7 @@
             "bearer": []
           }
         ],
-        "summary": "Duplicate check by Fayda ID / land certificate (REQ-1.1-004)",
+        "summary": "Look a farmer up before registering: Fayda demographics, NRLAIS certificate, ATI registry record and existing EFMIS farmers (REQ-1.1-003, REQ-1.1-004, REQ-1.5-003); every registry call is logged",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -3325,7 +3359,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/FarmerViewDto"
                 }
               }
             }
@@ -3336,7 +3370,7 @@
             "bearer": []
           }
         ],
-        "summary": "Farmer record (frontend shape incl. demand lines and quality flags); the view is audited",
+        "summary": "Farmer record with farms, demand lines and quality flags; the view is audited",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -3369,7 +3403,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/FarmerViewDto"
                 }
               }
             }
@@ -3447,6 +3481,158 @@
           }
         ],
         "summary": "Approval history, audit trail and previous seasons of a farmer",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/farms": {
+      "post": {
+        "operationId": "FarmersController_addFarm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FarmInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerViewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a farm (land certificate checked for duplicates and in NRLAIS; total area within the region maximum)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/farms/{farmId}": {
+      "patch": {
+        "operationId": "FarmersController_updateFarm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "farmId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFarmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerViewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a farm (optimistic concurrency via the farm version); recommended quantities follow the area",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      },
+      "delete": {
+        "operationId": "FarmersController_removeFarm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "farmId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveFarmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerViewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a farm (reason required; a farmer keeps at least one)",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -3570,80 +3756,6 @@
         "summary": "Download a document (access is audited as SENSITIVE_DOCUMENT_ACCESSED)",
         "tags": [
           "Farmers (REQ-1.1)"
-        ]
-      }
-    },
-    "/api/integrations/fayda/verify": {
-      "post": {
-        "operationId": "IdentityController_faydaVerify",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FaydaVerifyDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Verify a Fayda digital ID (422 with the spec message when invalid; duplicate registration hint)",
-        "tags": [
-          "Identity verification (REQ-1.1-003)"
-        ]
-      }
-    },
-    "/api/integrations/nrlais/verify": {
-      "post": {
-        "operationId": "IdentityController_nrlaisVerify",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NrlaisVerifyDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Verify a land certificate against NRLAIS (with duplicate registration check)",
-        "tags": [
-          "Identity verification (REQ-1.1-003)"
         ]
       }
     },
@@ -14501,6 +14613,778 @@
           "action"
         ]
       },
+      "GpsViewDto": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "example": 8.54
+          },
+          "lng": {
+            "type": "number",
+            "example": 39.27
+          }
+        },
+        "required": [
+          "lat",
+          "lng"
+        ]
+      },
+      "FarmViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "PLOT-2026-04821"
+          },
+          "landCertNumber": {
+            "type": "string",
+            "example": "NRLAIS-OR-AD-88492-2024"
+          },
+          "landCertStatus": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "PENDING"
+            ],
+            "description": "PENDING: NRLAIS was unavailable when the farm was added"
+          },
+          "landCertVerified": {
+            "type": "boolean"
+          },
+          "sizeHa": {
+            "type": "number",
+            "example": 3.75
+          },
+          "tenure": {
+            "type": "string",
+            "nullable": true,
+            "example": "Owner"
+          },
+          "irrigation": {
+            "type": "boolean"
+          },
+          "irrigationType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "River",
+              "Dam",
+              "Well",
+              "Other"
+            ]
+          },
+          "irrigationDetail": {
+            "type": "string",
+            "nullable": true,
+            "example": "Awash River Basin Canal"
+          },
+          "gps": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GpsViewDto"
+              }
+            ]
+          },
+          "crops": {
+            "description": "Crops grown in the previous season",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "landCertNumber",
+          "landCertStatus",
+          "landCertVerified",
+          "sizeHa",
+          "tenure",
+          "irrigation",
+          "irrigationType",
+          "irrigationDetail",
+          "gps",
+          "crops",
+          "version"
+        ]
+      },
+      "DemandLineViewDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "NPSB"
+          },
+          "requestedQtl": {
+            "type": "number"
+          },
+          "recommendedQtl": {
+            "type": "number"
+          },
+          "approvedQtl": {
+            "type": "number",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "example": "PENDING_REVIEW"
+          },
+          "reviewComment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "requestedQtl",
+          "recommendedQtl",
+          "approvedQtl",
+          "status"
+        ]
+      },
+      "QualityFlagDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "DEMAND_ANOMALY"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "WARNING",
+              "BLOCKING"
+            ]
+          },
+          "type": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ]
+      },
+      "FarmerViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "FARM-2026-04821"
+          },
+          "name": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "middleName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "motherName": {
+            "type": "string",
+            "nullable": true
+          },
+          "faydaId": {
+            "type": "string",
+            "nullable": true
+          },
+          "faydaStatus": {
+            "type": "string",
+            "example": "VERIFIED_ACTIVE"
+          },
+          "atiFarmerId": {
+            "type": "string",
+            "nullable": true,
+            "description": "ATI national farmer registry record"
+          },
+          "atiStatus": {
+            "type": "string",
+            "enum": [
+              "LINKED",
+              "NOT_FOUND",
+              "PENDING",
+              "NOT_CHECKED"
+            ]
+          },
+          "nationalIdNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string"
+          },
+          "phoneSecondary": {
+            "type": "string",
+            "nullable": true
+          },
+          "gender": {
+            "type": "string",
+            "nullable": true
+          },
+          "ageGroup": {
+            "type": "string",
+            "nullable": true
+          },
+          "householdSize": {
+            "type": "number",
+            "nullable": true
+          },
+          "educationLevel": {
+            "type": "string",
+            "nullable": true
+          },
+          "primaryOccupation": {
+            "type": "string",
+            "nullable": true
+          },
+          "adminUnitId": {
+            "type": "string",
+            "description": "The farmer's kebele on the unit tree"
+          },
+          "region": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string",
+            "nullable": true
+          },
+          "woreda": {
+            "type": "string"
+          },
+          "kebele": {
+            "type": "string"
+          },
+          "regionId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "nullable": true
+          },
+          "woredaId": {
+            "type": "string"
+          },
+          "kebeleId": {
+            "type": "string"
+          },
+          "cooperative": {
+            "type": "string",
+            "nullable": true
+          },
+          "farms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarmViewDto"
+            }
+          },
+          "landCertNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "First farm"
+          },
+          "landCertVerified": {
+            "type": "boolean",
+            "description": "Every active farm verified in NRLAIS"
+          },
+          "farmSizeHa": {
+            "type": "number",
+            "description": "Total of the active farms (ha)"
+          },
+          "irrigationAccess": {
+            "type": "string",
+            "nullable": true,
+            "description": "First farm, e.g. \"Yes (Awash River Basin Canal)\" or \"No\""
+          },
+          "landTenure": {
+            "type": "string",
+            "nullable": true,
+            "description": "First farm"
+          },
+          "crops": {
+            "description": "Crops of all active farms",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "targetCrop": {
+            "type": "string",
+            "nullable": true
+          },
+          "season": {
+            "type": "string",
+            "example": "Meher 2026"
+          },
+          "demands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandLineViewDto"
+            }
+          },
+          "submissionDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "daName": {
+            "type": "string",
+            "nullable": true
+          },
+          "creditScore": {
+            "type": "number",
+            "nullable": true
+          },
+          "creditArrearsETB": {
+            "type": "number"
+          },
+          "telebirrPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "cbeAccount": {
+            "type": "string",
+            "nullable": true
+          },
+          "photoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvalLevel": {
+            "type": "string",
+            "example": "Pending Kebele Review"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "gps": {
+            "nullable": true,
+            "description": "First farm",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GpsViewDto"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "example": "ONLINE"
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "qualityFlags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityFlagDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "firstName",
+          "middleName",
+          "lastName",
+          "motherName",
+          "faydaId",
+          "faydaStatus",
+          "atiFarmerId",
+          "atiStatus",
+          "nationalIdNumber",
+          "phone",
+          "phoneSecondary",
+          "gender",
+          "ageGroup",
+          "householdSize",
+          "educationLevel",
+          "primaryOccupation",
+          "adminUnitId",
+          "region",
+          "zone",
+          "woreda",
+          "kebele",
+          "regionId",
+          "zoneId",
+          "woredaId",
+          "kebeleId",
+          "cooperative",
+          "farms",
+          "landCertNumber",
+          "landCertVerified",
+          "farmSizeHa",
+          "irrigationAccess",
+          "landTenure",
+          "crops",
+          "targetCrop",
+          "season",
+          "demands",
+          "submissionDate",
+          "daName",
+          "creditScore",
+          "creditArrearsETB",
+          "telebirrPhone",
+          "cbeAccount",
+          "photoUrl",
+          "approvalLevel",
+          "notes",
+          "gps",
+          "source",
+          "version",
+          "updatedAt",
+          "qualityFlags"
+        ]
+      },
+      "FarmerLookupDto": {
+        "type": "object",
+        "properties": {
+          "faydaId": {
+            "type": "string",
+            "maxLength": 40,
+            "example": "FAN-9482-1049-3821"
+          },
+          "landCertNumber": {
+            "type": "string",
+            "maxLength": 60,
+            "example": "NRLAIS-OR-AD-99001-2025"
+          },
+          "kebeleId": {
+            "type": "string",
+            "description": "Kebele being registered in (default: your own kebele); decides \"registered elsewhere\" in ATI",
+            "example": "KEB-01"
+          }
+        }
+      },
+      "FaydaPersonDto": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "middleName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "gender": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "Male",
+              "Female"
+            ]
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "nullable": true,
+            "example": "1981-04-12"
+          },
+          "ageGroup": {
+            "type": "string",
+            "nullable": true,
+            "example": "36-45"
+          },
+          "nationalIdNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "firstName",
+          "middleName",
+          "lastName",
+          "gender",
+          "dateOfBirth",
+          "ageGroup",
+          "nationalIdNumber"
+        ]
+      },
+      "FaydaLookupDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "PARTIAL",
+              "INVALID",
+              "UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "nullable": true,
+            "description": "Message from REQ-1.1-003 Error Handling"
+          },
+          "record": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FaydaPersonDto"
+              }
+            ]
+          },
+          "missing": {
+            "description": "Fields Fayda did not return (PARTIAL)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "message",
+          "record",
+          "missing"
+        ]
+      },
+      "LandLookupDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "NOT_FOUND",
+              "UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "registeredAreaHa": {
+            "type": "number",
+            "nullable": true,
+            "description": "Area registered in NRLAIS (ha)"
+          }
+        },
+        "required": [
+          "status",
+          "message",
+          "registeredAreaHa"
+        ]
+      },
+      "AtiFarmerDto": {
+        "type": "object",
+        "properties": {
+          "atiFarmerId": {
+            "type": "string",
+            "example": "ATI-0042817"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "faydaId": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "region": {
+            "type": "string",
+            "nullable": true
+          },
+          "woreda": {
+            "type": "string",
+            "nullable": true
+          },
+          "kebele": {
+            "type": "string",
+            "nullable": true
+          },
+          "kebeleId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ]
+          },
+          "registeredAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "atiFarmerId",
+          "fullName",
+          "faydaId",
+          "phone",
+          "region",
+          "woreda",
+          "kebele",
+          "kebeleId",
+          "status",
+          "registeredAt"
+        ]
+      },
+      "AtiLookupDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NO_MATCH",
+              "MATCH",
+              "REGISTERED_ELSEWHERE",
+              "UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "record": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AtiFarmerDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "message",
+          "record"
+        ]
+      },
+      "ExistingFarmerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "FARM-2026-04821"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kebele": {
+            "type": "string"
+          },
+          "inScope": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kebele",
+          "inScope"
+        ]
+      },
+      "LookupDuplicatesDto": {
+        "type": "object",
+        "properties": {
+          "byFaydaId": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExistingFarmerDto"
+              }
+            ]
+          },
+          "byLandCertificate": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExistingFarmerDto"
+              }
+            ]
+          },
+          "byAti": {
+            "nullable": true,
+            "description": "Farmer already linked to the ATI record found",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExistingFarmerDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "byFaydaId",
+          "byLandCertificate",
+          "byAti"
+        ]
+      },
+      "FarmerLookupResultDto": {
+        "type": "object",
+        "properties": {
+          "fayda": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FaydaLookupDto"
+              }
+            ]
+          },
+          "land": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LandLookupDto"
+              }
+            ]
+          },
+          "ati": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AtiLookupDto"
+              }
+            ]
+          },
+          "duplicates": {
+            "$ref": "#/components/schemas/LookupDuplicatesDto"
+          }
+        },
+        "required": [
+          "fayda",
+          "land",
+          "ati",
+          "duplicates"
+        ]
+      },
       "SyncRecordDto": {
         "type": "object",
         "properties": {
@@ -14688,11 +15572,13 @@
           "landCertNumber": {
             "type": "string",
             "minLength": 3,
+            "maxLength": 60,
             "example": "NRLAIS-OR-AD-99001-2025"
           },
           "farmSizeHa": {
             "type": "number",
-            "example": 3.75
+            "example": 3.75,
+            "description": "Hectares, 2 decimals"
           },
           "landTenure": {
             "type": "string",
@@ -14707,9 +15593,16 @@
             "type": "boolean"
           },
           "irrigationType": {
-            "type": "string"
+            "type": "string",
+            "description": "River, Dam, Well, Other, or a free-text source (kept as detail)"
+          },
+          "irrigationDetail": {
+            "type": "string",
+            "maxLength": 120,
+            "example": "Awash River Basin Canal"
           },
           "crops": {
+            "description": "Crops grown in the previous season",
             "type": "array",
             "items": {
               "type": "string"
@@ -14763,6 +15656,294 @@
           "phone",
           "landCertNumber",
           "farmSizeHa"
+        ]
+      },
+      "FarmerCreatedDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "FARM-2026-04821"
+          },
+          "name": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "middleName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "motherName": {
+            "type": "string",
+            "nullable": true
+          },
+          "faydaId": {
+            "type": "string",
+            "nullable": true
+          },
+          "faydaStatus": {
+            "type": "string",
+            "example": "VERIFIED_ACTIVE"
+          },
+          "atiFarmerId": {
+            "type": "string",
+            "nullable": true,
+            "description": "ATI national farmer registry record"
+          },
+          "atiStatus": {
+            "type": "string",
+            "enum": [
+              "LINKED",
+              "NOT_FOUND",
+              "PENDING",
+              "NOT_CHECKED"
+            ]
+          },
+          "nationalIdNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string"
+          },
+          "phoneSecondary": {
+            "type": "string",
+            "nullable": true
+          },
+          "gender": {
+            "type": "string",
+            "nullable": true
+          },
+          "ageGroup": {
+            "type": "string",
+            "nullable": true
+          },
+          "householdSize": {
+            "type": "number",
+            "nullable": true
+          },
+          "educationLevel": {
+            "type": "string",
+            "nullable": true
+          },
+          "primaryOccupation": {
+            "type": "string",
+            "nullable": true
+          },
+          "adminUnitId": {
+            "type": "string",
+            "description": "The farmer's kebele on the unit tree"
+          },
+          "region": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string",
+            "nullable": true
+          },
+          "woreda": {
+            "type": "string"
+          },
+          "kebele": {
+            "type": "string"
+          },
+          "regionId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string",
+            "nullable": true
+          },
+          "woredaId": {
+            "type": "string"
+          },
+          "kebeleId": {
+            "type": "string"
+          },
+          "cooperative": {
+            "type": "string",
+            "nullable": true
+          },
+          "farms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarmViewDto"
+            }
+          },
+          "landCertNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "First farm"
+          },
+          "landCertVerified": {
+            "type": "boolean",
+            "description": "Every active farm verified in NRLAIS"
+          },
+          "farmSizeHa": {
+            "type": "number",
+            "description": "Total of the active farms (ha)"
+          },
+          "irrigationAccess": {
+            "type": "string",
+            "nullable": true,
+            "description": "First farm, e.g. \"Yes (Awash River Basin Canal)\" or \"No\""
+          },
+          "landTenure": {
+            "type": "string",
+            "nullable": true,
+            "description": "First farm"
+          },
+          "crops": {
+            "description": "Crops of all active farms",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "targetCrop": {
+            "type": "string",
+            "nullable": true
+          },
+          "season": {
+            "type": "string",
+            "example": "Meher 2026"
+          },
+          "demands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandLineViewDto"
+            }
+          },
+          "submissionDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "daName": {
+            "type": "string",
+            "nullable": true
+          },
+          "creditScore": {
+            "type": "number",
+            "nullable": true
+          },
+          "creditArrearsETB": {
+            "type": "number"
+          },
+          "telebirrPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "cbeAccount": {
+            "type": "string",
+            "nullable": true
+          },
+          "photoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvalLevel": {
+            "type": "string",
+            "example": "Pending Kebele Review"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "gps": {
+            "nullable": true,
+            "description": "First farm",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GpsViewDto"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "example": "ONLINE"
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "qualityFlags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityFlagDto"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "firstName",
+          "middleName",
+          "lastName",
+          "motherName",
+          "faydaId",
+          "faydaStatus",
+          "atiFarmerId",
+          "atiStatus",
+          "nationalIdNumber",
+          "phone",
+          "phoneSecondary",
+          "gender",
+          "ageGroup",
+          "householdSize",
+          "educationLevel",
+          "primaryOccupation",
+          "adminUnitId",
+          "region",
+          "zone",
+          "woreda",
+          "kebele",
+          "regionId",
+          "zoneId",
+          "woredaId",
+          "kebeleId",
+          "cooperative",
+          "farms",
+          "landCertNumber",
+          "landCertVerified",
+          "farmSizeHa",
+          "irrigationAccess",
+          "landTenure",
+          "crops",
+          "targetCrop",
+          "season",
+          "demands",
+          "submissionDate",
+          "daName",
+          "creditScore",
+          "creditArrearsETB",
+          "telebirrPhone",
+          "cbeAccount",
+          "photoUrl",
+          "approvalLevel",
+          "notes",
+          "gps",
+          "source",
+          "version",
+          "updatedAt",
+          "qualityFlags",
+          "warnings"
         ]
       },
       "UpdateFarmerDto": {
@@ -14830,7 +16011,8 @@
           },
           "farmSizeHa": {
             "type": "number",
-            "example": 3.75
+            "example": 3.75,
+            "description": "Hectares, 2 decimals"
           },
           "landTenure": {
             "type": "string",
@@ -14845,9 +16027,16 @@
             "type": "boolean"
           },
           "irrigationType": {
-            "type": "string"
+            "type": "string",
+            "description": "River, Dam, Well, Other, or a free-text source (kept as detail)"
+          },
+          "irrigationDetail": {
+            "type": "string",
+            "maxLength": 120,
+            "example": "Awash River Basin Canal"
           },
           "crops": {
+            "description": "Crops grown in the previous season",
             "type": "array",
             "items": {
               "type": "string"
@@ -14901,6 +16090,125 @@
           }
         }
       },
+      "FarmInputDto": {
+        "type": "object",
+        "properties": {
+          "landCertNumber": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 60,
+            "example": "NRLAIS-OR-AD-99001-2025"
+          },
+          "sizeHa": {
+            "type": "number",
+            "example": 1.25,
+            "description": "Hectares, 2 decimals"
+          },
+          "tenure": {
+            "type": "string",
+            "enum": [
+              "Owner",
+              "Tenant",
+              "Sharecropper",
+              "Other"
+            ]
+          },
+          "irrigation": {
+            "type": "boolean"
+          },
+          "irrigationType": {
+            "type": "string",
+            "enum": [
+              "River",
+              "Dam",
+              "Well",
+              "Other"
+            ]
+          },
+          "irrigationDetail": {
+            "type": "string",
+            "maxLength": 120,
+            "example": "Awash River Basin Canal"
+          },
+          "gps": {
+            "$ref": "#/components/schemas/GpsDto"
+          },
+          "crops": {
+            "description": "Crops grown in the previous season",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "landCertNumber",
+          "sizeHa"
+        ]
+      },
+      "UpdateFarmDto": {
+        "type": "object",
+        "properties": {
+          "sizeHa": {
+            "type": "number",
+            "example": 1.25,
+            "description": "Hectares, 2 decimals"
+          },
+          "tenure": {
+            "type": "string",
+            "enum": [
+              "Owner",
+              "Tenant",
+              "Sharecropper",
+              "Other"
+            ]
+          },
+          "irrigation": {
+            "type": "boolean"
+          },
+          "irrigationType": {
+            "type": "string",
+            "enum": [
+              "River",
+              "Dam",
+              "Well",
+              "Other"
+            ]
+          },
+          "irrigationDetail": {
+            "type": "string",
+            "maxLength": 120,
+            "example": "Awash River Basin Canal"
+          },
+          "gps": {
+            "$ref": "#/components/schemas/GpsDto"
+          },
+          "crops": {
+            "description": "Crops grown in the previous season",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "number",
+            "description": "Optimistic concurrency: the farm version last read by the client"
+          }
+        }
+      },
+      "RemoveFarmDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "example": "Plot sold to a neighbour"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "DeleteFarmerDto": {
         "type": "object",
         "properties": {
@@ -14912,37 +16220,6 @@
         },
         "required": [
           "reason"
-        ]
-      },
-      "FaydaVerifyDto": {
-        "type": "object",
-        "properties": {
-          "faydaId": {
-            "type": "string",
-            "minLength": 5,
-            "example": "FAN-9482-1049-3821"
-          },
-          "firstName": {
-            "type": "string"
-          },
-          "gender": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "faydaId"
-        ]
-      },
-      "NrlaisVerifyDto": {
-        "type": "object",
-        "properties": {
-          "landCertNumber": {
-            "type": "string",
-            "example": "NRLAIS-OR-AD-99001-2025"
-          }
-        },
-        "required": [
-          "landCertNumber"
         ]
       },
       "CreateAdjustmentDto": {

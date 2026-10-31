@@ -1,13 +1,15 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Req, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { paginate } from '../../common/utils/helpers';
 import {
-  CheckDuplicateQueryDto, DeleteFarmerDto, ListFarmersQueryDto, RegisterFarmerDto, SyncFarmersDto, UpdateFarmerDto, UploadDocumentDto
+  DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto,
+  UpdateFarmerDto, UploadDocumentDto
 } from './dto/farmer.dto';
+import { FarmerCreatedDto, FarmerLookupResultDto, FarmerViewDto } from './dto/farmer-view.dto';
 import { FarmersService, UploadedDoc } from './farmers.service';
 
 @ApiTags('Farmers (REQ-1.1)')
@@ -19,6 +21,7 @@ export class FarmersController {
   @Get()
   @RequirePermissions('farmers:read')
   @ApiOperation({ summary: 'List farmers in your administrative scope (filters, sorting, optional paging via page/pageSize)' })
+  @ApiOkResponse({ type: FarmerViewDto, isArray: true, description: 'Total count in the X-Total-Count header when paged' })
   async list(@Query() q: ListFarmersQueryDto, @CurrentUser() user: AuthUser, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     return paginate(req, res, await this.farmers.list(user, q));
   }
@@ -31,11 +34,15 @@ export class FarmersController {
     return this.farmers.recommendation(farmSizeHa);
   }
 
-  @Get('check-duplicate')
-  @RequirePermissions('farmers:read')
-  @ApiOperation({ summary: 'Duplicate check by Fayda ID / land certificate (REQ-1.1-004)' })
-  checkDuplicate(@Query() q: CheckDuplicateQueryDto) {
-    return this.farmers.checkDuplicate(q.faydaId, q.landCertNumber);
+  @Post('lookup')
+  @HttpCode(200)
+  @RequirePermissions('farmers:create', 'fayda:verify')
+  @ApiOperation({
+    summary: 'Look a farmer up before registering: Fayda demographics, NRLAIS certificate, ATI registry record and existing EFMIS farmers (REQ-1.1-003, REQ-1.1-004, REQ-1.5-003); every registry call is logged'
+  })
+  @ApiOkResponse({ type: FarmerLookupResultDto })
+  lookup(@Body() dto: FarmerLookupDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.farmers.lookup(user, dto, ctx);
   }
 
   @Post('sync')
@@ -49,7 +56,8 @@ export class FarmersController {
 
   @Get(':id')
   @RequirePermissions('farmers:read')
-  @ApiOperation({ summary: 'Farmer record (frontend shape incl. demand lines and quality flags); the view is audited' })
+  @ApiOperation({ summary: 'Farmer record with farms, demand lines and quality flags; the view is audited' })
+  @ApiOkResponse({ type: FarmerViewDto })
   findOne(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.farmers.findOne(user, id, ctx);
   }
@@ -63,7 +71,8 @@ export class FarmersController {
 
   @Post()
   @RequirePermissions('farmers:create')
-  @ApiOperation({ summary: 'Register a farmer & demand (REQ-1.1-001: validation, Fayda/NRLAIS verification, anomaly flagging)' })
+  @ApiOperation({ summary: 'Register a farmer with their first farm & demand (REQ-1.1-001: validation, Fayda/NRLAIS verification, anomaly flagging)' })
+  @ApiCreatedResponse({ type: FarmerCreatedDto })
   async create(@Body() dto: RegisterFarmerDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     const { farmer, warnings } = await this.farmers.register(user, dto, ctx);
     return { ...farmer, warnings };
@@ -72,8 +81,33 @@ export class FarmersController {
   @Patch(':id')
   @RequirePermissions('farmers:update')
   @ApiOperation({ summary: 'Edit a pending / returned record (optimistic concurrency via version)' })
+  @ApiOkResponse({ type: FarmerViewDto })
   update(@Param('id') id: string, @Body() dto: UpdateFarmerDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.farmers.update(user, id, dto, ctx);
+  }
+
+  @Post(':id/farms')
+  @RequirePermissions('farmers:update')
+  @ApiOperation({ summary: 'Add a farm (land certificate checked for duplicates and in NRLAIS; total area within the region maximum)' })
+  @ApiCreatedResponse({ type: FarmerViewDto })
+  addFarm(@Param('id') id: string, @Body() dto: FarmInputDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.farmers.addFarm(user, id, dto, ctx);
+  }
+
+  @Patch(':id/farms/:farmId')
+  @RequirePermissions('farmers:update')
+  @ApiOperation({ summary: 'Edit a farm (optimistic concurrency via the farm version); recommended quantities follow the area' })
+  @ApiOkResponse({ type: FarmerViewDto })
+  updateFarm(@Param('id') id: string, @Param('farmId') farmId: string, @Body() dto: UpdateFarmDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.farmers.updateFarm(user, id, farmId, dto, ctx);
+  }
+
+  @Delete(':id/farms/:farmId')
+  @RequirePermissions('farmers:update')
+  @ApiOperation({ summary: 'Remove a farm (reason required; a farmer keeps at least one)' })
+  @ApiOkResponse({ type: FarmerViewDto })
+  removeFarm(@Param('id') id: string, @Param('farmId') farmId: string, @Body() dto: RemoveFarmDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.farmers.removeFarm(user, id, farmId, dto, ctx);
   }
 
   @Delete(':id')
