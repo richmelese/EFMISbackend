@@ -3673,6 +3673,14 @@
                   "consent": {
                     "type": "string",
                     "example": "true"
+                  },
+                  "consentTextVersion": {
+                    "type": "string",
+                    "example": "FARMER-DOCS-2026-10"
+                  },
+                  "farmId": {
+                    "type": "string",
+                    "example": "PLOT-2026-04821"
                   }
                 }
               }
@@ -3681,7 +3689,14 @@
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerDocumentDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3689,7 +3704,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload photo / ID / land certificate (JPEG, PNG, PDF; consent required; duplicate detection)",
+        "summary": "Upload a photo, ID or land certificate (REQ-1.1-002/-005): consent required; JPEG / PNG ≥ 800×600, not too dark, bright or blurry (PDF only for a land certificate); the same file for another farmer is refused; replaces the earlier one of its type",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -3708,7 +3723,17 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FarmerDocumentDto"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3716,7 +3741,53 @@
             "bearer": []
           }
         ],
-        "summary": "List documents of a farmer",
+        "summary": "Documents of a farmer: active ones and those they replaced (withdrawn documents are not listed)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/consent/withdraw": {
+      "post": {
+        "operationId": "FarmersController_withdrawConsent",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawConsentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentWithdrawnDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The farmer withdraws consent: every document is withdrawn (hidden) and deleted when its retention ends",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -14964,6 +15035,15 @@
             "type": "string",
             "nullable": true
           },
+          "consentGiven": {
+            "type": "boolean",
+            "description": "The farmer consents to storing their documents"
+          },
+          "consentWithdrawnAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the farmer withdrew consent"
+          },
           "approvalLevel": {
             "type": "string",
             "example": "Pending Kebele Review"
@@ -15046,6 +15126,8 @@
           "telebirrPhone",
           "cbeAccount",
           "photoUrl",
+          "consentGiven",
+          "consentWithdrawnAt",
           "approvalLevel",
           "notes",
           "gps",
@@ -15848,6 +15930,15 @@
             "type": "string",
             "nullable": true
           },
+          "consentGiven": {
+            "type": "boolean",
+            "description": "The farmer consents to storing their documents"
+          },
+          "consentWithdrawnAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the farmer withdrew consent"
+          },
           "approvalLevel": {
             "type": "string",
             "example": "Pending Kebele Review"
@@ -15936,6 +16027,8 @@
           "telebirrPhone",
           "cbeAccount",
           "photoUrl",
+          "consentGiven",
+          "consentWithdrawnAt",
           "approvalLevel",
           "notes",
           "gps",
@@ -16220,6 +16313,132 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "FarmerDocumentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "DOC-MH2K9A1F3C"
+          },
+          "docType": {
+            "type": "string",
+            "enum": [
+              "PHOTO",
+              "NATIONAL_ID_FRONT",
+              "NATIONAL_ID_BACK",
+              "LAND_CERTIFICATE",
+              "KEBELE_ID",
+              "OTHER",
+              "EVIDENCE"
+            ]
+          },
+          "farmId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Land certificate: the farm it belongs to"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "application/pdf"
+            ],
+            "description": "Type of the stored bytes"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the file"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "REPLACED"
+            ],
+            "description": "REPLACED: a newer upload of the same document took its place"
+          },
+          "replacedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentTextVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "uploadedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "example": "/api/farmers/FARM-2026-04821/documents/DOC-MH2K9A1F3C/file"
+          }
+        },
+        "required": [
+          "id",
+          "docType",
+          "farmId",
+          "fileName",
+          "mimeType",
+          "sizeBytes",
+          "sha256",
+          "status",
+          "replacedBy",
+          "consentAt",
+          "consentTextVersion",
+          "uploadedAt",
+          "url"
+        ]
+      },
+      "WithdrawConsentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "example": "Farmer asked to remove the photo and ID copies"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ConsentWithdrawnDto": {
+        "type": "object",
+        "properties": {
+          "farmerId": {
+            "type": "string"
+          },
+          "withdrawn": {
+            "description": "Documents withdrawn (deleted when their retention ends)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "withdrawnAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "farmerId",
+          "withdrawn",
+          "withdrawnAt"
         ]
       },
       "CreateAdjustmentDto": {

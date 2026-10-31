@@ -122,6 +122,23 @@ export class StorageService implements OnModuleInit {
     }
   }
 
+  /**
+   * Deletes an object for good — every stored version of the key — once nothing may keep it (a withdrawn farmer
+   * document whose retention ended). Throws while a version is still under retention, so the caller retries later.
+   */
+  async deleteAllVersions(bucket: StorageBucket, key: string): Promise<number> {
+    const name = this.bucketName(bucket);
+    const versions: Array<{ versionId?: string | null }> = await new Promise((resolve, reject) => {
+      const out: Array<{ versionId?: string | null }> = [];
+      const s = this.client.listObjects(name, key, false, { IncludeVersion: true });
+      s.on('data', (o: any) => o.name === key && out.push({ versionId: o.versionId }));
+      s.on('error', reject);
+      s.on('end', () => resolve(out));
+    });
+    for (const v of versions) await this.client.removeObject(name, key, v.versionId ? { versionId: v.versionId } : {});
+    return versions.length;
+  }
+
   // ------------------------------------------------------------------ retention (write-once)
 
   /** Call inside the transaction that saves the referencing row; applied by applyPendingRetention() after commit. */

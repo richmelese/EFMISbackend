@@ -87,6 +87,8 @@ export class FarmerViewDto {
   @ApiProperty({ nullable: true, type: String }) telebirrPhone: string | null;
   @ApiProperty({ nullable: true, type: String }) cbeAccount: string | null;
   @ApiProperty({ nullable: true, type: String }) photoUrl: string | null;
+  @ApiProperty({ description: 'The farmer consents to storing their documents' }) consentGiven: boolean;
+  @ApiProperty({ nullable: true, type: String, description: 'When the farmer withdrew consent' }) consentWithdrawnAt: string | null;
   @ApiProperty({ example: 'Pending Kebele Review' }) approvalLevel: string;
   @ApiProperty({ nullable: true, type: String }) notes: string | null;
   @ApiProperty({ nullable: true, type: GpsViewDto, description: 'First farm' }) gps: GpsViewDto | null;
@@ -164,4 +166,26 @@ export class FarmerLookupResultDto {
   @ApiProperty({ nullable: true, type: LandLookupDto }) land: LandLookupDto | null;
   @ApiProperty({ nullable: true, type: AtiLookupDto }) ati: AtiLookupDto | null;
   @ApiProperty({ type: LookupDuplicatesDto }) duplicates: LookupDuplicatesDto;
+}
+
+export class FarmerDocumentDto {
+  @ApiProperty({ example: 'DOC-MH2K9A1F3C' }) id: string;
+  @ApiProperty({ enum: ['PHOTO', 'NATIONAL_ID_FRONT', 'NATIONAL_ID_BACK', 'LAND_CERTIFICATE', 'KEBELE_ID', 'OTHER', 'EVIDENCE'] }) docType: string;
+  @ApiProperty({ nullable: true, type: String, description: 'Land certificate: the farm it belongs to' }) farmId: string | null;
+  @ApiProperty() fileName: string;
+  @ApiProperty({ enum: ['image/jpeg', 'image/png', 'application/pdf'], description: 'Type of the stored bytes' }) mimeType: string;
+  @ApiProperty() sizeBytes: number;
+  @ApiProperty({ description: 'SHA-256 of the file' }) sha256: string;
+  @ApiProperty({ enum: ['ACTIVE', 'REPLACED'], description: 'REPLACED: a newer upload of the same document took its place' }) status: string;
+  @ApiProperty({ nullable: true, type: String }) replacedBy: string | null;
+  @ApiProperty({ nullable: true, type: String }) consentAt: string | null;
+  @ApiProperty({ nullable: true, type: String }) consentTextVersion: string | null;
+  @ApiProperty({ nullable: true, type: String }) uploadedAt: string | null;
+  @ApiProperty({ example: '/api/farmers/FARM-2026-04821/documents/DOC-MH2K9A1F3C/file' }) url: string;
+}
+
+export class ConsentWithdrawnDto {
+  @ApiProperty() farmerId: string;
+  @ApiProperty({ type: [String], description: 'Documents withdrawn (deleted when their retention ends)' }) withdrawn: string[];
+  @ApiProperty({ nullable: true, type: String }) withdrawnAt: string | null;
 }

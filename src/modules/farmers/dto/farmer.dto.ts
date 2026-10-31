@@ -149,6 +149,14 @@ export class SyncFarmersDto {
 
 /** Multipart fields accompanying the uploaded "file". */
 export class UploadDocumentDto {
-  @ApiPropertyOptional({ enum: RULES.documentTypes }) @IsOptional() @IsString() docType?: string;
-  @ApiPropertyOptional({ example: 'true', description: 'Farmer consent for image storage and use (must be "true")' }) @IsOptional() @IsString() consent?: string;
+  @ApiPropertyOptional({ enum: RULES.documentTypes, default: 'OTHER' }) @IsOptional() @IsString() docType?: string;
+  @ApiProperty({ example: 'true', description: 'The farmer consents to storing and using this document (must be "true")' }) @IsOptional() @IsString() consent?: string;
+  @ApiPropertyOptional({ example: 'FARMER-DOCS-2026-10', description: 'Version of the consent text read to the farmer (default: the current one)' })
+  @IsOptional() @IsString() @MaxLength(40) consentTextVersion?: string;
+  @ApiPropertyOptional({ example: 'PLOT-2026-04821', description: 'LAND_CERTIFICATE: the farm it belongs to (needed when the farmer has several)' })
+  @IsOptional() @IsString() @MaxLength(20) farmId?: string;
+}
+
+export class WithdrawConsentDto {
+  @ApiProperty({ example: 'Farmer asked to remove the photo and ID copies' }) @IsString() @MinLength(3) @MaxLength(500) reason: string;
 }

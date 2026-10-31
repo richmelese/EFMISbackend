@@ -7,16 +7,20 @@ import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { paginate } from '../../common/utils/helpers';
 import {
   DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto,
-  UpdateFarmerDto, UploadDocumentDto
+  UpdateFarmerDto, UploadDocumentDto, WithdrawConsentDto
 } from './dto/farmer.dto';
-import { FarmerCreatedDto, FarmerLookupResultDto, FarmerViewDto } from './dto/farmer-view.dto';
+import { ConsentWithdrawnDto, FarmerCreatedDto, FarmerDocumentDto, FarmerLookupResultDto, FarmerViewDto } from './dto/farmer-view.dto';
+import { FarmerDocumentsService } from './documents.service';
 import { FarmersService, UploadedDoc } from './farmers.service';
 
 @ApiTags('Farmers (REQ-1.1)')
 @ApiBearerAuth()
 @Controller('farmers')
 export class FarmersController {
-  constructor(private readonly farmers: FarmersService) {}
+  constructor(
+    private readonly farmers: FarmersService,
+    private readonly documents: FarmerDocumentsService
+  ) {}
 
   @Get()
   @RequirePermissions('farmers:read')
@@ -125,10 +129,16 @@ export class FarmersController {
     schema: {
       type: 'object',
       required: ['file', 'consent'],
-      properties: { file: { type: 'string', format: 'binary' }, docType: { type: 'string', example: 'PHOTO' }, consent: { type: 'string', example: 'true' } }
+      properties: {
+        file: { type: 'string', format: 'binary' }, docType: { type: 'string', example: 'PHOTO' }, consent: { type: 'string', example: 'true' },
+        consentTextVersion: { type: 'string', example: 'FARMER-DOCS-2026-10' }, farmId: { type: 'string', example: 'PLOT-2026-04821' }
+      }
     }
   })
-  @ApiOperation({ summary: 'Upload photo / ID / land certificate (JPEG, PNG, PDF; consent required; duplicate detection)' })
+  @ApiOperation({
+    summary: 'Upload a photo, ID or land certificate (REQ-1.1-002/-005): consent required; JPEG / PNG ≥ 800×600, not too dark, bright or blurry (PDF only for a land certificate); the same file for another farmer is refused; replaces the earlier one of its type'
+  })
+  @ApiCreatedResponse({ type: FarmerDocumentDto })
   uploadDocument(
     @Param('id') id: string,
     @UploadedFile() file: UploadedDoc | undefined,
@@ -136,21 +146,31 @@ export class FarmersController {
     @CurrentUser() user: AuthUser,
     @ReqCtx() ctx: RequestContext
   ) {
-    return this.farmers.uploadDocument(user, id, file, dto, ctx);
+    return this.documents.upload(user, id, file, dto, ctx);
   }
 
   @Get(':id/documents')
   @RequirePermissions('farmers:read')
-  @ApiOperation({ summary: 'List documents of a farmer' })
+  @ApiOperation({ summary: 'Documents of a farmer: active ones and those they replaced (withdrawn documents are not listed)' })
+  @ApiOkResponse({ type: FarmerDocumentDto, isArray: true })
   listDocuments(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.farmers.listDocuments(user, id);
+    return this.documents.list(user, id);
+  }
+
+  @Post(':id/consent/withdraw')
+  @HttpCode(200)
+  @RequirePermissions('farmers:documents')
+  @ApiOperation({ summary: 'The farmer withdraws consent: every document is withdrawn (hidden) and deleted when its retention ends' })
+  @ApiOkResponse({ type: ConsentWithdrawnDto })
+  withdrawConsent(@Param('id') id: string, @Body() dto: WithdrawConsentDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.documents.withdrawConsent(user, id, dto, ctx);
   }
 
   @Get(':id/documents/:docId/file')
   @RequirePermissions('farmers:read')
   @ApiOperation({ summary: 'Download a document (access is audited as SENSITIVE_DOCUMENT_ACCESSED)' })
   async documentFile(@Param('id') id: string, @Param('docId') docId: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
-    const d = await this.farmers.documentFile(user, id, docId, ctx);
+    const d = await this.documents.file(user, id, docId, ctx);
     return new StreamableFile(d.stream, { type: d.mimeType, length: d.sizeBytes });
   }
 }

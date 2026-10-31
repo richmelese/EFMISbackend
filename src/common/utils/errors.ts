@@ -19,5 +19,6 @@ export const Errors = {
   notFound: (what = 'Resource') => new AppError(HttpStatus.NOT_FOUND, 'NOT_FOUND', `${what} not found`),
   conflict: (message: string, details?: unknown) => new AppError(HttpStatus.CONFLICT, 'CONFLICT', message, details),
   unprocessable: (message: string, details?: unknown) => new AppError(HttpStatus.UNPROCESSABLE_ENTITY, 'VALIDATION_FAILED', message, details),
+  unsupportedMedia: (message: string) => new AppError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'UNSUPPORTED_MEDIA_TYPE', message),
   tooMany: (message: string) => new AppError(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_ATTEMPTS', message)
 };

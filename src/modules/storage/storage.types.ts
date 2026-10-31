@@ -30,10 +30,11 @@ export function objectKey(...parts: string[]): string {
 const YEAR_MS = 365.25 * 24 * 3600 * 1000;
 
 /**
- * How long an object is kept write-once (GOVERNANCE mode, MINIO_STORAGE_PLAN.md §2.5):
- * farmer documents and delivery proofs 7 years; driver documents until their expiry + 2 years (7 years if no expiry).
+ * How long an object is kept write-once (GOVERNANCE mode, MINIO_STORAGE_PLAN.md §2.5): farmer documents 10 years
+ * (REQ-1.1-002); delivery proofs 7 years; driver documents until their expiry + 2 years (7 years if no expiry).
  */
 export function retentionUntil(bucket: StorageBucket, from: Date, documentExpiresAt?: string | Date | null): Date {
+  if (bucket === 'FARMER_DOCUMENTS') return new Date(from.getTime() + 10 * YEAR_MS);
   if (bucket === 'DRIVER_DOCUMENTS' && documentExpiresAt) {
     const exp = new Date(documentExpiresAt);
     if (!Number.isNaN(exp.getTime())) return new Date(Math.max(exp.getTime(), from.getTime()) + 2 * YEAR_MS);

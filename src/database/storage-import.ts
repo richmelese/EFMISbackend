@@ -31,8 +31,11 @@ interface Row {
   sha256: string;
   mimeType: string;
   oldPath: string;
-  /** how the stored hash was computed: farmer documents and delivery proofs hash the base64 text */
-  hash: (buf: Buffer) => string;
+  /**
+   * How the stored hash was computed: delivery proofs hash the base64 text; farmer documents did too until Phase 2
+   * Stage C, and hash the bytes since (documents:rehash), so both are accepted for them.
+   */
+  hash: (buf: Buffer) => string | string[];
 }
 
 const base64Hash = (buf: Buffer) => sha256(buf.toString('base64'));
@@ -46,7 +49,7 @@ async function rows(ds: DataSource, o: ImportOptions): Promise<Row[]> {
                                 FROM deliveries WHERE proof_of_delivery_storage_key IS NOT NULL`);
   return [
     ...farmer.map((r: any): Row => ({ bucket: 'FARMER_DOCUMENTS', table: 'farmer_documents', id: r.id, key: r.key, sha256: r.sha256, mimeType: r.mime_type,
-      oldPath: path.join(o.uploadDir, r.key), hash: base64Hash })),
+      oldPath: path.join(o.uploadDir, r.key), hash: (buf: Buffer) => [rawHash(buf), base64Hash(buf)] })),
     ...driver.map((r: any): Row => ({ bucket: 'DRIVER_DOCUMENTS', table: 'driver_documents', id: r.id, key: r.key, sha256: r.sha256, mimeType: r.mime_type,
       oldPath: path.join(o.privateDir, 'driver-documents', file(r.key)), hash: rawHash })),
     ...proof.map((r: any): Row => ({ bucket: 'DELIVERY_PROOFS', table: 'deliveries', id: r.id, key: r.key, sha256: r.sha256, mimeType: r.mime_type || 'application/octet-stream',
@@ -67,7 +70,7 @@ export async function importLocalFiles(ds: DataSource, storage: StorageService, 
       continue;
     }
     const buf = await fs.promises.readFile(r.oldPath);
-    if (r.hash(buf) !== r.sha256) {
+    if (![r.hash(buf)].flat().includes(r.sha256)) {
       report.hashMismatch.push(`${label} (${r.oldPath})`);
       continue;
     }

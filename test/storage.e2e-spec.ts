@@ -12,6 +12,7 @@ import { StorageService } from '../src/modules/storage/storage.service';
 import { StorageRetention } from '../src/modules/storage/entities/storage-retention.entity';
 import { STORAGE_BUCKETS } from '../src/modules/storage/storage.types';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
+import { photo } from './helpers/images';
 
 const FARMER = 'FARM-2026-04821'; // Adama / Wonji kebele
 const YEAR_MS = 365.25 * 24 * 3600 * 1000;
@@ -59,8 +60,8 @@ describe('File storage on MinIO (e2e)', () => {
     expect(health.body.storage).toEqual({ status: 'UP', buckets: { FARMER_DOCUMENTS: true, DRIVER_DOCUMENTS: true, DELIVERY_PROOFS: true } });
   });
 
-  it('farmer document: stored in its bucket under <farmerId>/, downloaded byte for byte, retained 7 years', async () => {
-    const buf = jpeg();
+  it('farmer document: stored in its bucket under <farmerId>/, downloaded byte for byte, retained 10 years', async () => {
+    const buf = await photo();
     const up = await upload(buf);
     expect(up.status).toBe(201);
     const [row] = await ds.query(`SELECT storage_key FROM farmer_documents WHERE id = $1`, [up.body.id]);
@@ -77,15 +78,15 @@ describe('File storage on MinIO (e2e)', () => {
     const ret = await storage.client.getObjectRetention(storage.bucketName('FARMER_DOCUMENTS'), row.storage_key);
     expect(ret?.mode).toBe('GOVERNANCE');
     const years = (new Date(String(ret?.retainUntilDate)).getTime() - Date.now()) / YEAR_MS;
-    expect(years).toBeGreaterThan(6.9);
-    expect(years).toBeLessThan(7.1);
+    expect(years).toBeGreaterThan(9.9);
+    expect(years).toBeLessThan(10.1);
     // write-once: deleting the version without the governance bypass is refused
     const stat = await storage.client.statObject(storage.bucketName('FARMER_DOCUMENTS'), row.storage_key);
     await expect(storage.client.removeObject(storage.bucketName('FARMER_DOCUMENTS'), row.storage_key, { versionId: stat.versionId ?? undefined })).rejects.toThrow();
   });
 
   it('the same file twice is refused (409) and nothing new is stored', async () => {
-    const buf = jpeg();
+    const buf = await photo();
     expect((await upload(buf)).status).toBe(201);
     const before = await ds.query(`SELECT count(*)::int AS n FROM farmer_documents WHERE farmer_id = $1`, [FARMER]);
     expect((await upload(buf)).status).toBe(409);
@@ -109,7 +110,7 @@ describe('File storage on MinIO (e2e)', () => {
       return original(...args);
     });
     try {
-      expect((await upload(jpeg())).status).toBe(500);
+      expect((await upload(await photo())).status).toBe(500);
     } finally {
       spy.mockRestore();
     }

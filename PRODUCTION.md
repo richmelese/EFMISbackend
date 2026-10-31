@@ -61,7 +61,25 @@ Take a backup before migrating a database that holds real data.
 - **Private files**: proof of delivery and driver documents live under `PROOF_STORAGE_DIR` (mount a persistent volume), served only
   through authorised, audited endpoints.
 
-## 6. Audit trail: retention and archiving (REQ-1.7-002)
+## 6. Farmer documents (REQ-1.1-002, REQ-1.1-005)
+
+- **Where**: MinIO bucket `efmis-farmer-documents` (private, versioned, object lock), key `<farmerId>/<documentId>.<ext>`; read
+  only through `GET /api/farmers/:id/documents/:docId/file`, which checks the area and audits every access.
+- **Encryption at rest**: enable MinIO server-side encryption for this bucket with a key server (MinIO KES, keys in an HSM or
+  the government key vault): `mc encrypt set sse-kms <key> <alias>/efmis-farmer-documents`. EFMIS needs no change; this is a
+  deployment setting (MINIO_STORAGE_PLAN.md §3).
+- **Retention**: every document is write-once for **10 years** from upload (GOVERNANCE mode); documents uploaded before Phase 2
+  Stage C keep the 7 years applied then.
+- **Consent withdrawn**: the farmer's documents are hidden at once; a daily job (03:00, `SCHEDULER_ENABLED`) deletes each file
+  when its retention ends, never earlier. Deletions are audited (`FARMER_DOCUMENT_DELETED`).
+- **Checks** (thresholds in `.env`): JPEG / PNG at least `DOC_MIN_WIDTH` × `DOC_MIN_HEIGHT` (800 × 600), mean brightness between
+  `DOC_MIN_BRIGHTNESS` and `DOC_MAX_BRIGHTNESS`, sharpness at least `DOC_MIN_SHARPNESS`; PDF only for land certificates. Tune
+  the sharpness threshold on sample photos from DAs' phones before go-live.
+- **After deploying Phase 2 Stage C, run once**: `npm run documents:rehash` (in the container:
+  `node dist/database/documents-rehash-cli.js`). Hashes become the SHA-256 of the file's bytes; until then duplicate detection
+  does not see documents uploaded earlier. The command can be rerun; it reports files missing in storage.
+
+## 7. Audit trail: retention and archiving (REQ-1.7-002)
 
 - **What is recorded**: every user, role, permission and unit change (with the unit and the old / new values), sign-ins, failed
   and refused sign-ins, views of farmer and user records, document downloads, data exports (including audit exports), and the
@@ -85,14 +103,15 @@ Take a backup before migrating a database that holds real data.
   the first entries reach 7 years.
 - **Clock**: timestamps are the server's local time; run the API in `Africa/Addis_Ababa` with NTP.
 
-## 7. Still needed from the organisation (cannot be configured in code)
+## 8. Still needed from the organisation (cannot be configured in code)
 
 | Item | Used for |
 |---|---|
 | Public domain + TLS certificate (HTTPS/WSS) | portal, API, realtime socket |
 | Server(s) / hosting decision, private network for DB/Redis/Traccar | deployment |
 | SMS gateway credentials | OTP sign-in, notifications (demo mode currently returns OTPs) |
-| Fayda, NRLAIS, NSIS, EABC API endpoints + credentials | identity / land verification, soil data, procurement |
+| Fayda, NRLAIS, ATI farmer registry, NSIS, EABC API endpoints + credentials | identity / land / duplicate checks, soil data, procurement |
+| Key server (MinIO KES) for server-side encryption | farmer documents encrypted at rest |
 | Teltonika devices + SIMs, APN settings | real trackers (Traccar + protocol already verified with Codec 8) |
 | OSRM (or other road-routing) server | road-based ETA (straight-line estimate until configured) |
 | Off-site backup target | disaster recovery |

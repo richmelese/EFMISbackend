@@ -3,8 +3,16 @@
 // / remove with their rules, kebeles under a special woreda, list filters.
 // Stage B: identity and land checks — look-up, every Fayda / NRLAIS / ATI outcome at registration, the verification
 // log. The simulated registries' fixed answers are listed in src/modules/external/connectors/simulated.ts.
+// Stage C: documents — consent, file checks (type, resolution, light, focus), duplicates, replacement, withdrawal of
+// consent and deletion after retention, the re-hash of existing documents.
 // Wrong-unit cases for the same endpoints are in scope.e2e-spec.ts.
+import { createHash } from 'crypto';
 import { DataSource } from 'typeorm';
+import { rehashFarmerDocuments } from '../src/database/documents-rehash';
+import { FarmerDocumentsService } from '../src/modules/farmers/documents.service';
+import { CONSENT_TEXT_VERSION, QUALITY_MESSAGES } from '../src/modules/farmers/document-checks';
+import { StorageService } from '../src/modules/storage/storage.service';
+import { blurred, flat, pdf, photo } from './helpers/images';
 import { FAYDA_MESSAGES } from '../src/modules/external/connectors/types';
 import { simulatedCitizen } from '../src/modules/external/connectors/simulated';
 import { ATI_MESSAGES, LAND_MESSAGES, NO_FAYDA_MESSAGE } from '../src/modules/farmers/verification-rules';
@@ -43,7 +51,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
   });
 
   describe('migration', () => {
-    it('moves land to farms and back without loss (both Phase 2 migrations down + up on the seeded registry)', async () => {
+    it('moves land to farms and back without loss (the Phase 2 migrations down + up on the seeded registry)', async () => {
       const snapshot = () => ds.query(
         `SELECT p.id, p.farmer_id, p.land_cert_number, p.land_cert_status, p.size_ha, p.tenure, p.irrigation, p.irrigation_type,
                 p.irrigation_detail, p.crops, p.active, f.admin_unit_id, f.ati_status
@@ -55,6 +63,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
         size_ha: '3.75', irrigation: true, irrigation_type: 'River', irrigation_detail: 'Awash River Basin Canal', admin_unit_id: 'KEB-01'
       });
 
+      await ds.undoLastMigration({ transaction: 'all' }); // FarmerDocuments
       await ds.undoLastMigration({ transaction: 'all' }); // FarmerVerifications
       await ds.undoLastMigration({ transaction: 'all' }); // FarmerFarms
       const [legacy] = await ds.query(`SELECT land_cert_number, farm_size_ha, irrigation_access FROM farmers WHERE id = 'FARM-2026-04823'`);
@@ -310,6 +319,156 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       const cert = await api('post', '/farmers').send(newFarmer(++n, { landCertNumber: 'NRLAIS-OR-LU-38291-2025' }));
       expect(cert.status).toBe(409);
       expect(cert.body.error.details.existingFarmer).toMatchObject({ id: 'FARM-2026-04823', inScope: false });
+    });
+  });
+
+  describe('documents and consent', () => {
+    let n = 300;
+    let farmerId: string;
+    let other: string;
+    const upload = (id: string, file: Buffer, fields: Record<string, string> = {}, name = 'doc.jpg', type = 'image/jpeg') => {
+      let r = t.call('post', `/farmers/${id}/documents`, da);
+      for (const [k, v] of Object.entries({ docType: 'PHOTO', consent: 'true', ...fields })) r = r.field(k, v);
+      return r.attach('file', file, { filename: name, contentType: type });
+    };
+    const list = async (id: string) => (await api('get', `/farmers/${id}/documents`)).body as Array<{ id: string; docType: string; status: string; replacedBy: string | null; farmId: string | null }>;
+
+    beforeAll(async () => {
+      farmerId = (await api('post', '/farmers').send(newFarmer(++n))).body.id;
+      other = (await api('post', '/farmers').send(newFarmer(++n))).body.id;
+    });
+
+    it('stores a photo with the farmer’s consent: byte hash, 10-year retention, the photo on the record', async () => {
+      const file = await photo();
+      const r = await upload(farmerId, file);
+      expect(r.status).toBe(201);
+      expect(r.body).toMatchObject({
+        docType: 'PHOTO', mimeType: 'image/jpeg', status: 'ACTIVE', consentTextVersion: CONSENT_TEXT_VERSION, consentAt: expect.any(String),
+        sha256: createHash('sha256').update(file).digest('hex')
+      });
+      const [row] = await ds.query(`SELECT consent_by, version_id, extract(year from retain_until) - extract(year from created_at) AS years FROM farmer_documents WHERE id = $1`, [r.body.id]);
+      expect(row).toMatchObject({ consent_by: 'U-DA-01', version_id: expect.any(String) });
+      expect(Number(row.years)).toBe(10);
+      expect((await api('get', `/farmers/${farmerId}`)).body.photoUrl).toBe(`/api/farmers/${farmerId}/documents/${r.body.id}/file`);
+    });
+
+    it('refuses a file without consent, of the wrong kind, too small, too dark, too bright or blurry — with the reason', async () => {
+      const noConsent = await upload(farmerId, await photo(), { consent: 'false' });
+      expect(noConsent.status).toBe(422);
+      expect(noConsent.body.error.details[0].field).toBe('consent');
+
+      const fake = await upload(farmerId, Buffer.from('GIF89a not really an image'));
+      expect(fake.status).toBe(415);
+
+      const code = async (file: Buffer, fields: Record<string, string> = {}, type = 'image/jpeg') => {
+        const r = await upload(farmerId, file, fields, 'x', type);
+        expect(r.status).toBe(422);
+        return { codes: r.body.error.details.map((d: any) => d.code), message: r.body.error.message };
+      };
+      expect(await code(await photo(400, 300))).toEqual({ codes: ['TOO_SMALL'], message: QUALITY_MESSAGES.TOO_SMALL });
+      expect((await code(await flat(8))).codes).toEqual(['TOO_DARK']);
+      expect((await code(await flat(250))).codes).toEqual(['TOO_BRIGHT']);
+      expect((await code(await blurred())).codes).toEqual(['BLURRY']);
+      expect((await code(pdf(), { docType: 'PHOTO' }, 'application/pdf')).codes).toEqual(['PDF_NOT_ALLOWED']);
+      expect(await ds.query(`SELECT 1 FROM farmer_documents WHERE farmer_id = $1 AND status = 'ACTIVE' AND doc_type <> 'PHOTO'`, [farmerId])).toEqual([]);
+    });
+
+    it('a land certificate may be a PDF and belongs to a farm (to be named when the farmer has several)', async () => {
+      const one = await upload(farmerId, pdf(), { docType: 'LAND_CERTIFICATE' }, 'cert.pdf', 'application/pdf');
+      expect(one.status).toBe(201);
+      expect(one.body).toMatchObject({ mimeType: 'application/pdf', farmId: (await api('get', `/farmers/${farmerId}`)).body.farms[0].id });
+
+      const added = await api('post', `/farmers/${farmerId}/farms`).send({ landCertNumber: `NRLAIS-OR-AD-7${n}0-2026`, sizeHa: 0.5 });
+      const second = added.body.farms.find((f: any) => f.landCertNumber.startsWith('NRLAIS-OR-AD-7')).id;
+      const unnamed = await upload(farmerId, await photo(), { docType: 'LAND_CERTIFICATE' });
+      expect(unnamed.status).toBe(422);
+      expect(unnamed.body.error.details[0].field).toBe('farmId');
+      const foreign = await upload(farmerId, await photo(), { docType: 'LAND_CERTIFICATE', farmId: 'PLOT-2026-04821' });
+      expect(foreign.status).toBe(422);
+      const named = await upload(farmerId, await photo(), { docType: 'LAND_CERTIFICATE', farmId: second });
+      expect(named.status).toBe(201);
+      // one certificate per farm: the first farm's PDF stays active
+      expect((await list(farmerId)).filter(d => d.docType === 'LAND_CERTIFICATE' && d.status === 'ACTIVE')).toHaveLength(2);
+    });
+
+    it('a newer photo replaces the earlier one (kept as history); the replaced file may be stored again later', async () => {
+      const first = (await list(farmerId)).find(d => d.docType === 'PHOTO' && d.status === 'ACTIVE')!;
+      const newer = await upload(farmerId, await photo());
+      expect(newer.status).toBe(201);
+      const docs = await list(farmerId);
+      expect(docs.find(d => d.id === first.id)).toMatchObject({ status: 'REPLACED', replacedBy: newer.body.id });
+      expect(docs.filter(d => d.docType === 'PHOTO' && d.status === 'ACTIVE').map(d => d.id)).toEqual([newer.body.id]);
+      expect(await lastAudit('FARMER_DOCUMENT_UPLOADED', farmerId)).toMatchObject({ details: { documentId: newer.body.id, replaced: first.id } });
+      // the replaced version can still be opened
+      expect((await api('get', `/farmers/${farmerId}/documents/${first.id}/file`)).status).toBe(200);
+    });
+
+    it('the same file again is refused: for this farmer, and for another farmer (naming that farmer)', async () => {
+      const file = await photo();
+      expect((await upload(farmerId, file, { docType: 'KEBELE_ID' })).status).toBe(201);
+      const again = await upload(farmerId, file, { docType: 'KEBELE_ID' });
+      expect(again.status).toBe(409);
+      expect(again.body.error.message).toMatch(/already stored for this farmer/);
+      const elsewhere = await upload(other, file, { docType: 'KEBELE_ID' });
+      expect(elsewhere.status).toBe(409);
+      expect(elsewhere.body.error.details.existingFarmer).toMatchObject({ id: farmerId, inScope: true });
+    });
+
+    it('withdrawing consent hides every document at once; files are deleted only when retention ends', async () => {
+      const before = (await list(farmerId)).filter(d => d.status === 'ACTIVE').map(d => d.id);
+      expect(before.length).toBeGreaterThan(0);
+      expect((await api('post', `/farmers/${farmerId}/consent/withdraw`).send({})).status).toBe(422);
+      const r = await api('post', `/farmers/${farmerId}/consent/withdraw`).send({ reason: 'Farmer asked to remove the copies' });
+      expect(r.status).toBe(200);
+      expect(r.body.withdrawn.sort()).toEqual(before.sort());
+      expect((await list(farmerId)).filter(d => d.status === 'ACTIVE')).toEqual([]);
+      expect((await api('get', `/farmers/${farmerId}/documents/${before[0]}/file`)).status).toBe(404);
+      const f = (await api('get', `/farmers/${farmerId}`)).body;
+      expect(f.photoUrl).toBeNull();
+      expect(await lastAudit('FARMER_CONSENT_WITHDRAWN', farmerId)).toMatchObject({ details: { reason: 'Farmer asked to remove the copies' }, new: { consentGiven: false } });
+
+      const docs = t.app.get(FarmerDocumentsService);
+      const storage = t.app.get(StorageService);
+      await storage.applyPendingRetention();
+      // nothing is due while the retention runs
+      expect(await docs.purgeWithdrawn()).toEqual({ deleted: 0, failed: 0 });
+      // write-once is never bypassed: even when the date has passed in EFMIS, a version still locked in storage stays
+      await ds.query(`UPDATE farmer_documents SET retain_until = now() - interval '1 day' WHERE id = $1`, [before[0]]);
+      expect(await docs.purgeWithdrawn()).toEqual({ deleted: 0, failed: 1 });
+      // once storage allows it, the file is deleted and the document marked DELETED (audited)
+      const spy = jest.spyOn(storage, 'deleteAllVersions').mockResolvedValue(1);
+      try {
+        expect(await docs.purgeWithdrawn()).toEqual({ deleted: 1, failed: 0 });
+      } finally {
+        spy.mockRestore();
+      }
+      const [row] = await ds.query(`SELECT status FROM farmer_documents WHERE id = $1`, [before[0]]);
+      expect(row.status).toBe('DELETED');
+      expect(await lastAudit('FARMER_DOCUMENT_DELETED', farmerId)).toMatchObject({ details: { documentId: before[0] } });
+
+      // new consent with a new upload starts again
+      expect((await upload(farmerId, await photo())).status).toBe(201);
+      expect((await api('get', `/farmers/${farmerId}`)).body.photoUrl).not.toBeNull();
+    });
+
+    it('re-hash: documents stored with the old base64 hash get the byte hash, once', async () => {
+      const storage = t.app.get(StorageService);
+      const file = await photo();
+      const key = `${other}/DOC-LEGACY-1.jpg`;
+      await storage.put('FARMER_DOCUMENTS', key, file, { mimeType: 'image/jpeg', sha256: 'legacy' });
+      const legacy = createHash('sha256').update(file.toString('base64')).digest('hex');
+      await ds.query(
+        `INSERT INTO farmer_documents (id, farmer_id, doc_type, file_name, mime_type, size_bytes, sha256, storage_key, consent_given, uploaded_by)
+         VALUES ('DOC-LEGACY-1', $1, 'OTHER', 'old.jpg', 'image/jpeg', $2, $3, $4, true, 'test')`,
+        [other, file.length, legacy, key]
+      );
+      const first = await rehashFarmerDocuments(ds, storage);
+      expect(first.updated).toContain('DOC-LEGACY-1');
+      const [row] = await ds.query(`SELECT sha256 FROM farmer_documents WHERE id = 'DOC-LEGACY-1'`);
+      expect(row.sha256).toBe(createHash('sha256').update(file).digest('hex'));
+      expect((await rehashFarmerDocuments(ds, storage)).updated).toEqual([]);
+      // and the duplicate check now sees it
+      expect((await upload(farmerId, file, { docType: 'OTHER' })).status).toBe(409);
     });
   });
 

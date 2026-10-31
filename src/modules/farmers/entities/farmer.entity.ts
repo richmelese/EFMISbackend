@@ -144,6 +144,10 @@ export class Farmer {
 
   @Column({ type: "text", nullable: true }) notes: string | null;
   @Column({ type: "boolean", default: false }) consentGiven: boolean;
+  /** When the farmer withdrew consent for storing their documents (REQ-1.1-002 Privacy) */
+  @Column({ type: "timestamptz", nullable: true }) consentWithdrawnAt:
+    | Date
+    | null;
 
   /** ONLINE | OFFLINE_SYNC */
   @Column({ type: "varchar", length: 20, default: "ONLINE" }) source: string;

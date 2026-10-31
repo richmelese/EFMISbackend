@@ -6,18 +6,14 @@ import { Brackets, DataSource, EntityManager, In, Not, Repository } from 'typeor
 import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
-import { FarmerDocument } from './entities/farmer-document.entity';
 import {
-  DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto, UpdateFarmerDto,
-  UploadDocumentDto
+  DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto, UpdateFarmerDto
 } from './dto/farmer.dto';
 import { ExistingFarmerDto, FarmerLookupResultDto, FarmerViewDto, FarmViewDto, FaydaPersonDto } from './dto/farmer-view.dto';
 import { RULES } from '../../common/constants/rules';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
-import { StorageService } from '../storage/storage.service';
-import { objectKey, retentionUntil } from '../storage/storage.types';
-import { nowStamp, parseStamp, round, sha256, shortId, stamp, today } from '../../common/utils/helpers';
+import { nowStamp, parseStamp, round, sha256, stamp, today } from '../../common/utils/helpers';
 import { assertInScope, inScope, scopeCondition, UnitRef } from '../../common/utils/scope';
 import { AuditService } from '../audit/audit.service';
 import { WorkflowService } from '../workflow/workflow.service';
@@ -42,8 +38,6 @@ export const PENDING_KEBELE = 'Pending Kebele Review';
 /** pg advisory lock keys serialising Farm ID (FARM-YYYY-XXXXX) and plot ID (PLOT-YYYY-XXXXX) allocation. */
 const FARM_ID_LOCK = 4_242_101;
 const PLOT_ID_LOCK = 4_242_102;
-
-const MIME_EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf' };
 
 /** `maxFarmSizeHa` setting: default and per-region (or city administration) maximum of a farmer's total area. */
 interface MaxFarmSize {
@@ -108,14 +102,12 @@ export class FarmersService {
     @InjectRepository(Farmer) readonly repo: Repository<Farmer>,
     @InjectRepository(Farm) readonly farmRepo: Repository<Farm>,
     @InjectRepository(FarmerDemand) readonly demandRepo: Repository<FarmerDemand>,
-    @InjectRepository(FarmerDocument) private readonly docRepo: Repository<FarmerDocument>,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly workflow: WorkflowService,
     private readonly verification: FarmerVerificationService,
-    private readonly hierarchy: HierarchyService,
-    private readonly storage: StorageService
+    private readonly hierarchy: HierarchyService
   ) {}
 
   // ------------------------------------------------------------------ rules
@@ -235,6 +227,8 @@ export class FarmersService {
       telebirrPhone: f.telebirrPhone,
       cbeAccount: f.cbeAccount,
       photoUrl: f.photoUrl,
+      consentGiven: !!f.consentGiven,
+      consentWithdrawnAt: stamp(f.consentWithdrawnAt),
       approvalLevel: f.approvalLevel,
       notes: f.notes,
       gps: first && first.gpsLat !== null && first.gpsLat !== undefined ? { lat: first.gpsLat, lng: first.gpsLng as number } : null,
@@ -261,6 +255,11 @@ export class FarmersService {
 
   unitOf(f: Farmer): UnitRef {
     return { regionId: f.regionId, zoneId: f.zoneId, woredaId: f.woredaId, kebeleId: f.kebeleId };
+  }
+
+  /** The farmer, if inside the user's area (403 OUT_OF_SCOPE otherwise). */
+  async scopedRow(user: AuthUser, id: string, manager?: EntityManager): Promise<Farmer> {
+    return this.getScoped(user, id, manager);
   }
 
   private async getScoped(user: AuthUser, id: string, manager?: EntityManager): Promise<Farmer> {
@@ -335,6 +334,10 @@ export class FarmersService {
    * The existing farmer shown when a registration would be a duplicate (REQ-1.1-004 "display existing farmer
    * information"). Registration is national, so a farmer of another area is named too, without a link.
    */
+  existingFarmerInfo(user: AuthUser, row: { id: string; name: string; kebele: string; adminUnitId: string }): Promise<ExistingFarmerDto> {
+    return this.existing(user, row) as Promise<ExistingFarmerDto>;
+  }
+
   private async existing(user: AuthUser, row: { id: string; name: string; kebele: string; adminUnitId: string } | null): Promise<ExistingFarmerDto | null> {
     if (!row) return null;
     const path = await this.hierarchy.adminUnits.pathOf(row.adminUnitId);
@@ -863,62 +866,6 @@ export class FarmersService {
     }
     const summary = results.reduce((s: Record<string, number>, x) => ({ ...s, [x.status]: (s[x.status] || 0) + 1 }), {});
     return { syncedAt: nowStamp(), deviceId: dto.deviceId, summary, results };
-  }
-
-  // ------------------------------------------------------------------ documents (REQ-1.1-002 / -005)
-
-  async uploadDocument(user: AuthUser, id: string, file: UploadedDoc | undefined, dto: UploadDocumentDto, ctx: RequestContext) {
-    const f = await this.getScoped(user, id);
-    if (!file) throw Errors.badRequest('Attach the document as multipart field "file"');
-    const docType = String(dto.docType || 'OTHER').toUpperCase();
-    if (!RULES.documentTypes.includes(docType)) throw Errors.badRequest(`docType must be one of ${RULES.documentTypes.join(', ')}`);
-    if (String(dto.consent) !== 'true') throw Errors.badRequest('Farmer consent is required for image storage and use (consent=true)');
-    if (!RULES.uploadMimeTypes.includes(file.mimetype)) throw Errors.badRequest('Only JPEG, PNG or PDF files are accepted');
-
-    const hash = sha256(file.buffer.toString('base64'));
-    const dup = await this.docRepo.findOne({ where: { sha256: hash }, select: ['id', 'farmerId'] });
-    if (dup) throw Errors.conflict('Duplicate document upload detected (identical file already stored)', { existingDocumentId: dup.id, farmerId: dup.farmerId });
-
-    const docId = shortId('DOC');
-    // object first, then the row; if the row cannot be saved the object is removed again (rollback)
-    const stored = await this.storage.put('FARMER_DOCUMENTS', objectKey(f.id, docId + MIME_EXT[file.mimetype]), file.buffer, { mimeType: file.mimetype, sha256: hash });
-    try {
-      await this.ds.transaction(async m => {
-        await m.getRepository(FarmerDocument).insert({
-          id: docId, farmerId: f.id, docType, fileName: file.originalname.slice(0, 240), mimeType: file.mimetype, sizeBytes: file.size,
-          sha256: hash, storageKey: stored.key, consentGiven: true, uploadedBy: user.id
-        });
-        await this.storage.scheduleRetention(m, stored, retentionUntil('FARMER_DOCUMENTS', new Date()));
-        if (docType === 'PHOTO') {
-          await m.getRepository(Farmer).update({ id: f.id }, { photoUrl: `/api/farmers/${f.id}/documents/${docId}/file` });
-        }
-        await this.audit.record(user, 'FARMER_DOCUMENT_UPLOADED', f.id, { documentId: docId, docType, sha256: hash, sizeBytes: file.size }, ctx, m);
-      });
-    } catch (e) {
-      await this.storage.remove(stored);
-      throw e;
-    }
-    this.storage.applyPendingRetentionSoon();
-    return { id: docId, farmerId: f.id, docType, fileName: file.originalname, mimeType: file.mimetype, sizeBytes: file.size, sha256: hash };
-  }
-
-  async listDocuments(user: AuthUser, id: string) {
-    const f = await this.getScoped(user, id);
-    const docs = await this.docRepo.find({ where: { farmerId: f.id }, order: { createdAt: 'ASC' } });
-    return docs.map(d => ({
-      id: d.id, docType: d.docType, fileName: d.fileName, mimeType: d.mimeType, sizeBytes: d.sizeBytes, sha256: d.sha256,
-      uploadedAt: stamp(d.createdAt), url: `/api/farmers/${f.id}/documents/${d.id}/file`
-    }));
-  }
-
-  /** Resolve a stored document for download; every access to sensitive images is audited. */
-  async documentFile(user: AuthUser, id: string, docId: string, ctx: RequestContext) {
-    const f = await this.getScoped(user, id);
-    const d = await this.docRepo.findOne({ where: { id: docId, farmerId: f.id } });
-    if (!d) throw Errors.notFound('Document');
-    const obj = await this.storage.get('FARMER_DOCUMENTS', d.storageKey);
-    await this.audit.record(user, 'SENSITIVE_DOCUMENT_ACCESSED', f.id, { documentId: d.id, docType: d.docType }, { ...ctx, unitId: f.kebeleId });
-    return { stream: obj.stream, sizeBytes: obj.sizeBytes, mimeType: d.mimeType, fileName: d.fileName };
   }
 
   /** Farmers by id list (helper for other modules). */

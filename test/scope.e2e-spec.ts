@@ -6,6 +6,7 @@ import * as crypto from 'crypto';
 import { buildOpenApiDocument } from '../src/main';
 import { DEMO_PASSWORD, DEMO_PIN } from '../src/database/seeds/seed.service';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
+import { photo } from './helpers/images';
 import { registerTestWorkflows } from './helpers/workflow-fixtures';
 import { WorkflowRegistry } from '../src/modules/workflow/workflow.registry';
 import { WorkflowService } from '../src/modules/workflow/workflow.service';
@@ -109,7 +110,7 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
 
     const doc = await t.call('post', `/farmers/${ADAMA_FARMER}/documents`, tok.DA_WONJI)
       .field('docType', 'PHOTO').field('consent', 'true')
-      .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...crypto.randomBytes(64)]), { filename: 'farmer.jpg', contentType: 'image/jpeg' });
+      .attach('file', await photo(), { filename: 'farmer.jpg', contentType: 'image/jpeg' });
     expect(doc.status).toBe(201);
     rec.doc = doc.body.id;
 
@@ -249,6 +250,9 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     'POST /api/farmers/{id}/documents': async () => {
       outOfScope(await t.call('post', `/farmers/${ADAMA_FARMER}/documents`, tok.DA_KOKA).field('docType', 'PHOTO').field('consent', 'true')
         .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'x.jpg', contentType: 'image/jpeg' }));
+    },
+    'POST /api/farmers/{id}/consent/withdraw': async () => {
+      outOfScope(await api('post', `/farmers/${ADAMA_FARMER}/consent/withdraw`, 'DA_KOKA').send({ reason: 'Scope test withdrawal' }));
     },
     'GET /api/farmers/{id}/documents': async () => {
       outOfScope(await api('get', `/farmers/${ADAMA_FARMER}/documents`, 'LUME'));

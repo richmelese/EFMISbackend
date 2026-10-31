@@ -10,10 +10,10 @@ describe('storage keys and retention', () => {
     expect(() => objectKey('FARM-1', bad)).toThrow(/Invalid object key segment/);
   });
 
-  it('keeps farmer documents and delivery proofs 7 years, driver documents until expiry + 2 years', () => {
+  it('keeps farmer documents 10 years (REQ-1.1-002), delivery proofs 7 years, driver documents until expiry + 2 years', () => {
     const now = new Date('2026-10-30T00:00:00Z');
     const years = (d: Date) => Math.round(((d.getTime() - now.getTime()) / (365.25 * 24 * 3600 * 1000)) * 10) / 10;
-    expect(years(retentionUntil('FARMER_DOCUMENTS', now))).toBe(7);
+    expect(years(retentionUntil('FARMER_DOCUMENTS', now))).toBe(10);
     expect(years(retentionUntil('DELIVERY_PROOFS', now))).toBe(7);
     expect(years(retentionUntil('DRIVER_DOCUMENTS', now, '2029-10-30'))).toBe(5);
     expect(years(retentionUntil('DRIVER_DOCUMENTS', now, null))).toBe(7);

@@ -24,6 +24,7 @@
     "test:e2e": "jest --config test/jest-e2e.json --runInBand",
     "create-admin": "ts-node -r tsconfig-paths/register src/database/create-admin.ts",
     "storage:import-local": "ts-node -r tsconfig-paths/register src/database/storage-import-local.ts",
+    "documents:rehash": "ts-node -r tsconfig-paths/register src/database/documents-rehash-cli.ts",
     "postbuild": "node dist/openapi-export.js",
     "openapi:export": "node dist/openapi-export.js",
     "openapi:check": "node scripts/openapi-check.mjs",
@@ -58,6 +59,7 @@
     "pg": "^8.16.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "sharp": "^0.34.4",
     "socket.io": "^4.8.4",
     "typeorm": "^0.3.25"
   },

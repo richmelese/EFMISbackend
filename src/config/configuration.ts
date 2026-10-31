@@ -18,6 +18,8 @@ export interface AppConfig {
   /** Web sign-in for UNION and PC users (MoA decision 2: off until confirmed; the accounts can be created either way). */
   unionPcLoginEnabled: boolean;
   maxUploadBytes: number;
+  /** Farmer document image checks (REQ-1.1-002 / -005) */
+  documents: DocumentChecksConfig;
   /** MinIO (S3 API) holding every uploaded file — the only file storage (no local filesystem). */
   storage: {
     endPoint: string;
@@ -42,6 +44,17 @@ export interface AppConfig {
     traccar: { url: string; user: string; password: string; webhookSecret: string; pollSeconds: number };
     routingProviderUrl: string;
   };
+}
+
+export interface DocumentChecksConfig {
+  /** Minimum resolution (longer side × shorter side), REQ-1.1-005: 800 × 600 */
+  minWidth: number;
+  minHeight: number;
+  /** Mean brightness 0–255 below which an image is "too dark", above which "too bright" */
+  minBrightness: number;
+  maxBrightness: number;
+  /** Sharpness (variance of the Laplacian on a ≤1024 px greyscale copy) below which an image is "blurry" */
+  minSharpness: number;
 }
 
 export interface RegistryConfig {
@@ -86,6 +99,13 @@ export default (): AppConfig => {
     demoMode: bool(process.env.DEMO_MODE, true),
     unionPcLoginEnabled: bool(process.env.UNION_PC_LOGIN_ENABLED, false),
     maxUploadBytes: num(process.env.MAX_UPLOAD_MB, 5) * 1024 * 1024,
+    documents: {
+      minWidth: num(process.env.DOC_MIN_WIDTH, 800),
+      minHeight: num(process.env.DOC_MIN_HEIGHT, 600),
+      minBrightness: num(process.env.DOC_MIN_BRIGHTNESS, 40),
+      maxBrightness: num(process.env.DOC_MAX_BRIGHTNESS, 225),
+      minSharpness: num(process.env.DOC_MIN_SHARPNESS, 40)
+    },
     schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
     kebeleEscalationDays: num(process.env.KEBELE_ESCALATION_DAYS, 7),
     registries: { fayda: registry('FAYDA'), nrlais: registry('NRLAIS'), ati: registry('ATI') },

@@ -10,6 +10,7 @@ import { FarmerDocument } from './entities/farmer-document.entity';
 import { FarmerVerification } from './entities/farmer-verification.entity';
 import { FarmersService } from './farmers.service';
 import { FarmerVerificationService } from './verification.service';
+import { FarmerDocumentsService } from './documents.service';
 import { FarmersController } from './farmers.controller';
 import { IdentityController } from './identity.controller';
 import { RULES } from '../../common/constants/rules';
@@ -25,12 +26,12 @@ import { Errors } from '../../common/utils/errors';
         storage: memoryStorage(),
         limits: { fileSize: config.get<number>('maxUploadBytes'), files: 1 },
         fileFilter: (_req: unknown, file: { mimetype: string }, cb: (error: Error | null, accept: boolean) => void) =>
-          RULES.uploadMimeTypes.includes(file.mimetype) ? cb(null, true) : cb(Errors.badRequest('Only JPEG, PNG or PDF files are accepted'), false)
+          RULES.uploadMimeTypes.includes(file.mimetype) ? cb(null, true) : cb(Errors.unsupportedMedia('Only JPEG, PNG or PDF files are accepted'), false)
       })
     })
   ],
   controllers: [FarmersController, IdentityController],
-  providers: [FarmersService, FarmerVerificationService],
-  exports: [FarmersService, FarmerVerificationService, TypeOrmModule]
+  providers: [FarmersService, FarmerVerificationService, FarmerDocumentsService],
+  exports: [FarmersService, FarmerVerificationService, FarmerDocumentsService, TypeOrmModule]
 })
 export class FarmersModule {}
