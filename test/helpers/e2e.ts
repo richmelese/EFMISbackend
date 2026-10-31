@@ -67,7 +67,12 @@ export async function startTestApi({ listen = false, seed = true }: { listen?: b
     baseUrl,
     call,
     loginAs: async role => tokenFrom(await call('post', '/auth/demo-login').send({ role }), role),
-    loginAsUser: async email => tokenFrom(await call('post', '/auth/login').send({ email, password: DEMO_PASSWORD }), email),
+    loginAsUser: async email => {
+      const r = await call('post', '/auth/login').send({ email, password: DEMO_PASSWORD });
+      // Privileged roles get a one-time code after the password (the code is returned in demo mode, as in tests).
+      if (r.body?.mfaRequired) return tokenFrom(await call('post', '/auth/mfa/verify').send({ mfaToken: r.body.mfaToken, otp: r.body.devOtp }), email);
+      return tokenFrom(r, email);
+    },
     close: () => app.close()
   };
 }

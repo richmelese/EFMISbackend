@@ -7,7 +7,7 @@ export class OtpCode {
   id: number;
 
   @Column({ type: 'varchar', length: 10 })
-  channel: 'FAYDA' | 'PHONE';
+  channel: 'FAYDA' | 'PHONE' | 'MFA';
 
   @Column({ type: 'varchar', length: 60 })
   identifier: string;

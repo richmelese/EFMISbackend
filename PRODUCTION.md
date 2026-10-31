@@ -61,7 +61,31 @@ Take a backup before migrating a database that holds real data.
 - **Private files**: proof of delivery and driver documents live under `PROOF_STORAGE_DIR` (mount a persistent volume), served only
   through authorised, audited endpoints.
 
-## 6. Still needed from the organisation (cannot be configured in code)
+## 6. Audit trail: retention and archiving (REQ-1.7-002)
+
+- **What is recorded**: every user, role, permission and unit change (with the unit and the old / new values), sign-ins, failed
+  and refused sign-ins, views of farmer and user records, document downloads, data exports (including audit exports), and the
+  domain actions of each module. Passwords, PINs and one-time codes are never recorded.
+- **Immutability**: `audit_log` is append-only; database triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`. Each entry's hash
+  covers the previous entry's hash, so any change breaks the chain. Entries written before Phase 1 Stage D have
+  `hash_version = 1` (unit and old / new values did not exist yet) and are verified with their original fields.
+- **Retention**: entries are kept **at least 7 years** from the date they were written. The application never deletes them; they
+  stay online in the database for the whole period (at the expected volume this needs no partitioning; revisit if the table
+  passes ~50 million rows).
+- **Archiving** (once a year, after the fiscal year closes):
+  1. `GET /api/audit/verify` must report `valid: true`; note the `entries` and `headHash`.
+  2. Export the year: `pg_dump --data-only --table=audit_log --format=custom efmis > audit-<year>.dump` and record its SHA-256.
+  3. Store the dump with a manifest (year, entry count, head hash, dump checksum, who and when) on write-once storage, in two
+     locations, for at least 7 years after the year's last entry.
+  4. Test that the archive restores into a scratch database and that its last entry's hash equals the recorded head hash.
+- **Monthly check**: run `GET /api/audit/verify` (also shown on the auditor dashboard) and record the head hash outside EFMIS
+  (e.g. in the auditor's register). A recorded head hash also exposes a rewrite of the whole chain.
+- **Removing entries older than the retention period** is not implemented: the chain is verified from its first entry, so it
+  needs a checkpoint (the hash of the last removed entry becomes the new starting point) and a signed decision. Decide before
+  the first entries reach 7 years.
+- **Clock**: timestamps are the server's local time; run the API in `Africa/Addis_Ababa` with NTP.
+
+## 7. Still needed from the organisation (cannot be configured in code)
 
 | Item | Used for |
 |---|---|

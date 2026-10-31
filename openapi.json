@@ -84,10 +84,159 @@
     "/api/audit": {
       "get": {
         "operationId": "AuditController_list",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "userId",
+            "required": false,
+            "in": "query",
+            "description": "Actor user id (exact)",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "user",
+            "required": false,
+            "in": "query",
+            "description": "Actor name (contains)",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "description": "Action, or several separated by commas",
+            "schema": {
+              "maxLength": 600,
+              "example": "USER_CREATED,USER_ROLE_CHANGED",
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "required": false,
+            "in": "query",
+            "description": "Target record id (exact)",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "required": false,
+            "in": "query",
+            "description": "Actor role",
+            "schema": {
+              "maxLength": 60,
+              "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Unit the action happened in",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeSubunits",
+            "required": false,
+            "in": "query",
+            "description": "Include the units below unitId",
+            "schema": {
+              "default": "true",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "API",
+                "MOBILE",
+                "USSD",
+                "SEED",
+                "SYSTEM"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "From (inclusive)",
+            "schema": {
+              "example": "2026-10-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "To (inclusive; a date alone means the whole day)",
+            "schema": {
+              "example": "2026-10-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Free text: action, target, actor name",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPageDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -95,7 +244,85 @@
             "bearer": []
           }
         ],
-        "summary": "Search the audit trail (user, action, target, role, from, to, q, limit; page/pageSize)",
+        "summary": "Search the audit trail: user, action(s), unit (with sub-units), dates, source, free text; paginated",
+        "tags": [
+          "Audit Trail (REQ-1.7-002)"
+        ]
+      }
+    },
+    "/api/audit/actions": {
+      "get": {
+        "operationId": "AuditController_actions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Action names present in the trail (for the action filter)",
+        "tags": [
+          "Audit Trail (REQ-1.7-002)"
+        ]
+      }
+    },
+    "/api/audit/dashboard": {
+      "get": {
+        "operationId": "AuditController_dashboard",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "From (inclusive); default 30 days ago",
+            "schema": {
+              "example": "2026-10-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "To (inclusive); default today",
+            "schema": {
+              "example": "2026-10-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditDashboardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Auditor dashboard: activity per day and action, privileged changes, failed sign-ins (default: last 30 days)",
         "tags": [
           "Audit Trail (REQ-1.7-002)"
         ]
@@ -111,7 +338,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChainVerificationDto"
                 }
               }
             }
@@ -131,10 +358,165 @@
     "/api/audit/export": {
       "get": {
         "operationId": "AuditController_export",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "userId",
+            "required": false,
+            "in": "query",
+            "description": "Actor user id (exact)",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "user",
+            "required": false,
+            "in": "query",
+            "description": "Actor name (contains)",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "description": "Action, or several separated by commas",
+            "schema": {
+              "maxLength": 600,
+              "example": "USER_CREATED,USER_ROLE_CHANGED",
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "required": false,
+            "in": "query",
+            "description": "Target record id (exact)",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "required": false,
+            "in": "query",
+            "description": "Actor role",
+            "schema": {
+              "maxLength": 60,
+              "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Unit the action happened in",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeSubunits",
+            "required": false,
+            "in": "query",
+            "description": "Include the units below unitId",
+            "schema": {
+              "default": "true",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "API",
+                "MOBILE",
+                "USSD",
+                "SEED",
+                "SYSTEM"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "From (inclusive)",
+            "schema": {
+              "example": "2026-10-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "To (inclusive; a date alone means the whole day)",
+            "schema": {
+              "example": "2026-10-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Free text: action, target, actor name",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx",
+                "pdf"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "The file (attachment)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -142,7 +524,7 @@
             "bearer": []
           }
         ],
-        "summary": "Export audit trail as CSV",
+        "summary": "Export the filtered trail as CSV, Excel (.xlsx) or PDF (the export itself is audited)",
         "tags": [
           "Audit Trail (REQ-1.7-002)"
         ]
@@ -208,6 +590,16 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Users assigned to this unit or any unit below it",
+            "schema": {
+              "maxLength": 40,
               "type": "string"
             }
           }
@@ -279,7 +671,7 @@
             "bearer": []
           }
         ],
-        "summary": "User detail with effective permissions",
+        "summary": "User detail with effective permissions (the view is audited)",
         "tags": [
           "Users (REQ-1.7-001)"
         ]
@@ -664,7 +1056,14 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         },
         "summary": "Email/phone + password login",
@@ -714,10 +1113,67 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         },
         "summary": "Verify OTP and sign in",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/mfa/verify": {
+      "post": {
+        "operationId": "AuthController_verifyMfa",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerifyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Second sign-in step for privileged roles: the one-time code sent after the password",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/mfa/resend": {
+      "post": {
+        "operationId": "AuthController_resendMfa",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaResendDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Send a new one-time code for a pending privileged sign-in",
         "tags": [
           "Auth (REQ-1.7-001)"
         ]
@@ -739,7 +1195,14 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         },
         "summary": "1-click persona login by role (DEMO_MODE only)",
@@ -883,6 +1346,153 @@
           }
         ],
         "summary": "Short-lived (60 s) ticket for opening the realtime socket; rejected by the REST API",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/sessions": {
+      "get": {
+        "operationId": "AuthController_mySessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionViewDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in user's active sessions (devices), the current one marked",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/sessions/current": {
+      "get": {
+        "operationId": "AuthController_currentSession",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Idle status of this session (reading it does not count as activity)",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/sessions/current/activity": {
+      "post": {
+        "operationId": "AuthController_activity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The user is active (keeps the session from timing out); sent by the client while the user works",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/sessions/revoke-others": {
+      "post": {
+        "operationId": "AuthController_revokeOthers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsEndedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sign out every other device of the signed-in user",
+        "tags": [
+          "Auth (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/auth/sessions/{id}": {
+      "delete": {
+        "operationId": "AuthController_revokeSession",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsEndedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sign out one of your own sessions (another device, or this one)",
         "tags": [
           "Auth (REQ-1.7-001)"
         ]
@@ -1767,6 +2377,98 @@
         ]
       }
     },
+    "/api/v1/admin-units": {
+      "post": {
+        "operationId": "AdminUnitsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminUnitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUnitDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a unit under a parent of an allowed type (audited)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/v1/admin-units/import": {
+      "post": {
+        "operationId": "AdminUnitsController_import_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "CSV: type,name,parent[,id,code,name_am,name_om,sort] (UNION, PC, CITY_ADMIN, SPECIAL_WOREDA)"
+                  },
+                  "dryRun": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "default": "true"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Import unions, PCs, city administrations and special woredas from CSV (dry run by default; all-or-nothing)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      }
+    },
     "/api/v1/admin-units/{id}": {
       "get": {
         "operationId": "AdminUnitsController_detail_v1",
@@ -1798,6 +2500,178 @@
           }
         ],
         "summary": "One unit with its ancestors (inside or above the user unit)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminUnitsController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminUnitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUnitDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit names, code or order (audited old/new)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/v1/admin-units/{id}/deactivate": {
+      "post": {
+        "operationId": "AdminUnitsController_deactivate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeactivateAdminUnitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUnitDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deactivate a unit with no active child units or users (reason required)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/v1/admin-units/{id}/reactivate": {
+      "post": {
+        "operationId": "AdminUnitsController_reactivate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUnitDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reactivate a unit (its parent must be active)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/v1/admin-units/{id}/move": {
+      "post": {
+        "operationId": "AdminUnitsController_move_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveAdminUnitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUnitDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move a unit and its subtree under another parent (refused while records keep its old legacy chain)",
         "tags": [
           "Admin units (REQ-1.7-001)"
         ]
@@ -2462,7 +3336,7 @@
             "bearer": []
           }
         ],
-        "summary": "Farmer record (frontend shape incl. demand lines and quality flags)",
+        "summary": "Farmer record (frontend shape incl. demand lines and quality flags); the view is audited",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -12009,6 +12883,294 @@
         "type": "object",
         "properties": {}
       },
+      "AuditEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "AUD-89412"
+          },
+          "timestamp": {
+            "type": "string",
+            "example": "2026-10-31 09:15:02"
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true
+          },
+          "user": {
+            "type": "string",
+            "description": "Actor name"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "type": "string",
+            "example": "USER_ROLE_CHANGED"
+          },
+          "target": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Unit the action happened in"
+          },
+          "unitName": {
+            "type": "string",
+            "nullable": true
+          },
+          "oldValues": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Changed fields before the change"
+          },
+          "newValues": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Changed fields after the change"
+          },
+          "details": {
+            "type": "object",
+            "nullable": true,
+            "description": "Other context (reason, counts, …)"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "API",
+              "MOBILE",
+              "USSD",
+              "SEED",
+              "SYSTEM"
+            ]
+          },
+          "ip": {
+            "type": "string",
+            "nullable": true
+          },
+          "hash": {
+            "type": "string",
+            "example": "sha256:…"
+          }
+        },
+        "required": [
+          "id",
+          "timestamp",
+          "userId",
+          "user",
+          "role",
+          "action",
+          "target",
+          "unitId",
+          "unitName",
+          "oldValues",
+          "newValues",
+          "details",
+          "source",
+          "ip",
+          "hash"
+        ]
+      },
+      "AuditPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntryDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "AuditTotalsDto": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "number"
+          },
+          "users": {
+            "type": "number",
+            "description": "Distinct actors"
+          },
+          "privileged": {
+            "type": "number",
+            "description": "User, role, permission, unit and configuration changes"
+          },
+          "failedSignIns": {
+            "type": "number"
+          },
+          "exports": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "entries",
+          "users",
+          "privileged",
+          "failedSignIns",
+          "exports"
+        ]
+      },
+      "AuditDayDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "example": "2026-10-31"
+          },
+          "total": {
+            "type": "number"
+          },
+          "privileged": {
+            "type": "number"
+          },
+          "failedSignIns": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "day",
+          "total",
+          "privileged",
+          "failedSignIns"
+        ]
+      },
+      "AuditCountDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "count"
+        ]
+      },
+      "FailedSignInAccountDto": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "User id, or the e-mail / phone typed when no account matched"
+          },
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "lastAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "name",
+          "count",
+          "lastAt"
+        ]
+      },
+      "AuditDashboardDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AuditTotalsDto"
+          },
+          "byDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditDayDto"
+            }
+          },
+          "byAction": {
+            "description": "Most frequent actions (top 12)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditCountDto"
+            }
+          },
+          "recentPrivileged": {
+            "description": "Latest privileged actions (10)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntryDto"
+            }
+          },
+          "failedSignInAccounts": {
+            "description": "Accounts with the most failed sign-ins (10)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedSignInAccountDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "totals",
+          "byDay",
+          "byAction",
+          "recentPrivileged",
+          "failedSignInAccounts"
+        ]
+      },
+      "ChainVerificationDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "number"
+          },
+          "headHash": {
+            "type": "string",
+            "description": "Hash of the last entry (when valid)"
+          },
+          "brokenAt": {
+            "type": "string",
+            "description": "First entry whose link is broken (when invalid)"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "valid",
+          "entries"
+        ]
+      },
       "CreateUserDto": {
         "type": "object",
         "properties": {
@@ -12063,6 +13225,11 @@
           },
           "kebeleId": {
             "type": "string"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Administrative unit the user belongs to (any level, incl. union and PC). Replaces regionId…kebeleId, which are then derived from it."
           },
           "warehouseId": {
             "type": "string",
@@ -12127,6 +13294,12 @@
           "kebeleId": {
             "type": "string",
             "nullable": true
+          },
+          "adminUnitId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40,
+            "description": "Administrative unit (replaces regionId…kebeleId); send null to clear"
           },
           "warehouseId": {
             "type": "string",
@@ -12322,6 +13495,38 @@
           "otp"
         ]
       },
+      "MfaVerifyDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string",
+            "minLength": 10,
+            "description": "mfaToken from the password step"
+          },
+          "otp": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "example": "123456"
+          }
+        },
+        "required": [
+          "mfaToken",
+          "otp"
+        ]
+      },
+      "MfaResendDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string",
+            "minLength": 10,
+            "description": "mfaToken from the password step"
+          }
+        },
+        "required": [
+          "mfaToken"
+        ]
+      },
       "DemoLoginDto": {
         "type": "object",
         "properties": {
@@ -12396,6 +13601,78 @@
         "required": [
           "ticket",
           "expiresAt"
+        ]
+      },
+      "SessionViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "example": "PASSWORD+OTP"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastActivityAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "ip": {
+            "type": "string",
+            "nullable": true
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The session making this request"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "createdAt",
+          "lastActivityAt",
+          "expiresAt",
+          "current"
+        ]
+      },
+      "SessionStatusDto": {
+        "type": "object",
+        "properties": {
+          "lastActivityAt": {
+            "type": "string"
+          },
+          "idleMinutes": {
+            "type": "number",
+            "example": 15
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastActivityAt",
+          "idleMinutes",
+          "expiresAt"
+        ]
+      },
+      "SessionsEndedDto": {
+        "type": "object",
+        "properties": {
+          "ended": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ended"
         ]
       },
       "NotificationDto": {
@@ -12600,6 +13877,64 @@
           "children"
         ]
       },
+      "CreateAdminUnitDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "REGION",
+              "ZONE",
+              "WOREDA",
+              "KEBELE",
+              "UNION",
+              "PC",
+              "CITY_ADMIN",
+              "SPECIAL_WOREDA"
+            ],
+            "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "maxLength": 40,
+            "example": "ZONE-OR-ESHEWA",
+            "description": "Parent unit id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160,
+            "example": "Adama Farmers Union"
+          },
+          "id": {
+            "type": "string",
+            "description": "Unit id; generated from the type and code when omitted"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Official code, unique per unit type (regions: 2–4 letters)"
+          },
+          "nameAm": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "nameOm": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "sort": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 0
+          }
+        },
+        "required": [
+          "type",
+          "parentId",
+          "name"
+        ]
+      },
       "AdminUnitDto": {
         "type": "object",
         "properties": {
@@ -12659,6 +13994,83 @@
           "parentId",
           "path",
           "active"
+        ]
+      },
+      "ImportRowResultDto": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "number",
+            "description": "CSV line number (header = 1)"
+          },
+          "action": {
+            "enum": [
+              "CREATE",
+              "UPDATE",
+              "UNCHANGED",
+              "ERROR"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "line",
+          "action"
+        ]
+      },
+      "ImportResultDto": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "True when the rows were written (apply mode and no errors)"
+          },
+          "created": {
+            "type": "number"
+          },
+          "updated": {
+            "type": "number"
+          },
+          "unchanged": {
+            "type": "number"
+          },
+          "errors": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowResultDto"
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "applied",
+          "created",
+          "updated",
+          "unchanged",
+          "errors",
+          "rows"
         ]
       },
       "AdminUnitDetailDto": {
@@ -12733,6 +14145,64 @@
           "active",
           "ancestors",
           "childCount"
+        ]
+      },
+      "UpdateAdminUnitDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160
+          },
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40,
+            "description": "Send null to clear"
+          },
+          "nameAm": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 160
+          },
+          "nameOm": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 160
+          },
+          "sort": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        }
+      },
+      "DeactivateAdminUnitDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000,
+            "example": "Merged into Adama Union"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "MoveAdminUnitDto": {
+        "type": "object",
+        "properties": {
+          "parentId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "New parent unit id"
+          }
+        },
+        "required": [
+          "parentId"
         ]
       },
       "SeasonDto": {

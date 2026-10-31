@@ -62,6 +62,8 @@ Each domain module: `<name>.module.ts`, `<name>.controller.ts` (thin: routing, D
 5. **Transactions**: multi-row changes run in `dataSource.transaction(async m => ...)`; pass `m` to `audit.record`,
    `signatures.sign`, `notifications.notify`, `approvals.record`, `alerts.raise` so everything commits atomically.
 6. **Audit**: every state change calls `audit.record(user, ACTION, targetId, { old, new, reason }, ctx)` (ctx from `@ReqCtx()`).
+   `old` / `new` are stored as the entry's structured values; pass `{ ...ctx, unitId }` when the action happens in another unit
+   than the actor's (the changed user's unit, the farmer's kebele) so auditors can filter by unit.
 7. **Timestamps** in responses are `"YYYY-MM-DD HH:mm:ss"` via `stamp(date)`; quantities are numbers (MT / quintals).
 8. **Numbers**: quantities and money are exact `numeric` columns via `common/utils/decimal.ts` —
    `@Column(QTY())` (MT, numeric(14,3)), `@Column(NUMERIC(p, s))`, `@Column(MONEY())` — returned as JS numbers.
@@ -94,7 +96,7 @@ Each domain module: `<name>.module.ts`, `<name>.controller.ts` (thin: routing, D
 | WorkflowService | `open(definition, { id }, unitId, seasonId, m?)`, `act(user, caseId, action, { pin, comments, details, expectedVersion }, ctx, m?)`, `available(user, case)`, `history(entityType, entityId)`, `processDeadlines()` |
 | StorageService | `put(bucket, key, buffer, { mimeType, sha256 })`, `get(bucket, key)` (stream), `remove(stored)` (rollback), `scheduleRetention(m, stored, until)`; keys via `objectKey(...)` |
 | OutboxService | `enqueue({ channel, payload, dedupeKey?, ackWithinHours?, maxAttempts? }, m)`, `ack(id)`, `registerAdapter(adapter)`, `drain()` |
-| AuditService | `record(actor, action, target, details?, ctx?, manager?)`, `list(q)`, `verifyChain()` |
+| AuditService | `record(actor, action, target, details?, ctx?, manager?)`, `list(q)`, `search(user, q)`, `dashboard(user, q)`, `verifyChain()` |
 | SignaturesService | `sign(user, cred, targetType, targetId, payload, manager?)`, `verify(id, payload?)`, `findById(id)` |
 | NotificationsService | `notify({ userId?, role?, unitId?, title, message, link?, channels? }, manager?)` |
 | AlertsService | `raise({ severity, title, category, trigger, affectedArea, actionRequired, sourceType, sourceId, dedupeKey }, manager?)`, `toFrontend(alert)`, `repo` |

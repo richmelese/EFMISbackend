@@ -12,6 +12,7 @@ export class ListUsersQueryDto extends PageQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() role?: string;
   @ApiPropertyOptional({ enum: ['true', 'false'] }) @IsOptional() @IsIn(['true', 'false']) active?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() regionId?: string;
+  @ApiPropertyOptional({ description: 'Users assigned to this unit or any unit below it' }) @IsOptional() @IsString() @MaxLength(40) unitId?: string;
 }
 
 export class CreateUserDto {
@@ -30,6 +31,8 @@ export class CreateUserDto {
   @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() woredaId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() kebeleId?: string;
+  @ApiPropertyOptional({ description: 'Administrative unit the user belongs to (any level, incl. union and PC). Replaces regionId…kebeleId, which are then derived from it.' })
+  @IsOptional() @IsString() @MaxLength(40) adminUnitId?: string;
   @ApiPropertyOptional({ description: 'Warehouse scope (warehouse-based roles)' }) @IsOptional() @IsUUID() warehouseId?: string;
   @ApiPropertyOptional({ enum: ['en', 'am', 'om'] }) @IsOptional() @IsIn(['en', 'am', 'om']) preferredLanguage?: string;
 }
@@ -45,6 +48,7 @@ export class UpdateUserDto {
   @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() woredaId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() kebeleId?: string | null;
+  @ApiPropertyOptional({ description: 'Administrative unit (replaces regionId…kebeleId); send null to clear' }) @IsOptional() @IsString() @MaxLength(40) adminUnitId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsUUID() warehouseId?: string | null;
   @ApiPropertyOptional({ enum: ['en', 'am', 'om'] }) @IsOptional() @IsIn(['en', 'am', 'om']) preferredLanguage?: string;
   /** Deprecated: use /deactivate and /reactivate (kept for older clients) */

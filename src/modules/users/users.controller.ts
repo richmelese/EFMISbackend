@@ -27,9 +27,9 @@ export class UsersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'User detail with effective permissions' })
-  get(@Param('id') id: string) {
-    return this.users.get(id);
+  @ApiOperation({ summary: 'User detail with effective permissions (the view is audited)' })
+  get(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.users.get(id, user, ctx);
   }
 
   @Patch(':id')

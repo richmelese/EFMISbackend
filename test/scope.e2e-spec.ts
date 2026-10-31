@@ -4,7 +4,7 @@
 // and no written exemption — so a new endpoint cannot ship without a scope test.
 import * as crypto from 'crypto';
 import { buildOpenApiDocument } from '../src/main';
-import { DEMO_PIN } from '../src/database/seeds/seed.service';
+import { DEMO_PASSWORD, DEMO_PIN } from '../src/database/seeds/seed.service';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
 import { registerTestWorkflows } from './helpers/workflow-fixtures';
 import { WorkflowRegistry } from '../src/modules/workflow/workflow.registry';
@@ -18,7 +18,7 @@ const ADAMA_FARMER = 'FARM-2026-04821';
 const LUME_FARMER = 'FARM-2026-04823';
 
 /** Route prefixes whose data is segmented by administrative unit. */
-const SCOPED = /^\/api\/(farmers|integrations\/(fayda|nrlais|nsis)|kebele|reviews|aggregation|regions|quota|meta|bootstrap|dashboard|copilot|v1\/admin-units|v1\/workflow|(v1\/)?alerts|national|integrations\/(procurement|quality|logistics|financials)|reports)(\/|$)/;
+const SCOPED = /^\/api\/(audit|farmers|integrations\/(fayda|nrlais|nsis)|kebele|reviews|aggregation|regions|quota|meta|bootstrap|dashboard|copilot|v1\/admin-units|v1\/workflow|(v1\/)?alerts|national|integrations\/(procurement|quality|logistics|financials)|reports)(\/|$)/;
 
 /** Routes of those modules that are intentionally not unit-scoped, with the reason. */
 const EXEMPT: Record<string, string> = {
@@ -44,6 +44,8 @@ const EXEMPT: Record<string, string> = {
   'GET /api/quota/procurement-requests/{id}': 'national procurement (MoA / EABC)',
   'POST /api/quota/procurement-requests/{id}/status': 'po:acknowledge, EABC',
   'GET /api/meta': 'system metadata, no unit data',
+  'GET /api/audit/actions': 'action names only, no entries',
+  'GET /api/audit/verify': 'chain status only (valid, entry count, head hash), no entry content',
   // alerts: lifecycle actions are alerts:manage (national roles), who see every alert
   ...Object.fromEntries(['assign', 'resolve', 'close', 'reopen', 'snooze', 'toggle'].flatMap(a => [
     [`POST /api/alerts/{id}/${a}`, 'alerts:manage, national roles only'], [`POST /api/v1/alerts/{id}/${a}`, 'alerts:manage, national roles only']
@@ -138,6 +140,29 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     rec.nationalAlert = (await ds.query(`SELECT id FROM alerts WHERE unit_id IS NULL LIMIT 1`))[0].id;
     rec.oromiaLot = (await ds.query(`SELECT lot_id FROM vessel_lots WHERE region_id = 'oromia' LIMIT 1`))[0].lot_id;
 
+    // Unit management inside a woreda: a custom role with units:manage on a WOREDA base, for Adama and for Lume.
+    const admin = await t.loginAs('ADMIN');
+    expect((await t.call('post', '/roles', admin).send({ id: 'WOREDA_UNIT_ADMIN', name: 'Woreda unit administrator', baseRole: 'WOREDA', permissions: ['units:manage'] })).status).toBe(201);
+    for (const [key, unit] of [['ADAMA_UA', 'WOR-OR-ADAMA'], ['LUME_UA', 'WOR-OR-LUME']]) {
+      const email = `${key.toLowerCase()}@scope.test`;
+      const created = await t.call('post', '/users', admin)
+        .send({ name: `${key} unit admin`, email, role: 'WOREDA_UNIT_ADMIN', adminUnitId: unit, password: DEMO_PASSWORD, mustChangePassword: false });
+      expect(created.status).toBe(201);
+      tok[key] = await t.loginAsUser(email);
+    }
+    // Audit inside a woreda: a custom role with audit:read on a WOREDA base, for Adama and for Lume.
+    expect((await t.call('post', '/roles', admin).send({ id: 'WOREDA_AUDITOR', name: 'Woreda auditor', baseRole: 'WOREDA', permissions: ['audit:read'] })).status).toBe(201);
+    for (const [key, unit] of [['ADAMA_AUD', 'WOR-OR-ADAMA'], ['LUME_AUD', 'WOR-OR-LUME']]) {
+      const email = `${key.toLowerCase()}@scope.test`;
+      const created = await t.call('post', '/users', admin)
+        .send({ name: `${key} auditor`, email, role: 'WOREDA_AUDITOR', adminUnitId: unit, password: DEMO_PASSWORD, mustChangePassword: false });
+      expect(created.status).toBe(201);
+      tok[key] = await t.loginAsUser(email);
+    }
+    const pc = await api('post', '/v1/admin-units', 'ADAMA_UA').send({ type: 'PC', parentId: 'KEB-01', id: 'PC-SCOPE-ADAMA', name: 'Scope test cooperative' });
+    expect(pc.status).toBe(201);
+    rec.adamaPc = pc.body.id;
+
     registerTestWorkflows(t.app.get(WorkflowRegistry));
     rec.case = (await t.app.get(WorkflowService).open('TEST_PACKAGE_REVIEW', { id: 'WOR-OR-ADAMA' }, 'WOR-OR-ADAMA', 'MEHER-2026')).id;
   });
@@ -146,7 +171,35 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     await t?.close();
   });
 
+  /** Unit ids inside a unit (itself included). */
+  const subtree = async (unitId: string): Promise<string[]> =>
+    (await t.app.get(DataSource).query(`SELECT id FROM admin_units WHERE path <@ (SELECT path FROM admin_units WHERE id = $1)`, [unitId])).map((r: any) => r.id);
+
   const CASES: Record<string, () => Promise<void>> = {
+    // ---------------------------------------------------------------- audit (woreda auditors: own woreda's entries)
+    'GET /api/audit': async () => {
+      const lume = await subtree('WOR-OR-LUME');
+      const items = (await api('get', '/audit?pageSize=200', 'LUME_AUD')).body.items;
+      expect(items.some((e: any) => e.target === rec.adamaPc)).toBe(false);
+      expect(items.some((e: any) => e.unitId === 'WOR-OR-LUME')).toBe(true); // the Lume users created above
+      expect(items.every((e: any) => lume.includes(e.unitId))).toBe(true);
+      outOfScope(await api('get', '/audit?unitId=WOR-OR-ADAMA', 'LUME_AUD'));
+      expect((await api('get', `/audit?target=${rec.adamaPc}`, 'ADAMA_AUD')).body.total).toBeGreaterThan(0);
+    },
+    'GET /api/audit/export': async () => {
+      outOfScope(await api('get', '/audit/export?unitId=WOR-OR-ADAMA', 'LUME_AUD'));
+      const csv = (await api('get', '/audit/export', 'LUME_AUD')).text;
+      expect(csv).toContain('WOR-OR-LUME');
+      expect(csv).not.toContain(rec.adamaPc);
+    },
+    'GET /api/audit/dashboard': async () => {
+      const lume = await subtree('WOR-OR-LUME');
+      const d = (await api('get', '/audit/dashboard', 'LUME_AUD')).body;
+      expect(d.recentPrivileged.length).toBeGreaterThan(0);
+      expect(d.recentPrivileged.every((e: any) => lume.includes(e.unitId))).toBe(true);
+      expect(d.totals.entries).toBeLessThan((await api('get', '/audit/dashboard', 'MOA')).body.totals.entries);
+    },
+
     // ---------------------------------------------------------------- farmers
     'GET /api/farmers': async () => {
       const lume = (await api('get', '/farmers', 'LUME')).body;
@@ -419,6 +472,32 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     },
     'GET /api/v1/admin-units/{id}/children': async () => {
       outOfScope(await api('get', '/v1/admin-units/WOR-OR-ADAMA/children', 'LUME'));
+    },
+    'POST /api/v1/admin-units': async () => {
+      outOfScope(await api('post', '/v1/admin-units', 'LUME_UA').send({ type: 'PC', parentId: 'KEB-01', name: 'Lume admin in Adama' }));
+      expect((await api('post', '/v1/admin-units', 'ADAMA_UA').send({ type: 'PC', parentId: 'KEB-01', name: 'Adama admin in Adama' })).status).toBe(201);
+    },
+    'PATCH /api/v1/admin-units/{id}': async () => {
+      outOfScope(await api('patch', `/v1/admin-units/${rec.adamaPc}`, 'LUME_UA').send({ name: 'Renamed from Lume' }));
+      expect((await api('patch', `/v1/admin-units/${rec.adamaPc}`, 'ADAMA_UA').send({ name: 'Renamed in Adama' })).status).toBe(200);
+    },
+    'POST /api/v1/admin-units/{id}/deactivate': async () => {
+      outOfScope(await api('post', `/v1/admin-units/${rec.adamaPc}/deactivate`, 'LUME_UA').send({ reason: 'Not my area' }));
+    },
+    'POST /api/v1/admin-units/{id}/reactivate': async () => {
+      outOfScope(await api('post', `/v1/admin-units/${rec.adamaPc}/reactivate`, 'LUME_UA'));
+    },
+    'POST /api/v1/admin-units/{id}/move': async () => {
+      outOfScope(await api('post', `/v1/admin-units/${rec.adamaPc}/move`, 'LUME_UA').send({ parentId: 'WOR-OR-LUME' }));
+      // the new parent must be inside the manager's area too
+      outOfScope(await api('post', `/v1/admin-units/${rec.adamaPc}/move`, 'ADAMA_UA').send({ parentId: 'WOR-OR-LUME' }));
+    },
+    'POST /api/v1/admin-units/import': async () => {
+      const r = await api('post', '/v1/admin-units/import', 'LUME_UA').field('dryRun', 'false')
+        .attach('file', Buffer.from('type,name,parent\nPC,Lume import in Adama,KEB-01\n'), { filename: 'units.csv', contentType: 'text/csv' });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ applied: false, errors: 1 });
+      expect(r.body.rows[0].message).toMatch(/outside your assigned administrative area/);
     },
 
     // ---------------------------------------------------------------- alerts (field roles see their area; unit-less = national)

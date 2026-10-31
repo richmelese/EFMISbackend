@@ -23,5 +23,8 @@ export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionC
 /** Inject audit context (ip, source header, session id). */
 export const ReqCtx = createParamDecorator((_data: unknown, ctx: ExecutionContext): RequestContext => {
   const req = ctx.switchToHttp().getRequest<Request & { user?: AuthUser }>();
-  return { ip: req.ip, source: (req.headers['x-client-source'] as string) || 'API', sessionId: req.user?.jti };
+  return {
+    ip: req.ip, source: (req.headers['x-client-source'] as string) || 'API', sessionId: req.user?.jti,
+    userAgent: (req.headers['user-agent'] as string | undefined) || undefined
+  };
 });

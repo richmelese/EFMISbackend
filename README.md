@@ -54,7 +54,9 @@ Approvals need `"pin": "1234"` in the request body.
 
 Other ways to log in:
 - **1-click persona login** (used by the LoginPage, `DEMO_MODE` only): `POST /api/auth/demo-login {"role":"MOA"}`.
-- **Fayda ID `FAYDA-ETH-8829-4921` or phone `0911234567`:** call `POST /api/auth/otp/request`, then `POST /api/auth/otp/verify`. In demo mode the OTP comes back in the response as `devOtp`.
+- **Phone or Fayda ID + one-time code (field staff):** e.g. the DA's phone `0911000017`: call `POST /api/auth/otp/request`, then `POST /api/auth/otp/verify`. In demo mode the code comes back in the response as `devOtp`.
+- **Privileged accounts (MFA):** ADMIN, AUDITOR, MOA, FTWG, ATI, PMO, the three special approvers (`MFA_ROLES`) and any role that can administer users, roles or units sign in with their password **and** a one-time code: `POST /api/auth/login` answers `{ mfaRequired, mfaToken, devOtp }`, then `POST /api/auth/mfa/verify { mfaToken, otp }`. Code-only sign-in is refused for them. Demo persona login skips the code (demo mode only).
+- **Sessions:** signed out after `SESSION_IDLE_MINUTES` (15) without activity; at most `SESSION_MAX_PER_USER` (3) devices; `GET /api/auth/sessions` lists them.
 
 ## Modules ↔ requirements
 
@@ -70,7 +72,7 @@ Other ways to log in:
 | quota | REQ-1.4-001…010 | `quota/provisional`, `/weights`, `/runs`, `/adjustment-requests`, `/allocations` (children, approve, delivery, amendments), `/letters`, `/procurement-requests` |
 | integrations | REQ-INT-001…004 | `integrations/procurement\|quality\|logistics\|financials` + partner feeds (tenders, vessels, inspections, GPS trucks, warehouses, ECX) |
 | alerts | REQ-1.2-006, REQ-INT-005 | `alerts` (also `/api/v1/alerts`), `alerts/summary`, `alerts/:id/acknowledge\|assign\|resolve\|close\|reopen\|snooze\|toggle` |
-| audit | REQ-1.7-002 | `audit`, `audit/verify`, `audit/export` |
+| audit | REQ-1.7-002 | `audit` (search: user, action, unit with sub-units, dates, source), `audit/export?format=csv\|xlsx\|pdf`, `audit/dashboard`, `audit/actions`, `audit/verify` |
 | reports | Daily Reports Hub | `reports/daily-summary/*`, `reports/regional/*` |
 | ussd | REQ-1.4-008 | `ussd` (*804#, gateway and simulator) |
 | dashboard | REQ-1.6-001 | `meta`, `bootstrap`, `dashboard/overview`, `dashboard`, `copilot/ask` |

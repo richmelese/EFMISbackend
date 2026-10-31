@@ -2,13 +2,13 @@
 
 Every roadmap phase ships with its tests; CI (`.github/workflows/ci.yml`) runs all of them on every push and PR.
 
-| Layer | Where | Run | Time |
-|---|---|---|---|
-| Unit (no database) | `src/**/<name>.spec.ts`, next to the code | `npm test` | ~3 s |
-| Feature e2e (API + database) | `test/<feature>.e2e-spec.ts` — one file per feature | `npm run test:e2e -- test/<feature>.e2e-spec.ts` | 20–40 s per file |
-| Area scope | `test/scope.e2e-spec.ts` | `npm run test:e2e -- test/scope.e2e-spec.ts` | ~30 s |
-| Architecture | `src/architecture.spec.ts` (layout, platform never imports domain) | `npm test` | <1 s |
-| API contract | `openapi.json` must match the code; undocumented responses may not increase | `npm run build && npm run openapi:check -- --max=205` | ~40 s |
+| Layer                        | Where                                                                       | Run                                                   | Time             |
+| ---------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------- |
+| Unit (no database)           | `src/**/<name>.spec.ts`, next to the code                                   | `npm test`                                            | ~3 s             |
+| Feature e2e (API + database) | `test/<feature>.e2e-spec.ts` — one file per feature                         | `npm run test:e2e -- test/<feature>.e2e-spec.ts`      | 20–40 s per file |
+| Area scope                   | `test/scope.e2e-spec.ts`                                                    | `npm run test:e2e -- test/scope.e2e-spec.ts`          | ~30 s            |
+| Architecture                 | `src/architecture.spec.ts` (layout, platform never imports domain)          | `npm test`                                            | <1 s             |
+| API contract                 | `openapi.json` must match the code; undocumented responses may not increase | `npm run build && npm run openapi:check -- --max=202` | ~40 s            |
 
 ## What each phase adds
 

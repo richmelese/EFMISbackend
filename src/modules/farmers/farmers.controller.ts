@@ -49,9 +49,9 @@ export class FarmersController {
 
   @Get(':id')
   @RequirePermissions('farmers:read')
-  @ApiOperation({ summary: 'Farmer record (frontend shape incl. demand lines and quality flags)' })
-  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.farmers.findOne(user, id);
+  @ApiOperation({ summary: 'Farmer record (frontend shape incl. demand lines and quality flags); the view is audited' })
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.farmers.findOne(user, id, ctx);
   }
 
   @Get(':id/history')

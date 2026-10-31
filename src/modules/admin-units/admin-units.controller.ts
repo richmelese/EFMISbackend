@@ -1,16 +1,38 @@
-import { Controller, Get, Param, Version } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators';
-import { AuthUser } from '../../common/types/auth-user';
-import { AdminUnitDetailDto, AdminUnitDto, AdminUnitTreeDto } from './dto/admin-unit.dto';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, UploadedFile, UseInterceptors, Version } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
+import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
+import { AuthUser, RequestContext } from '../../common/types/auth-user';
+import { Errors } from '../../common/utils/errors';
+import {
+  AdminUnitDetailDto,
+  AdminUnitDto,
+  AdminUnitTreeDto,
+  CreateAdminUnitDto,
+  DeactivateAdminUnitDto,
+  ImportAdminUnitsDto,
+  ImportResultDto,
+  MoveAdminUnitDto,
+  UpdateAdminUnitDto
+} from './dto/admin-unit.dto';
 import { AdminUnitsService } from './admin-units.service';
+import { UnitManagementService } from './unit-management.service';
 
-/** Read-only unit tree for every signed-in user, limited to their own area. Editing units is Phase 1. */
+const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The unit tree: read for every signed-in user (limited to their own area); create, edit, move, deactivate and import
+ * with `units:manage`, inside the manager's own area (REQ-1.7-001).
+ */
 @ApiTags('Admin units (REQ-1.7-001)')
 @ApiBearerAuth()
 @Controller('admin-units')
 export class AdminUnitsController {
-  constructor(private readonly units: AdminUnitsService) {}
+  constructor(
+    private readonly units: AdminUnitsService,
+    private readonly management: UnitManagementService
+  ) {}
 
   @Version('1')
   @Get('tree')
@@ -21,11 +43,87 @@ export class AdminUnitsController {
   }
 
   @Version('1')
+  @Post()
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: 'Create a unit under a parent of an allowed type (audited)' })
+  @ApiCreatedResponse({ type: AdminUnitDto })
+  create(@Body() dto: CreateAdminUnitDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<AdminUnitDto> {
+    return this.management.create(user, dto, ctx);
+  }
+
+  @Version('1')
+  @Post('import')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: IMPORT_MAX_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary', description: 'CSV: type,name,parent[,id,code,name_am,name_om,sort] (UNION, PC, CITY_ADMIN, SPECIAL_WOREDA)' },
+        dryRun: { type: 'string', enum: ['true', 'false'], default: 'true' }
+      }
+    }
+  })
+  @ApiOperation({ summary: 'Import unions, PCs, city administrations and special woredas from CSV (dry run by default; all-or-nothing)' })
+  @ApiOkResponse({ type: ImportResultDto })
+  import(
+    @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
+    @Body() dto: ImportAdminUnitsDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ): Promise<ImportResultDto> {
+    if (!file?.buffer?.length) throw Errors.badRequest('Attach the CSV file as "file"');
+    return this.management.import(user, file.buffer.toString('utf8'), dto.dryRun !== 'false', ctx);
+  }
+
+  @Version('1')
   @Get(':id')
   @ApiOperation({ summary: 'One unit with its ancestors (inside or above the user unit)' })
   @ApiOkResponse({ type: AdminUnitDetailDto })
   detail(@Param('id') id: string, @CurrentUser() user: AuthUser): Promise<AdminUnitDetailDto> {
     return this.units.detail(user, id);
+  }
+
+  @Version('1')
+  @Patch(':id')
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: 'Edit names, code or order (audited old/new)' })
+  @ApiOkResponse({ type: AdminUnitDto })
+  update(@Param('id') id: string, @Body() dto: UpdateAdminUnitDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<AdminUnitDto> {
+    return this.management.update(user, id, dto, ctx);
+  }
+
+  @Version('1')
+  @Post(':id/deactivate')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: 'Deactivate a unit with no active child units or users (reason required)' })
+  @ApiOkResponse({ type: AdminUnitDto })
+  deactivate(@Param('id') id: string, @Body() dto: DeactivateAdminUnitDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<AdminUnitDto> {
+    return this.management.deactivate(user, id, dto.reason, ctx);
+  }
+
+  @Version('1')
+  @Post(':id/reactivate')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: 'Reactivate a unit (its parent must be active)' })
+  @ApiOkResponse({ type: AdminUnitDto })
+  reactivate(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<AdminUnitDto> {
+    return this.management.reactivate(user, id, ctx);
+  }
+
+  @Version('1')
+  @Post(':id/move')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: 'Move a unit and its subtree under another parent (refused while records keep its old legacy chain)' })
+  @ApiOkResponse({ type: AdminUnitDto })
+  move(@Param('id') id: string, @Body() dto: MoveAdminUnitDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<AdminUnitDto> {
+    return this.management.move(user, id, dto.parentId, ctx);
   }
 
   @Version('1')

@@ -10,7 +10,13 @@ export interface AppConfig {
   /** HMAC key for electronic signatures (separate from the JWT secret; replaced by government PKI later). */
   signatures: { secret: string };
   sessionIdleMinutes: number;
+  /** Concurrent signed-in sessions per user; the oldest is ended when a new one would exceed it. */
+  sessionMaxPerUser: number;
+  /** Roles (base role or role id) that sign in with password + one-time code. Roles holding user, role or unit administration always do. */
+  mfaRoles: string[];
   demoMode: boolean;
+  /** Web sign-in for UNION and PC users (MoA decision 2: off until confirmed; the accounts can be created either way). */
+  unionPcLoginEnabled: boolean;
   maxUploadBytes: number;
   /** MinIO (S3 API) holding every uploaded file — the only file storage (no local filesystem). */
   storage: {
@@ -53,7 +59,11 @@ export default (): AppConfig => {
     jwt: { secret: process.env.JWT_SECRET || 'change-me-efmis-dev-secret', expiresIn: process.env.JWT_EXPIRES_IN || '8h' },
     signatures: { secret: process.env.SIGNATURE_SECRET || 'change-me-efmis-dev-signature-secret' },
     sessionIdleMinutes: num(process.env.SESSION_IDLE_MINUTES, 15),
+    sessionMaxPerUser: num(process.env.SESSION_MAX_PER_USER, 3),
+    mfaRoles: (process.env.MFA_ROLES || 'ADMIN,AUDITOR,MOA,FTWG,ATI,PMO,REGIONAL_BUREAU_HEAD,FTWG_CHAIR,MOA_STATE_MINISTER')
+      .split(',').map(s => s.trim().toUpperCase()).filter(Boolean),
     demoMode: bool(process.env.DEMO_MODE, true),
+    unionPcLoginEnabled: bool(process.env.UNION_PC_LOGIN_ENABLED, false),
     maxUploadBytes: num(process.env.MAX_UPLOAD_MB, 5) * 1024 * 1024,
     schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
     kebeleEscalationDays: num(process.env.KEBELE_ESCALATION_DAYS, 7),

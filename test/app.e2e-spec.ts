@@ -52,13 +52,14 @@ describe('EFMIS API (e2e)', () => {
   });
 
   it('credential and OTP login, logout revokes the token', async () => {
-    expect((await api('post', '/auth/login').send({ email: 'admin.moa@efmis.gov.et', password: 'wrong' })).status).toBe(401);
-    const ok = await api('post', '/auth/login').send({ email: 'admin.moa@efmis.gov.et', password: DEMO_PASSWORD });
+    expect((await api('post', '/auth/login').send({ email: 'woreda.adama@efmis.gov.et', password: 'wrong' })).status).toBe(401);
+    const ok = await api('post', '/auth/login').send({ email: 'woreda.adama@efmis.gov.et', password: DEMO_PASSWORD });
     expect(ok.status).toBe(200);
-    expect(ok.body.user.role).toBe('MOA');
-    const otp = await api('post', '/auth/otp/request').send({ channel: 'FAYDA', identifier: 'FAYDA-ETH-8829-4921' });
+    expect(ok.body.user.role).toBe('WOREDA');
+    // phone + one-time code (field staff; privileged accounts must add their password, see sessions.e2e-spec)
+    const otp = await api('post', '/auth/otp/request').send({ channel: 'PHONE', identifier: '0911000017' });
     expect(otp.body.devOtp).toMatch(/^\d{6}$/);
-    const v = await api('post', '/auth/otp/verify').send({ channel: 'FAYDA', identifier: 'FAYDA-ETH-8829-4921', otp: otp.body.devOtp });
+    const v = await api('post', '/auth/otp/verify').send({ channel: 'PHONE', identifier: '0911000017', otp: otp.body.devOtp });
     expect(v.status).toBe(200);
     expect((await api('post', '/auth/logout', v.body.token)).status).toBe(200);
     expect((await api('get', '/auth/me', v.body.token)).status).toBe(401);
@@ -314,7 +315,7 @@ describe('EFMIS API (e2e)', () => {
     expect(v.body.entries).toBeGreaterThan(20);
     await expect(app.get(DataSource).query(`UPDATE audit_log SET action = 'X' WHERE seq = 1`)).rejects.toThrow(/immutable/);
     const list = await api('get', '/audit?page=1&pageSize=5', t.AUDITOR);
-    expect(list.body).toHaveLength(5);
-    expect(Number(list.headers['x-total-count'])).toBeGreaterThan(5);
+    expect(list.body.items).toHaveLength(5);
+    expect(list.body.total).toBeGreaterThan(5);
   });
 });

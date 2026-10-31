@@ -52,4 +52,6 @@ export interface RequestContext {
   readonly ip?: string;
   readonly source?: string;
   readonly sessionId?: string;
+  /** Browser / app user agent (session list) */
+  readonly userAgent?: string;
 }

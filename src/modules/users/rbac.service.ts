@@ -2,7 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { PERMISSIONS, Permission, Role, defaultGrant } from '../../common/constants/permissions';
-import { ADMIN_LOCKED_PERMISSIONS, PERMISSION_CATALOG, SYSTEM_ROLE_META } from '../../common/constants/permission-catalog';
+import { ADMIN_LOCKED_PERMISSIONS, DEFAULT_CUSTOM_ROLES, PERMISSION_CATALOG, SYSTEM_ROLE_META, unitTypesFor } from '../../common/constants/permission-catalog';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { AuditService } from '../audit/audit.service';
@@ -44,11 +44,14 @@ export class RbacService implements OnApplicationBootstrap {
     const result = await this.ds.transaction(async m => {
       const roles = m.getRepository(RoleEntity);
       const existingRoles = new Map((await roles.find()).map(r => [r.id, r]));
+      const newSystemRoles: string[] = [];
       for (const id of SYSTEM_ROLES) {
         const r = existingRoles.get(id);
         const meta = SYSTEM_ROLE_META[id];
-        if (!r) await roles.insert({ id, name: meta?.name ?? id, level: meta?.level ?? 'National', description: meta?.description ?? null, baseRole: id, isSystem: true, active: true });
-        else if (!r.isSystem || r.baseRole !== id) await roles.update({ id }, { isSystem: true, baseRole: id, active: true });
+        if (!r) {
+          await roles.insert({ id, name: meta?.name ?? id, level: meta?.level ?? 'National', description: meta?.description ?? null, baseRole: id, isSystem: true, active: true });
+          newSystemRoles.push(id);
+        } else if (!r.isSystem || r.baseRole !== id) await roles.update({ id }, { isSystem: true, baseRole: id, active: true });
       }
       const perms = m.getRepository(PermissionEntity);
       const known = new Set((await perms.find({ select: { key: true } })).map(p => p.key));
@@ -58,9 +61,20 @@ export class RbacService implements OnApplicationBootstrap {
         if (fresh.includes(key)) await perms.insert({ key, group: meta.group, description: meta.description, sensitive: !!meta.sensitive });
         else await perms.update({ key }, { group: meta.group, description: meta.description, sensitive: !!meta.sensitive });
       }
-      if (fresh.length) {
-        const grants = fresh.flatMap(key => SYSTEM_ROLES.filter(r => defaultGrant(r, key)).map(roleId => ({ roleId, permissionKey: key, grantedBy: 'system' })));
-        if (grants.length) await m.getRepository(RolePermission).createQueryBuilder().insert().values(grants).orIgnore().execute();
+      // Defaults are granted once: for permissions new to the catalogue (every system role) and for system roles new to
+      // the database (every permission). After that the grants belong to the administrators.
+      const allKeys = Object.keys(PERMISSIONS) as Permission[];
+      const grants = [
+        ...fresh.flatMap(key => SYSTEM_ROLES.filter(r => defaultGrant(r, key)).map(roleId => ({ roleId, permissionKey: key, grantedBy: 'system' }))),
+        ...newSystemRoles.flatMap(roleId => allKeys.filter(key => defaultGrant(roleId, key)).map(permissionKey => ({ roleId, permissionKey, grantedBy: 'system' })))
+      ];
+      if (grants.length) await m.getRepository(RolePermission).createQueryBuilder().insert().values(grants).orIgnore().execute();
+      // Special-approver roles: created once when missing, then owned by the administrators.
+      for (const c of DEFAULT_CUSTOM_ROLES) {
+        if (existingRoles.has(c.id)) continue;
+        await roles.insert({ id: c.id, name: c.name, level: c.level, description: c.description, baseRole: c.baseRole, isSystem: false, active: true });
+        await m.getRepository(RolePermission).createQueryBuilder().insert()
+          .values(c.permissions.map(permissionKey => ({ roleId: c.id, permissionKey, grantedBy: 'system' }))).orIgnore().execute();
       }
       // The built-in administrator can never lose user/role administration.
       await m.getRepository(RolePermission).createQueryBuilder().insert()
@@ -141,6 +155,8 @@ export class RbacService implements OnApplicationBootstrap {
       id: r.id, name: r.name, level: r.level, description: r.description, baseRole: r.baseRole || r.id, isSystem: r.isSystem, active: r.active,
       permissions, userCount: Number(count?.n ?? 0), activeUserCount: Number(count?.active ?? 0),
       lockedPermissions: r.id === Role.ADMIN ? ADMIN_LOCKED_PERMISSIONS : [],
+      /** Unit types users of this role are assigned to ('ANY', or [] when the role has no unit) */
+      unitTypes: unitTypesFor(r.baseRole || r.id),
       createdAt: r.createdAt?.toISOString?.() ?? null, updatedAt: r.updatedAt?.toISOString?.() ?? null
     };
   }
@@ -167,7 +183,10 @@ export class RbacService implements OnApplicationBootstrap {
         baseRole: dto.baseRole, isSystem: false, active: true
       });
       if (keys.length) await m.getRepository(RolePermission).insert(keys.map(permissionKey => ({ roleId: id, permissionKey, grantedBy: actor.id })));
-      await this.audit.record(actor, 'ROLE_CREATED', id, { name: dto.name, baseRole: dto.baseRole, permissions: keys }, ctx, m);
+      // roles are national (not tied to a unit)
+      await this.audit.record(actor, 'ROLE_CREATED', id, {
+        new: { name: dto.name.trim(), baseRole: dto.baseRole, level: dto.level?.trim() || base?.level || 'National', description: dto.description?.trim() || null, permissions: keys }
+      }, { ...ctx, unitId: null }, m);
       return id;
     });
     this.invalidate();
@@ -210,9 +229,13 @@ export class RbacService implements OnApplicationBootstrap {
       await this.assertAdministrable(m);
       const added = after.filter(k => !before.permissions.includes(k));
       const removed = before.permissions.filter(k => !after.includes(k));
+      const old: Record<string, unknown> = { ...before, baseRole: r.baseRole };
+      const next: Record<string, unknown> = { ...patch, permissions: after };
+      const changed = Object.keys(old).filter(k => k in next && JSON.stringify(next[k]) !== JSON.stringify(old[k]));
       await this.audit.record(actor, 'ROLE_UPDATED', id, {
-        old: { ...before, permissions: undefined }, new: { ...patch, updatedAt: undefined }, permissionsAdded: added, permissionsRemoved: removed
-      }, ctx, m);
+        old: Object.fromEntries(changed.map(k => [k, old[k]])), new: Object.fromEntries(changed.map(k => [k, next[k]])),
+        permissionsAdded: added, permissionsRemoved: removed
+      }, { ...ctx, unitId: null }, m);
     });
     this.invalidate();
     return this.getRole(id);
@@ -225,8 +248,11 @@ export class RbacService implements OnApplicationBootstrap {
       if (r.isSystem) throw Errors.unprocessable('System roles cannot be deleted');
       const users = await m.getRepository(User).count({ where: { role: id } });
       if (users) throw Errors.conflict(`Role ${id} is assigned to ${users} user(s); reassign them first (or deactivate the role)`);
+      const permissions = (await m.getRepository(RolePermission).find({ where: { roleId: id } })).map(g => g.permissionKey).sort();
       await m.getRepository(RoleEntity).delete({ id });
-      await this.audit.record(actor, 'ROLE_DELETED', id, { name: r.name, baseRole: r.baseRole }, ctx, m);
+      await this.audit.record(actor, 'ROLE_DELETED', id, {
+        old: { name: r.name, baseRole: r.baseRole, level: r.level, description: r.description, active: r.active, permissions }
+      }, { ...ctx, unitId: null }, m);
     });
     this.invalidate();
     return { deleted: true, id };

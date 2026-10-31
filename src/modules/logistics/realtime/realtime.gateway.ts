@@ -1,12 +1,12 @@
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource } from '@nestjs/typeorm';
 import {
   ConnectedSocket, MessageBody, OnGatewayConnection, OnGatewayInit, SubscribeMessage, WebSocketGateway, WebSocketServer
 } from '@nestjs/websockets';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource } from 'typeorm';
 import type { Server, Socket } from 'socket.io';
-import { RevokedToken } from '../../auth/entities/revoked-token.entity';
+import { SessionsService } from '../../users/sessions.service';
 import { UsersService } from '../../users/users.service';
 import { FLEET_WIDE_ROLES } from '../../../common/constants/permissions';
 import { AuthUser } from '../../../common/types/auth-user';
@@ -35,7 +35,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     private readonly realtime: RealtimeService,
     private readonly jwt: JwtService,
     private readonly users: UsersService,
-    @InjectRepository(RevokedToken) private readonly revoked: Repository<RevokedToken>,
+    private readonly sessions: SessionsService,
     @InjectDataSource() private readonly ds: DataSource
   ) {}
 
@@ -49,7 +49,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     if (!token) return null;
     try {
       const payload = await this.jwt.verifyAsync<{ sub: string; jti: string; iat: number }>(token);
-      if (await this.revoked.exist({ where: { jti: payload.jti } })) return null;
+      if (!(await this.sessions.isActive(payload.jti))) return null;
       const user = await this.users.findActive(payload.sub, payload.iat);
       return user && !user.mustChangePassword ? user : null;
     } catch {

@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { ADMIN_UNIT_TYPES, AdminUnitType } from '../entities/admin-unit.entity';
 
 export class AdminUnitDto {
@@ -24,4 +25,63 @@ export class AdminUnitDetailDto extends AdminUnitDto {
 export class AdminUnitTreeDto extends AdminUnitDto {
   @ApiProperty({ type: () => [AdminUnitTreeDto] })
   children: AdminUnitTreeDto[];
+}
+
+/** Unit id: letters, digits, '-' and '_' (it also becomes the unit's ltree label). */
+const UNIT_ID_RULE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
+/** Types created by hand; COUNTRY is the fixed root. */
+export const CREATABLE_UNIT_TYPES = ADMIN_UNIT_TYPES.filter(t => t !== 'COUNTRY');
+/** Types accepted by the CSV import (the cooperative and special administrative levels, REQ-1.7-001). */
+export const IMPORTABLE_UNIT_TYPES = ['UNION', 'PC', 'CITY_ADMIN', 'SPECIAL_WOREDA'] as const;
+
+export class CreateAdminUnitDto {
+  @ApiProperty({ enum: CREATABLE_UNIT_TYPES }) @IsIn(CREATABLE_UNIT_TYPES) type: AdminUnitType;
+  @ApiProperty({ example: 'ZONE-OR-ESHEWA', description: 'Parent unit id' }) @IsString() @MaxLength(40) parentId: string;
+  @ApiProperty({ example: 'Adama Farmers Union' }) @IsString() @MinLength(2) @MaxLength(160) name: string;
+  @ApiPropertyOptional({ description: 'Unit id; generated from the type and code when omitted' })
+  @IsOptional() @Matches(UNIT_ID_RULE, { message: 'id must be 2–40 characters: letters, digits, - and _' }) id?: string;
+  @ApiPropertyOptional({ description: 'Official code, unique per unit type (regions: 2–4 letters)' }) @IsOptional() @IsString() @MaxLength(40) code?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameAm?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameOm?: string;
+  @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsInt() @Min(0) @Max(100000) sort?: number;
+}
+
+export class UpdateAdminUnitDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(2) @MaxLength(160) name?: string;
+  @ApiPropertyOptional({ description: 'Send null to clear' }) @IsOptional() @IsString() @MaxLength(40) code?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameAm?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameOm?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(100000) sort?: number;
+}
+
+export class MoveAdminUnitDto {
+  @ApiProperty({ description: 'New parent unit id' }) @IsString() @MaxLength(40) parentId: string;
+}
+
+export class ImportAdminUnitsDto {
+  @ApiPropertyOptional({ description: "'true' (default): validate and report only; 'false': apply when every row is valid" })
+  @IsOptional() @IsIn(['true', 'false']) dryRun?: string;
+}
+
+export class ImportRowResultDto {
+  @ApiProperty({ description: 'CSV line number (header = 1)' }) line: number;
+  @ApiProperty({ enum: ['CREATE', 'UPDATE', 'UNCHANGED', 'ERROR'] }) action: 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'ERROR';
+  @ApiPropertyOptional({ nullable: true, type: String }) id: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String }) type: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String }) name: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String }) message: string | null;
+}
+
+export class ImportResultDto {
+  @ApiProperty() dryRun: boolean;
+  @ApiProperty({ description: 'True when the rows were written (apply mode and no errors)' }) applied: boolean;
+  @ApiProperty() created: number;
+  @ApiProperty() updated: number;
+  @ApiProperty() unchanged: number;
+  @ApiProperty() errors: number;
+  @ApiProperty({ type: () => [ImportRowResultDto] }) rows: ImportRowResultDto[];
+}
+
+export class DeactivateAdminUnitDto {
+  @ApiProperty({ example: 'Merged into Adama Union' }) @IsString() @MinLength(3) @MaxLength(1000) reason: string;
 }

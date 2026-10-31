@@ -233,8 +233,11 @@ export class FarmersService {
     return this.findActiveBy({ landCertNumber }, ['id', 'name']);
   }
 
-  async findOne(user: AuthUser, id: string) {
-    return this.toFrontend(await this.getScoped(user, id));
+  /** Farmer record (identity, phone, land): every view is audited (REQ-1.7-002). */
+  async findOne(user: AuthUser, id: string, ctx: RequestContext) {
+    const f = await this.getScoped(user, id);
+    await this.audit.record(user, 'SENSITIVE_DATA_VIEWED', f.id, { record: 'FARMER' }, { ...ctx, unitId: f.kebeleId });
+    return this.toFrontend(f);
   }
 
   async history(user: AuthUser, id: string) {
@@ -575,7 +578,7 @@ export class FarmersService {
     const d = await this.docRepo.findOne({ where: { id: docId, farmerId: f.id } });
     if (!d) throw Errors.notFound('Document');
     const obj = await this.storage.get('FARMER_DOCUMENTS', d.storageKey);
-    await this.audit.record(user, 'SENSITIVE_DOCUMENT_ACCESSED', f.id, { documentId: d.id, docType: d.docType }, ctx);
+    await this.audit.record(user, 'SENSITIVE_DOCUMENT_ACCESSED', f.id, { documentId: d.id, docType: d.docType }, { ...ctx, unitId: f.kebeleId });
     return { stream: obj.stream, sizeBytes: obj.sizeBytes, mimeType: d.mimeType, fileName: d.fileName };
   }
 

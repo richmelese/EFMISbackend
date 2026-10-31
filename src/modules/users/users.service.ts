@@ -7,6 +7,7 @@ import { User } from './entities/user.entity';
 import { RoleEntity } from './entities/role.entity';
 import { AdministrativeScope, AuthUser, RequestContext } from '../../common/types/auth-user';
 import { Permission, Role } from '../../common/constants/permissions';
+import { unitTypesFor } from '../../common/constants/permission-catalog';
 import { Errors } from '../../common/utils/errors';
 import { shortId, stamp } from '../../common/utils/helpers';
 import { pageParams } from '../../common/utils/pagination';
@@ -16,6 +17,7 @@ import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { scopeUnitId } from '../../common/utils/scope';
 import { AuditService } from '../audit/audit.service';
 import { RbacService } from './rbac.service';
+import { SessionsService } from './sessions.service';
 import { ChangePasswordDto, CreateUserDto, ListUsersQueryDto, PASSWORD_MESSAGE, PASSWORD_RULE, ResetPasswordDto, UpdateUserDto } from './dto/user.dto';
 
 const BCRYPT_ROUNDS = 12;
@@ -44,7 +46,8 @@ export class UsersService {
     private readonly hierarchy: HierarchyService,
     private readonly adminUnits: AdminUnitsService,
     private readonly audit: AuditService,
-    private readonly rbac: RbacService
+    private readonly rbac: RbacService,
+    private readonly sessions: SessionsService
   ) {}
 
   // ------------------------------------------------------------------ principal
@@ -123,15 +126,20 @@ export class UsersService {
     if (q.role) qb.andWhere('u.role = :role', { role: q.role });
     if (q.active) qb.andWhere('u.active = :active', { active: q.active === 'true' });
     if (q.regionId) qb.andWhere('u.regionId = :regionId', { regionId: q.regionId });
+    if (q.unitId) {
+      qb.andWhere('u.adminUnitId IN (SELECT su.id FROM admin_units su WHERE su.path <@ (SELECT sp.path FROM admin_units sp WHERE sp.id = :unitId))', { unitId: q.unitId });
+    }
     applySearch(qb, ['u.fullName', 'u.email', 'u.phone', 'u.title', 'u.id'], q.q);
     const [rows, total] = await qb.orderBy('u.active', 'DESC').addOrderBy('u.fullName', 'ASC').skip(skip).take(take).getManyAndCount();
     const roles = new Map((await this.roles.find()).map(r => [r.id, r]));
     return { items: rows.map(u => this.toFrontend(u, roles.get(u.role))), total, page, pageSize };
   }
 
-  async get(id: string) {
+  /** User detail (personal data and permissions): every view is audited. */
+  async get(id: string, actor: AuthUser, ctx: RequestContext) {
     const u = await this.repo.findOne({ where: { id } });
     if (!u) throw Errors.notFound('User');
+    await this.audit.record(actor, 'SENSITIVE_DATA_VIEWED', id, { record: 'USER' }, { ...ctx, unitId: u.adminUnitId });
     const role = await this.roles.findOne({ where: { id: u.role } });
     const r = await this.rbac.resolve(u.role);
     return { ...this.toFrontend(u, role), permissions: r.permissions };
@@ -146,9 +154,29 @@ export class UsersService {
     return role;
   }
 
-  /** Validate and complete the administrative / warehouse scope for the role's base role. */
+  /**
+   * Validate and complete the administrative / warehouse scope for the role's base role. With `adminUnitId` the unit is
+   * the scope (any level, incl. union and PC) and the legacy region…kebele chain is derived from it; without it the
+   * legacy fields are used as before.
+   */
   private async resolveScope(baseRole: string, input: Partial<Scope>): Promise<Scope> {
     const s: Scope = { regionId: input.regionId ?? null, zoneId: input.zoneId ?? null, woredaId: input.woredaId ?? null, kebeleId: input.kebeleId ?? null, warehouseId: input.warehouseId ?? null, adminUnitId: null };
+    const allowed = unitTypesFor(baseRole);
+    if (input.adminUnitId) {
+      const unit = await this.adminUnits.findById(input.adminUnitId);
+      if (!unit) throw Errors.unprocessable(`Unknown administrative unit ${input.adminUnitId}`, { field: 'adminUnitId' });
+      if (!unit.active) throw Errors.unprocessable(`${unit.name} is deactivated`, { field: 'adminUnitId' });
+      if (allowed !== 'ANY' && !allowed.includes(unit.type)) {
+        throw Errors.unprocessable(
+          allowed.length ? `A ${baseRole}-based role must be assigned to a ${allowed.join(' or ')} unit, not a ${unit.type}` : `A ${baseRole}-based role is not assigned to an administrative unit`,
+          { field: 'adminUnitId', allowedUnitTypes: allowed }
+        );
+      }
+      const ref = (await this.adminUnits.unitRef(unit))!;
+      Object.assign(s, { regionId: ref.regionId ?? null, zoneId: ref.zoneId ?? null, woredaId: ref.woredaId ?? null, kebeleId: ref.kebeleId ?? null, adminUnitId: unit.id });
+      if (s.warehouseId) await this.assertWarehouse(s.warehouseId);
+      return s;
+    }
     if (s.kebeleId) {
       const c = await this.hierarchy.resolveKebele(s.kebeleId);
       s.regionId = c.region.id; s.zoneId = c.zone.id; s.woredaId = c.woreda.id;
@@ -163,16 +191,23 @@ export class UsersService {
     } else if (s.regionId && !(await this.hierarchy.unitRef('REGION', s.regionId))) {
       throw Errors.unprocessable(`Unknown region ${s.regionId}`, { field: 'regionId' });
     }
-    if (s.warehouseId) {
-      const ok = await this.ds.query('SELECT 1 FROM warehouses WHERE id = $1', [s.warehouseId]);
-      if (!ok.length) throw Errors.unprocessable('Unknown warehouse', { field: 'warehouseId' });
-    }
+    if (s.warehouseId) await this.assertWarehouse(s.warehouseId);
     const need = SCOPE_REQUIRED[baseRole];
     if (need && !s[need]) {
       throw Errors.unprocessable(`Users with a ${baseRole}-based role must be assigned a ${need.replace('Id', '')}`, { field: need });
     }
     s.adminUnitId = scopeUnitId(baseRole, s);
+    // Union, PC and viewer roles have no legacy field of their own: they need adminUnitId.
+    if (!s.adminUnitId && allowed !== 'ANY' && allowed.length && !allowed.some(t => ['REGION', 'ZONE', 'WOREDA', 'KEBELE'].includes(t))) {
+      throw Errors.unprocessable(`Users with a ${baseRole}-based role must be assigned a ${allowed.join(' or ')} unit`, { field: 'adminUnitId', allowedUnitTypes: allowed });
+    }
+    if (!s.adminUnitId && allowed === 'ANY') throw Errors.unprocessable(`Users with a ${baseRole}-based role must be assigned a unit`, { field: 'adminUnitId' });
     return s;
+  }
+
+  private async assertWarehouse(id: string) {
+    const ok = await this.ds.query('SELECT 1 FROM warehouses WHERE id = $1', [id]);
+    if (!ok.length) throw Errors.unprocessable('Unknown warehouse', { field: 'warehouseId' });
   }
 
   private async assertUnique(email: string | null | undefined, phone: string | null | undefined, faydaId: string | null | undefined, exceptId?: string) {
@@ -200,7 +235,9 @@ export class UsersService {
       mustChangePassword: generated || dto.mustChangePassword !== false, createdBy: actor.id
     });
     await this.repo.save(user);
-    await this.audit.record(actor, 'USER_CREATED', user.id, { role: role.id, email: user.email, scope, temporaryPassword: generated }, ctx);
+    await this.audit.record(actor, 'USER_CREATED', user.id, {
+      new: { name: user.fullName, email: user.email, phone: user.phone, role: role.id, title: user.title, ...scope }, temporaryPassword: generated
+    }, { ...ctx, unitId: user.adminUnitId });
     return { user: this.toFrontend(user, role), ...(generated ? { temporaryPassword: password, note: 'Shown once. Share it securely; the user must change it at first sign-in.' } : {}) };
   }
 
@@ -214,14 +251,20 @@ export class UsersService {
       const before = this.toFrontend(u);
       const roleId = dto.role ?? u.role;
       const role = await this.assertRole(roleId);
-      const SCOPE_KEYS = ['regionId', 'zoneId', 'woredaId', 'kebeleId', 'warehouseId'] as const;
+      const SCOPE_KEYS = ['regionId', 'zoneId', 'woredaId', 'kebeleId', 'warehouseId', 'adminUnitId'] as const;
       // (validated DTOs carry every declared key as undefined: test values, not key presence; null = clear)
       const scopeSent = SCOPE_KEYS.some(k => (dto as Record<string, unknown>)[k] !== undefined);
       if (scopeSent || dto.role !== undefined) {
         // Scope sent: it replaces the old one entirely (fields not sent are cleared), so a user can move up or across
-        // the hierarchy (e.g. DA in a kebele → WOREDA officer of another woreda). Role change alone: keep the scope.
+        // the hierarchy (e.g. DA in a kebele → WOREDA officer of another woreda). Role change alone: keep the current
+        // unit when the new role accepts its type, otherwise derive it from the legacy chain (a kebele officer promoted
+        // to WOREDA gets the kebele's woreda).
+        const base = role.baseRole || role.id;
         const from = scopeSent ? (dto as Record<string, any>) : (u as Record<string, any>);
-        const scope = await this.resolveScope(role.baseRole || role.id, Object.fromEntries(SCOPE_KEYS.map(k => [k, from[k] ?? null])));
+        const allowed = unitTypesFor(base);
+        const current = !scopeSent && u.adminUnitId ? await this.adminUnits.findById(u.adminUnitId, m) : null;
+        const keepUnit = scopeSent || (!!current && (allowed === 'ANY' || allowed.includes(current.type)));
+        const scope = await this.resolveScope(base, Object.fromEntries(SCOPE_KEYS.map(k => [k, k === 'adminUnitId' && !keepUnit ? null : from[k] ?? null])));
         Object.assign(u, scope);
       }
       await this.assertUnique(dto.email, dto.phone, dto.faydaId, id);
@@ -241,7 +284,7 @@ export class UsersService {
       const after = this.toFrontend(u, role);
       const changed = Object.keys(after).filter(k => JSON.stringify((after as any)[k]) !== JSON.stringify((before as any)[k]) && k !== 'roleName' && k !== 'baseRole');
       await this.audit.record(actor, dto.role && dto.role !== before.role ? 'USER_ROLE_CHANGED' : 'USER_UPDATED', u.id,
-        { old: Object.fromEntries(changed.map(k => [k, (before as any)[k]])), new: Object.fromEntries(changed.map(k => [k, (after as any)[k]])) }, ctx, m);
+        { old: Object.fromEntries(changed.map(k => [k, (before as any)[k]])), new: Object.fromEntries(changed.map(k => [k, (after as any)[k]])) }, { ...ctx, unitId: u.adminUnitId }, m);
       return after;
     });
   }
@@ -254,8 +297,9 @@ export class UsersService {
       if (!u) throw Errors.notFound('User');
       if (!u.active) return this.toFrontend(u);
       await repo.update({ id }, { active: false, deactivationReason: reason, tokensValidAfter: new Date() });
+      await this.sessions.revokeAllForUser(id, 'DEACTIVATED', undefined, m);
       await this.rbac.assertAdministrable(m);
-      await this.audit.record(actor, 'USER_DEACTIVATED', id, { reason }, ctx, m);
+      await this.audit.record(actor, 'USER_DEACTIVATED', id, { reason, old: { active: true }, new: { active: false } }, { ...ctx, unitId: u.adminUnitId }, m);
       return this.toFrontend({ ...u, active: false, deactivationReason: reason } as User);
     });
   }
@@ -266,7 +310,7 @@ export class UsersService {
     if (u.active) return this.toFrontend(u);
     await this.assertRole(u.role);
     await this.repo.update({ id }, { active: true, deactivationReason: null });
-    await this.audit.record(actor, 'USER_REACTIVATED', id, null, ctx);
+    await this.audit.record(actor, 'USER_REACTIVATED', id, { old: { active: false }, new: { active: true } }, { ...ctx, unitId: u.adminUnitId });
     return this.toFrontend({ ...u, active: true, deactivationReason: null } as User);
   }
 
@@ -277,14 +321,17 @@ export class UsersService {
     const generated = !dto.temporaryPassword;
     const password = dto.temporaryPassword ?? temporaryPassword();
     await this.repo.update({ id }, { passwordHash: bcrypt.hashSync(password, BCRYPT_ROUNDS), mustChangePassword: true, tokensValidAfter: new Date() });
-    await this.audit.record(actor, 'USER_PASSWORD_RESET', id, { generated }, ctx);
+    await this.sessions.revokeAllForUser(id, 'PASSWORD_RESET');
+    await this.audit.record(actor, 'USER_PASSWORD_RESET', id, { generated, old: { mustChangePassword: u.mustChangePassword }, new: { mustChangePassword: true } }, { ...ctx, unitId: u.adminUnitId });
     return { id, mustChangePassword: true, sessionsRevoked: true, ...(generated ? { temporaryPassword: password, note: 'Shown once. Share it securely.' } : {}) };
   }
 
   async revokeSessions(id: string, actor: AuthUser, ctx: RequestContext) {
-    const res = await this.repo.update({ id }, { tokensValidAfter: new Date() });
-    if (!res.affected) throw Errors.notFound('User');
-    await this.audit.record(actor, 'USER_SESSIONS_REVOKED', id, null, ctx);
+    const u = await this.repo.findOne({ where: { id } });
+    if (!u) throw Errors.notFound('User');
+    await this.repo.update({ id }, { tokensValidAfter: new Date() });
+    await this.sessions.revokeAllForUser(id, 'REVOKED_BY_ADMIN');
+    await this.audit.record(actor, 'USER_SESSIONS_REVOKED', id, null, { ...ctx, unitId: u.adminUnitId });
     return { id, sessionsRevoked: true };
   }
 
@@ -296,20 +343,25 @@ export class UsersService {
     if (bcrypt.compareSync(dto.newPassword, u.passwordHash)) throw Errors.unprocessable('The new password must be different from the current one');
     // tokensValidAfter = now → every session, including this one, must sign in again with the new password.
     await this.repo.update({ id: actor.id }, { passwordHash: bcrypt.hashSync(dto.newPassword, BCRYPT_ROUNDS), mustChangePassword: false, passwordChangedAt: new Date(), tokensValidAfter: new Date() });
+    await this.sessions.revokeAllForUser(actor.id, 'PASSWORD_CHANGED');
     await this.audit.record(actor, 'PASSWORD_CHANGED', actor.id, null, ctx);
     return { changed: true, signInAgain: true };
   }
 
   async userAudit(id: string) {
     // Changes made TO this user, and the user's own security events (logins, password changes).
-    const rows: Array<{ id: string; timestamp: string; actorId: string | null; actorName: string; role: string | null; action: string; details: string | null }> = await this.ds.query(
-      `SELECT id, timestamp, user_id AS "actorId", user_name AS "actorName", role, action, details FROM audit_log
+    const rows: Array<{ id: string; timestamp: string; actorId: string | null; actorName: string; role: string | null; action: string; details: string | null; oldValues: string | null; newValues: string | null }> = await this.ds.query(
+      `SELECT id, timestamp, user_id AS "actorId", user_name AS "actorName", role, action, details, old_values AS "oldValues", new_values AS "newValues" FROM audit_log
         WHERE target = $1 OR (user_id = $1 AND action IN ('LOGIN', 'LOGOUT', 'PASSWORD_CHANGED', 'ESIGNATURE_PIN_CHANGED'))
         ORDER BY seq DESC LIMIT 200`, [id]
     );
-    return rows.map(r => {
-      let details: unknown = r.details;
-      try { details = r.details ? JSON.parse(r.details) : null; } catch { /* plain text */ }
+    const parse = (v: string | null): unknown => {
+      try { return v ? JSON.parse(v) : null; } catch { return v; /* plain text */ }
+    };
+    // Old / new values have their own columns since Phase 1 Stage D; this view keeps showing them inside details.
+    return rows.map(({ oldValues, newValues, ...r }) => {
+      let details = parse(r.details);
+      if (oldValues || newValues) details = { ...(details && typeof details === 'object' ? details : {}), old: parse(oldValues), new: parse(newValues) };
       return { ...r, details };
     });
   }

@@ -21,7 +21,11 @@ export enum Role {
   DISPATCHER = 'DISPATCHER',
   FLEET_MANAGER = 'FLEET_MANAGER',
   DRIVER = 'DRIVER',
-  WAREHOUSE_OPERATOR = 'WAREHOUSE_OPERATOR'
+  WAREHOUSE_OPERATOR = 'WAREHOUSE_OPERATOR',
+  // Phase 1: read-only area viewer and the cooperative levels (logins enabled once MoA confirms, decision 2)
+  VIEWER = 'VIEWER',
+  UNION = 'UNION',
+  PC = 'PC'
 }
 
 /** Roles not restricted to one administrative area. */
@@ -42,7 +46,7 @@ const LOG_VIEW = [...LOG_OPS, Role.MOA, Role.PMO, Role.EABC, Role.ADMIN, Role.AU
  */
 export const PERMISSIONS = {
   // Farmer registry & demand capture (2.4.1)
-  'farmers:read': [...FIELD, ...NATIONAL_VIEW],
+  'farmers:read': [...FIELD, ...NATIONAL_VIEW, Role.VIEWER],
   'farmers:create': [Role.DA, Role.ADMIN],
   'farmers:update': [Role.DA, Role.KEBELE, Role.ADMIN],
   'farmers:delete': [Role.DA, Role.ADMIN],
@@ -51,7 +55,7 @@ export const PERMISSIONS = {
   // Kebele review (REQ-1.1-007)
   'kebele:review': [Role.KEBELE, Role.ADMIN],
   // Aggregation & drill-down (REQ-1.2-001/002, REQ-INT-006)
-  'aggregation:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC],
+  'aggregation:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC, Role.VIEWER],
   // Woreda / Zone review (REQ-1.2-003/004)
   'woreda:review': [Role.WOREDA, Role.ADMIN],
   'zone:review': [Role.ZONE, Role.ADMIN],
@@ -67,7 +71,7 @@ export const PERMISSIONS = {
   'ftwg:manage': [Role.FTWG, Role.MOA, Role.ADMIN],
   'document:sign': [Role.FTWG, Role.ATI, Role.MOA],
   // Quota allocation (2.4.5)
-  'quota:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC],
+  'quota:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC, Role.VIEWER, Role.UNION, Role.PC],
   'quota:generate': [Role.MOA, Role.ADMIN],
   'quota:request': [Role.REGION],
   'quota:decide': [Role.MOA, Role.ADMIN],
@@ -80,7 +84,7 @@ export const PERMISSIONS = {
   // Integration dashboards (Section 3)
   'integrations:read': [Role.REGION, Role.EABC, Role.ECAE, ...NATIONAL_VIEW, ...LOG_OPS],
   'integrations:write': [Role.EABC, Role.ECAE, Role.ADMIN],
-  'alerts:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC, Role.ECAE, ...LOG_OPS],
+  'alerts:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC, Role.ECAE, ...LOG_OPS, Role.VIEWER, Role.UNION, Role.PC],
   'alerts:manage': [Role.MOA, Role.PMO, Role.ADMIN, Role.LOGISTICS_MANAGER, Role.DISPATCHER],
   'alerts:create': [Role.MOA, Role.PMO, Role.ECAE, Role.EABC, Role.REGION, Role.ADMIN],
   'audit:read': [Role.MOA, Role.PMO, Role.AUDITOR, Role.ADMIN],
@@ -124,6 +128,7 @@ export const PERMISSIONS = {
   // Administration
   'users:manage': [Role.ADMIN],
   'roles:manage': [Role.ADMIN],
+  'units:manage': [Role.ADMIN],
   'settings:manage': [Role.MOA, Role.ADMIN]
 } as const;
 
