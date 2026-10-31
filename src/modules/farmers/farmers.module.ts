@@ -11,6 +11,9 @@ import { FarmerVerification } from './entities/farmer-verification.entity';
 import { FarmersService } from './farmers.service';
 import { FarmerVerificationService } from './verification.service';
 import { FarmerDocumentsService } from './documents.service';
+import { FarmerRegistrySyncService } from './registry-sync.service';
+import { VerificationController } from './verification.controller';
+import { FarmerChangeProposal } from './entities/farmer-change-proposal.entity';
 import { FarmersController } from './farmers.controller';
 import { IdentityController } from './identity.controller';
 import { RULES } from '../../common/constants/rules';
@@ -18,7 +21,7 @@ import { Errors } from '../../common/utils/errors';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification]),
+    TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification, FarmerChangeProposal]),
     // REQ-1.1-002 uploads: memory storage, size limit from config, JPEG/PNG/PDF only
     MulterModule.registerAsync({
       inject: [ConfigService],
@@ -30,8 +33,8 @@ import { Errors } from '../../common/utils/errors';
       })
     })
   ],
-  controllers: [FarmersController, IdentityController],
-  providers: [FarmersService, FarmerVerificationService, FarmerDocumentsService],
-  exports: [FarmersService, FarmerVerificationService, FarmerDocumentsService, TypeOrmModule]
+  controllers: [VerificationController, FarmersController, IdentityController],
+  providers: [FarmersService, FarmerVerificationService, FarmerDocumentsService, FarmerRegistrySyncService],
+  exports: [FarmersService, FarmerVerificationService, FarmerDocumentsService, FarmerRegistrySyncService, TypeOrmModule]
 })
 export class FarmersModule {}

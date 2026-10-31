@@ -36,10 +36,11 @@ export class Farm {
   @Column({ type: "varchar", length: 60 })
   landCertNumber: string;
 
-  /** VERIFIED in NRLAIS, or PENDING (NRLAIS unavailable when the farm was registered) */
+  /** VERIFIED in NRLAIS, PENDING (NRLAIS unavailable when the farm was registered), NOT_FOUND (a repeated check) */
   @Column({ type: "varchar", length: 20, default: "PENDING" }) landCertStatus:
     | "VERIFIED"
-    | "PENDING";
+    | "PENDING"
+    | "NOT_FOUND";
 
   /** Cultivated area in hectares, 2 decimals */
   @Column(NUMERIC(10, 2)) sizeHa: number;

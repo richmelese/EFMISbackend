@@ -5,9 +5,13 @@
 // log. The simulated registries' fixed answers are listed in src/modules/external/connectors/simulated.ts.
 // Stage C: documents — consent, file checks (type, resolution, light, focus), duplicates, replacement, withdrawal of
 // consent and deletion after retention, the re-hash of existing documents.
+// Stage D: re-verification when the registries are back, changes reported by Fayda as proposals to accept or reject,
+// the list of farmers needing follow-up, the reconciliation report and its exports.
 // Wrong-unit cases for the same endpoints are in scope.e2e-spec.ts.
 import { createHash } from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
+import type { RegistryConfig } from '../src/config/configuration';
 import { rehashFarmerDocuments } from '../src/database/documents-rehash';
 import { FarmerDocumentsService } from '../src/modules/farmers/documents.service';
 import { CONSENT_TEXT_VERSION, QUALITY_MESSAGES } from '../src/modules/farmers/document-checks';
@@ -63,9 +67,12 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
         size_ha: '3.75', irrigation: true, irrigation_type: 'River', irrigation_detail: 'Awash River Basin Canal', admin_unit_id: 'KEB-01'
       });
 
-      await ds.undoLastMigration({ transaction: 'all' }); // FarmerDocuments
-      await ds.undoLastMigration({ transaction: 'all' }); // FarmerVerifications
-      await ds.undoLastMigration({ transaction: 'all' }); // FarmerFarms
+      // undo every migration back to and including the first of Phase 2 (FarmerFarms)
+      for (;;) {
+        const [last] = await ds.query(`SELECT name FROM typeorm_migrations ORDER BY timestamp DESC LIMIT 1`);
+        await ds.undoLastMigration({ transaction: 'all' });
+        if (last.name === 'FarmerFarms1793300000800') break;
+      }
       const [legacy] = await ds.query(`SELECT land_cert_number, farm_size_ha, irrigation_access FROM farmers WHERE id = 'FARM-2026-04823'`);
       expect(legacy).toMatchObject({ land_cert_number: 'NRLAIS-OR-LU-38291-2025', farm_size_ha: 5.2, irrigation_access: 'Yes (Koka Dam Pump)' });
 
@@ -469,6 +476,145 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect((await rehashFarmerDocuments(ds, storage)).updated).toEqual([]);
       // and the duplicate check now sees it
       expect((await upload(farmerId, file, { docType: 'OTHER' })).status).toBe(409);
+    });
+  });
+
+  describe('re-verification and changes from the registries', () => {
+    let n = 500;
+    let kebele: string;
+    let region: string;
+    const ids: Record<string, string> = {};
+    /** The simulated registries' whole-service outage switches (read on every call). */
+    const outage = (on: boolean) => {
+      for (const r of ['fayda', 'nrlais', 'ati']) t.app.get(ConfigService).get<RegistryConfig>(`registries.${r}`)!.simulateOutage = on;
+    };
+    const register = async (key: string, body: Record<string, unknown>) => {
+      const r = await api('post', '/farmers').send(newFarmer(++n, body));
+      expect(r.status).toBe(201);
+      ids[key] = r.body.id;
+      return r.body;
+    };
+    const farmer = async (id: string) => (await api('get', `/farmers/${id}`)).body;
+
+    beforeAll(async () => {
+      kebele = await t.loginAsUser(SEED_USERS.WONJI_KEBELE);
+      region = await t.loginAsUser(SEED_USERS.OROMIA_REGION);
+      // registered while every registry is down: all three checks pending
+      outage(true);
+      try {
+        const c = simulatedCitizen('FAN-4444-5555-6666');
+        const a = await register('back', { faydaId: 'FAN-4444-5555-6666', firstName: c.firstName, gender: c.gender });
+        expect(a).toMatchObject({ faydaStatus: 'FAYDA_VERIFICATION_PENDING', atiStatus: 'PENDING' });
+        expect(a.farms[0].landCertStatus).toBe('PENDING');
+        // ... and ones the registries will not confirm
+        await register('unknown', { faydaId: 'FAN-4444-5555-0000', landCertNumber: 'LAND-UNKNOWN-1' });
+        await register('elsewhere', { faydaId: 'FAN-4444-5555-7777' });
+      } finally {
+        outage(false);
+      }
+      // verified at registration, but the DA typed father's and grandfather's names differently from Fayda
+      const d = simulatedCitizen('FAN-4444-5555-1234');
+      await register('changed', { faydaId: 'FAN-4444-5555-1234', firstName: d.firstName, gender: d.gender, middleName: 'Typed', lastName: 'Differently' });
+    });
+
+    it('a development agent may not start a run; a kebele officer runs it for their kebele', async () => {
+      expect((await api('post', '/farmers/verification/run')).status).toBe(403);
+      const r = await t.call('post', '/farmers/verification/run', kebele);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        faydaVerified: expect.any(Number), faydaFailed: expect.any(Number), landVerified: expect.any(Number), landNotFound: expect.any(Number),
+        atiConflict: expect.any(Number), proposals: expect.any(Number)
+      });
+      for (const k of ['faydaVerified', 'faydaFailed', 'landVerified', 'landNotFound', 'atiConflict', 'proposals'] as const) expect(r.body[k]).toBeGreaterThanOrEqual(1);
+      const [run] = await ds.query(`SELECT details, user_id, unit_id FROM audit_log WHERE action = 'FARMER_REGISTRY_SYNC_RUN' ORDER BY seq DESC LIMIT 1`);
+      expect(run).toMatchObject({ user_id: 'U-KEB-01', unit_id: 'KEB-01' });
+      expect(JSON.parse(run.details)).toMatchObject({ checked: r.body.checked });
+    });
+
+    it('checks pending while a registry was down are completed, logged and notified', async () => {
+      const a = await farmer(ids.back);
+      expect(a).toMatchObject({ faydaStatus: 'VERIFIED_ACTIVE', atiStatus: 'NOT_FOUND', landCertVerified: true });
+      expect(a.nationalIdNumber).toBe(simulatedCitizen('FAN-4444-5555-6666').nationalIdNumber);
+      const log = (await api('get', `/farmers/${ids.back}/verifications`)).body.map((v: any) => `${v.kind}:${v.result}`);
+      expect(log).toEqual(expect.arrayContaining(['FAYDA:UNAVAILABLE', 'FAYDA:VERIFIED', 'NRLAIS:UNAVAILABLE', 'NRLAIS:VERIFIED', 'ATI:UNAVAILABLE', 'ATI:NO_MATCH']));
+      const [note] = await ds.query(`SELECT title, message FROM notifications WHERE recipient_user_id = 'U-DA-01' AND link = $1 ORDER BY id DESC LIMIT 1`, [`/farmers/${ids.back}`]);
+      expect(note).toMatchObject({ title: 'Farmer verified', message: expect.stringContaining('Fayda') });
+    });
+
+    it('checks the registries do not confirm are flagged for follow-up (DA and kebele officer told)', async () => {
+      const u = await farmer(ids.unknown);
+      expect(u.faydaStatus).toBe('FAYDA_VERIFICATION_FAILED');
+      expect(u.farms[0].landCertStatus).toBe('NOT_FOUND');
+      expect((await farmer(ids.elsewhere)).atiStatus).toBe('CONFLICT');
+      const notes = await ds.query(`SELECT recipient_user_id, recipient_role, recipient_unit_id FROM notifications WHERE title = 'Farmer check failed' AND link = $1`, [`/farmers/${ids.unknown}`]);
+      expect(notes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ recipient_user_id: 'U-DA-01' }),
+        expect.objectContaining({ recipient_role: 'KEBELE', recipient_unit_id: 'KEB-01' })
+      ]));
+
+      const issues = (await t.call('get', '/farmers/verification/issues', kebele)).body;
+      expect(issues.find((i: any) => i.farmerId === ids.unknown).issues).toEqual(['FAYDA_FAILED', 'LAND_NOT_FOUND']);
+      // registered during the outage with names Fayda holds differently: changes to review as well
+      expect(issues.find((i: any) => i.farmerId === ids.elsewhere).issues).toEqual(['ATI_CONFLICT', 'CHANGES_TO_REVIEW']);
+      // its checks are complete; only the names it was registered with differ from Fayda
+      expect(issues.find((i: any) => i.farmerId === ids.back).issues).toEqual(['CHANGES_TO_REVIEW']);
+    });
+
+    it('Fayda’s different names become proposals; the kebele officer accepts one and rejects the other', async () => {
+      const changes = (await t.call('get', '/farmers/verification/changes', kebele)).body.filter((c: any) => c.farmerId === ids.changed);
+      const d = simulatedCitizen('FAN-4444-5555-1234');
+      expect(changes.map((c: any) => [c.field, c.currentValue, c.proposedValue]).sort()).toEqual([
+        ['lastName', 'Differently', d.lastName], ['middleName', 'Typed', d.middleName]
+      ]);
+      expect((await api('get', `/farmers/${ids.changed}`)).body.name).toBe(`${d.firstName} Typed Differently`);
+
+      const last = changes.find((c: any) => c.field === 'lastName');
+      const middle = changes.find((c: any) => c.field === 'middleName');
+      expect((await api('post', `/farmers/${ids.changed}/changes/${last.id}/decision`).send({ accept: true })).status).toBe(403); // DA
+      const ok = await t.call('post', `/farmers/${ids.changed}/changes/${last.id}/decision`, kebele).send({ accept: true, comment: 'Matches the ID card' });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ status: 'ACCEPTED', farmerName: `${d.firstName} Typed ${d.lastName}` });
+      expect(await lastAudit('FARMER_CHANGE_ACCEPTED', ids.changed)).toMatchObject({
+        old: { lastName: 'Differently', name: `${d.firstName} Typed Differently` }, new: { lastName: d.lastName, name: `${d.firstName} Typed ${d.lastName}` }
+      });
+      expect((await t.call('post', `/farmers/${ids.changed}/changes/${middle.id}/decision`, kebele).send({ accept: false, comment: 'Kept' })).body.status).toBe('REJECTED');
+      expect((await t.call('post', `/farmers/${ids.changed}/changes/${middle.id}/decision`, kebele).send({ accept: true })).status).toBe(409);
+      const f = await farmer(ids.changed);
+      expect([f.middleName, f.lastName]).toEqual(['Typed', d.lastName]);
+      expect((await api('get', `/farmers/${ids.changed}/changes`)).body.map((c: any) => c.status).sort()).toEqual(['ACCEPTED', 'REJECTED']);
+    });
+
+    it('another kebele’s officer sees none of it', async () => {
+      const koka = await t.loginAsUser(SEED_USERS.KOKA_KEBELE);
+      expect((await t.call('get', '/farmers/verification/issues', koka)).body.some((i: any) => i.farmerId === ids.unknown)).toBe(false);
+      expect((await t.call('get', '/farmers/verification/changes?status=ACCEPTED', koka)).body).toEqual([]);
+      expect((await t.call('post', `/farmers/${ids.changed}/changes/1/decision`, koka).send({ accept: true })).status).toBe(403);
+    });
+
+    it('reconciliation report: one row per unit below, totals, CSV and Excel exports (audited)', async () => {
+      const r = (await t.call('get', '/farmers/verification/report', region)).body;
+      expect(r).toMatchObject({ unitId: 'REG-OROMIA', unitName: 'Oromia Region' });
+      expect(r.rows.map((x: any) => x.unitId)).toContain('ZONE-OR-ESHEWA');
+      const eshewa = r.rows.find((x: any) => x.unitId === 'ZONE-OR-ESHEWA');
+      expect(eshewa.faydaFailed).toBeGreaterThanOrEqual(1);
+      expect(eshewa.landNotFound).toBeGreaterThanOrEqual(1);
+      expect(eshewa.atiConflict).toBeGreaterThanOrEqual(1);
+      expect(r.totals.farmers).toBe(r.rows.reduce((s: number, x: any) => s + x.farmers, 0));
+      const [{ n: inOromia }] = await ds.query(`SELECT count(*)::int AS n FROM farmers WHERE region_id = 'REG-OROMIA' AND NOT deleted`);
+      expect(r.totals.farmers).toBe(inOromia);
+
+      const kebeleView = (await t.call('get', '/farmers/verification/report', kebele)).body;
+      expect(kebeleView.rows).toHaveLength(1); // a kebele has no unit below: its own row
+      expect((await t.call('get', '/farmers/verification/report?unitId=REG-AMHARA', region)).status).toBe(403);
+
+      const csv = await t.call('get', '/farmers/verification/report/export?format=csv', region);
+      expect(csv.status).toBe(200);
+      expect(csv.headers['content-type']).toMatch(/text\/csv/);
+      expect(csv.text.split('\n')[0]).toMatch(/^\uFEFF?Unit,Type,Farmers,Fayda verified,.*,ATI conflict,Changes to review$/);
+      const xlsx = await t.call('get', '/farmers/verification/report/export?format=xlsx', region);
+      expect(xlsx.headers['content-type']).toMatch(/spreadsheetml/);
+      const [audit] = await ds.query(`SELECT details FROM audit_log WHERE action = 'DATA_EXPORT' ORDER BY seq DESC LIMIT 1`);
+      expect(JSON.parse(audit.details)).toMatchObject({ export: 'FARMER_RECONCILIATION', format: 'xlsx' });
     });
   });
 

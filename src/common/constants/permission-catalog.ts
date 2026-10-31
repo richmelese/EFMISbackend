@@ -30,6 +30,10 @@ export const PERMISSION_CATALOG: Record<
     description: "Upload and view farmer documents",
     sensitive: true,
   },
+  "farmers:reconcile": {
+    group: "Farmer registry",
+    description: "Review Fayda / ATI changes to farmer records, run re-verification, see the reconciliation report",
+  },
   "fayda:verify": {
     group: "Farmer registry",
     description: "Verify identity against Fayda / land against NRLAIS",

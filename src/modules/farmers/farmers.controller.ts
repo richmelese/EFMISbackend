@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Req, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query, Req, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -7,9 +7,13 @@ import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { paginate } from '../../common/utils/helpers';
 import {
   DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto,
-  UpdateFarmerDto, UploadDocumentDto, WithdrawConsentDto
+  UpdateFarmerDto, UploadDocumentDto, WithdrawConsentDto, ChangeDecisionDto
 } from './dto/farmer.dto';
-import { ConsentWithdrawnDto, FarmerCreatedDto, FarmerDocumentDto, FarmerLookupResultDto, FarmerViewDto } from './dto/farmer-view.dto';
+import {
+  ChangeProposalDto, ConsentWithdrawnDto, FarmerCreatedDto, FarmerDocumentDto, FarmerLookupResultDto, FarmerViewDto, VerificationEntryDto
+} from './dto/farmer-view.dto';
+import { FarmerRegistrySyncService } from './registry-sync.service';
+import { FarmerVerificationService } from './verification.service';
 import { FarmerDocumentsService } from './documents.service';
 import { FarmersService, UploadedDoc } from './farmers.service';
 
@@ -19,7 +23,9 @@ import { FarmersService, UploadedDoc } from './farmers.service';
 export class FarmersController {
   constructor(
     private readonly farmers: FarmersService,
-    private readonly documents: FarmerDocumentsService
+    private readonly documents: FarmerDocumentsService,
+    private readonly verification: FarmerVerificationService,
+    private readonly registrySync: FarmerRegistrySyncService
   ) {}
 
   @Get()
@@ -71,6 +77,38 @@ export class FarmersController {
   @ApiOperation({ summary: 'Approval history, audit trail and previous seasons of a farmer' })
   history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.farmers.history(user, id);
+  }
+
+  @Get(':id/verifications')
+  @RequirePermissions('farmers:read')
+  @ApiOperation({ summary: 'Every Fayda / NRLAIS / ATI check of a farmer, newest first (the verification log)' })
+  @ApiOkResponse({ type: VerificationEntryDto, isArray: true })
+  async verifications(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    const f = await this.farmers.scopedRow(user, id);
+    return this.verification.historyOf(f.id);
+  }
+
+  @Get(':id/changes')
+  @RequirePermissions('farmers:read')
+  @ApiOperation({ summary: 'Changes Fayda or ATI reported for a farmer (pending and decided)' })
+  @ApiOkResponse({ type: ChangeProposalDto, isArray: true })
+  changes(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.registrySync.changesOf(user, id);
+  }
+
+  @Post(':id/changes/:changeId/decision')
+  @HttpCode(200)
+  @RequirePermissions('farmers:reconcile')
+  @ApiOperation({ summary: 'Accept (apply to the record, audited) or reject a change Fayda or ATI reported' })
+  @ApiOkResponse({ type: ChangeProposalDto })
+  decide(
+    @Param('id') id: string,
+    @Param('changeId', ParseIntPipe) changeId: number,
+    @Body() dto: ChangeDecisionDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.registrySync.decide(user, id, changeId, dto, ctx);
   }
 
   @Post()

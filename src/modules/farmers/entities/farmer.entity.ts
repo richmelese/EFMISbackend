@@ -48,7 +48,7 @@ export class Farmer {
   @Column({ type: "varchar", length: 40, nullable: true })
   faydaId: string | null;
 
-  /** VERIFIED_ACTIVE | FAYDA_VERIFICATION_PENDING */
+  /** VERIFIED_ACTIVE | FAYDA_VERIFICATION_PENDING | FAYDA_VERIFICATION_FAILED (a repeated check: Fayda does not know the ID) */
   @Column({
     type: "varchar",
     length: 40,
@@ -64,7 +64,10 @@ export class Farmer {
   @Column({ type: "varchar", length: 40, nullable: true })
   atiFarmerId: string | null;
 
-  /** LINKED | NOT_FOUND | PENDING (registry unavailable) | NOT_CHECKED (registered before the check existed) */
+  /**
+   * LINKED | NOT_FOUND | PENDING (registry unavailable) | NOT_CHECKED (registered before the check existed) |
+   * CONFLICT (ATI holds the farmer in another kebele, or its record is linked to another farmer)
+   */
   @Column({ type: "varchar", length: 20, default: "NOT_CHECKED" })
   atiStatus: string;
 
@@ -144,6 +147,10 @@ export class Farmer {
 
   @Column({ type: "text", nullable: true }) notes: string | null;
   @Column({ type: "boolean", default: false }) consentGiven: boolean;
+  /** Last comparison with Fayda / NRLAIS / ATI by the batch job (oldest first) */
+  @Index("IDX_farmers_registry_checked_at")
+  @Column({ type: "timestamptz", nullable: true })
+  registryCheckedAt: Date | null;
   /** When the farmer withdrew consent for storing their documents (REQ-1.1-002 Privacy) */
   @Column({ type: "timestamptz", nullable: true }) consentWithdrawnAt:
     | Date

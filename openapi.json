@@ -3032,6 +3032,262 @@
         ]
       }
     },
+    "/api/farmers/verification/run": {
+      "post": {
+        "operationId": "VerificationController_run",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Only farmers in this unit and below (default: your area)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 200,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryRunDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Repeat the pending Fayda / NRLAIS / ATI checks and compare verified farmers for changes, in your area (the nightly job does the same)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/verification/issues": {
+      "get": {
+        "operationId": "VerificationController_issues",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Total count in the X-Total-Count header when paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VerificationIssueDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Farmers in your area with a check pending or failed, or changes to review (paged via page/pageSize)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/verification/changes": {
+      "get": {
+        "operationId": "VerificationController_changes",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "PENDING",
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "ACCEPTED",
+                "REJECTED",
+                "SUPERSEDED"
+              ]
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChangeProposalDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Changes Fayda or ATI report for farmers in your area, to accept or reject",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/verification/report": {
+      "get": {
+        "operationId": "VerificationController_report",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Unit (default: your own, or the country for national roles)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reconciliation report: verification state per unit directly below the chosen one",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/verification/report/export": {
+      "get": {
+        "operationId": "VerificationController_export",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Unit (default: your own, or the country for national roles)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file (attachment)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The reconciliation report as CSV or Excel (the export is audited)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
     "/api/farmers": {
       "get": {
         "operationId": "FarmersController_list",
@@ -3481,6 +3737,138 @@
           }
         ],
         "summary": "Approval history, audit trail and previous seasons of a farmer",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/verifications": {
+      "get": {
+        "operationId": "FarmersController_verifications",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VerificationEntryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every Fayda / NRLAIS / ATI check of a farmer, newest first (the verification log)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/changes": {
+      "get": {
+        "operationId": "FarmersController_changes",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChangeProposalDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Changes Fayda or ATI reported for a farmer (pending and decided)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/changes/{changeId}/decision": {
+      "post": {
+        "operationId": "FarmersController_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "changeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeProposalDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Accept (apply to the record, audited) or reject a change Fayda or ATI reported",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -14684,6 +15072,342 @@
           "action"
         ]
       },
+      "RegistryRunDto": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "number",
+            "description": "Farmers checked"
+          },
+          "faydaVerified": {
+            "type": "number"
+          },
+          "faydaFailed": {
+            "type": "number"
+          },
+          "landVerified": {
+            "type": "number"
+          },
+          "landNotFound": {
+            "type": "number"
+          },
+          "atiLinked": {
+            "type": "number"
+          },
+          "atiNotFound": {
+            "type": "number"
+          },
+          "atiConflict": {
+            "type": "number"
+          },
+          "unavailable": {
+            "type": "number",
+            "description": "Checks left pending because a registry was unavailable"
+          },
+          "proposals": {
+            "type": "number",
+            "description": "New change proposals"
+          }
+        },
+        "required": [
+          "checked",
+          "faydaVerified",
+          "faydaFailed",
+          "landVerified",
+          "landNotFound",
+          "atiLinked",
+          "atiNotFound",
+          "atiConflict",
+          "unavailable",
+          "proposals"
+        ]
+      },
+      "VerificationIssueDto": {
+        "type": "object",
+        "properties": {
+          "farmerId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kebele": {
+            "type": "string"
+          },
+          "adminUnitId": {
+            "type": "string"
+          },
+          "issues": {
+            "description": "FAYDA_PENDING | FAYDA_FAILED | LAND_PENDING | LAND_NOT_FOUND | ATI_PENDING | ATI_NOT_CHECKED | ATI_CONFLICT | CHANGES_TO_REVIEW",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checkedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Last comparison with the registries"
+          }
+        },
+        "required": [
+          "farmerId",
+          "name",
+          "kebele",
+          "adminUnitId",
+          "issues",
+          "checkedAt"
+        ]
+      },
+      "ChangeProposalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "farmerId": {
+            "type": "string"
+          },
+          "farmerName": {
+            "type": "string"
+          },
+          "kebele": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "FAYDA",
+              "ATI"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "firstName",
+              "middleName",
+              "lastName",
+              "gender",
+              "nationalIdNumber",
+              "phone"
+            ]
+          },
+          "currentValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "proposedValue": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ACCEPTED",
+              "REJECTED",
+              "SUPERSEDED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "decisionComment": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "farmerId",
+          "farmerName",
+          "kebele",
+          "source",
+          "field",
+          "currentValue",
+          "proposedValue",
+          "status",
+          "createdAt",
+          "decidedBy",
+          "decidedAt",
+          "decisionComment"
+        ]
+      },
+      "ReconciliationRowDto": {
+        "type": "object",
+        "properties": {
+          "farmers": {
+            "type": "number"
+          },
+          "faydaVerified": {
+            "type": "number"
+          },
+          "faydaPending": {
+            "type": "number"
+          },
+          "faydaFailed": {
+            "type": "number"
+          },
+          "farms": {
+            "type": "number",
+            "description": "Active farms"
+          },
+          "landVerified": {
+            "type": "number"
+          },
+          "landPending": {
+            "type": "number"
+          },
+          "landNotFound": {
+            "type": "number"
+          },
+          "atiLinked": {
+            "type": "number"
+          },
+          "atiNotFound": {
+            "type": "number"
+          },
+          "atiPending": {
+            "type": "number"
+          },
+          "atiNotChecked": {
+            "type": "number"
+          },
+          "atiConflict": {
+            "type": "number"
+          },
+          "changesToReview": {
+            "type": "number"
+          },
+          "unitId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "farmers",
+          "faydaVerified",
+          "faydaPending",
+          "faydaFailed",
+          "farms",
+          "landVerified",
+          "landPending",
+          "landNotFound",
+          "atiLinked",
+          "atiNotFound",
+          "atiPending",
+          "atiNotChecked",
+          "atiConflict",
+          "changesToReview",
+          "unitId",
+          "name",
+          "type"
+        ]
+      },
+      "ReconciliationCountsDto": {
+        "type": "object",
+        "properties": {
+          "farmers": {
+            "type": "number"
+          },
+          "faydaVerified": {
+            "type": "number"
+          },
+          "faydaPending": {
+            "type": "number"
+          },
+          "faydaFailed": {
+            "type": "number"
+          },
+          "farms": {
+            "type": "number",
+            "description": "Active farms"
+          },
+          "landVerified": {
+            "type": "number"
+          },
+          "landPending": {
+            "type": "number"
+          },
+          "landNotFound": {
+            "type": "number"
+          },
+          "atiLinked": {
+            "type": "number"
+          },
+          "atiNotFound": {
+            "type": "number"
+          },
+          "atiPending": {
+            "type": "number"
+          },
+          "atiNotChecked": {
+            "type": "number"
+          },
+          "atiConflict": {
+            "type": "number"
+          },
+          "changesToReview": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "farmers",
+          "faydaVerified",
+          "faydaPending",
+          "faydaFailed",
+          "farms",
+          "landVerified",
+          "landPending",
+          "landNotFound",
+          "atiLinked",
+          "atiNotFound",
+          "atiPending",
+          "atiNotChecked",
+          "atiConflict",
+          "changesToReview"
+        ]
+      },
+      "ReconciliationDto": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string"
+          },
+          "unitName": {
+            "type": "string"
+          },
+          "rows": {
+            "description": "One row per unit directly below",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationRowDto"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ReconciliationCountsDto"
+          }
+        },
+        "required": [
+          "unitId",
+          "unitName",
+          "rows",
+          "totals"
+        ]
+      },
       "GpsViewDto": {
         "type": "object",
         "properties": {
@@ -15525,6 +16249,78 @@
         "required": [
           "deviceId",
           "records"
+        ]
+      },
+      "VerificationEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FAYDA",
+              "NRLAIS",
+              "ATI"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "description": "The Fayda ID, land certificate or ATI query checked"
+          },
+          "result": {
+            "type": "string",
+            "example": "VERIFIED"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "SIMULATED",
+              "API",
+              "LOCAL",
+              "LEGACY"
+            ]
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true,
+            "description": "User who made the check; null for the batch job"
+          },
+          "at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "subject",
+          "result",
+          "reason",
+          "source",
+          "userId",
+          "at"
+        ]
+      },
+      "ChangeDecisionDto": {
+        "type": "object",
+        "properties": {
+          "accept": {
+            "type": "boolean",
+            "description": "true: apply the registry value to the record; false: keep the record as it is"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "accept"
         ]
       },
       "DemandLineDto": {

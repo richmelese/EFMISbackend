@@ -160,3 +160,30 @@ export class UploadDocumentDto {
 export class WithdrawConsentDto {
   @ApiProperty({ example: 'Farmer asked to remove the photo and ID copies' }) @IsString() @MinLength(3) @MaxLength(500) reason: string;
 }
+
+export class ChangeDecisionDto {
+  @ApiProperty({ description: 'true: apply the registry value to the record; false: keep the record as it is' }) @IsBoolean() accept: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) comment?: string;
+}
+
+export class RegistryRunQueryDto {
+  @ApiPropertyOptional({ description: 'Only farmers in this unit and below (default: your area)' }) @IsOptional() @IsString() unitId?: string;
+  @ApiPropertyOptional({ default: 200, maximum: 1000 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) limit?: number;
+}
+
+export class ChangesQueryDto {
+  @ApiPropertyOptional({ enum: ['PENDING', 'ACCEPTED', 'REJECTED', 'SUPERSEDED'], default: 'PENDING' }) @IsOptional() @IsIn(['PENDING', 'ACCEPTED', 'REJECTED', 'SUPERSEDED']) status?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() unitId?: string;
+}
+
+export class UnitQueryDto {
+  @ApiPropertyOptional({ description: 'Unit (default: your own, or the country for national roles)' }) @IsOptional() @IsString() unitId?: string;
+}
+
+export class ReconciliationExportQueryDto extends UnitQueryDto {
+  @ApiPropertyOptional({ enum: ['csv', 'xlsx'], default: 'csv' }) @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class IssuesQueryDto extends PageQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() unitId?: string;
+}

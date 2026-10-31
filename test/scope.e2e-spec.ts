@@ -254,6 +254,35 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     'POST /api/farmers/{id}/consent/withdraw': async () => {
       outOfScope(await api('post', `/farmers/${ADAMA_FARMER}/consent/withdraw`, 'DA_KOKA').send({ reason: 'Scope test withdrawal' }));
     },
+    'GET /api/farmers/{id}/verifications': async () => {
+      outOfScope(await api('get', `/farmers/${ADAMA_FARMER}/verifications`, 'LUME'));
+      expect((await api('get', `/farmers/${ADAMA_FARMER}/verifications`, 'ADAMA')).status).toBe(200);
+    },
+    'GET /api/farmers/{id}/changes': async () => {
+      outOfScope(await api('get', `/farmers/${ADAMA_FARMER}/changes`, 'LUME'));
+      expect((await api('get', `/farmers/${ADAMA_FARMER}/changes`, 'ADAMA')).status).toBe(200);
+    },
+    'POST /api/farmers/{id}/changes/{changeId}/decision': async () => {
+      outOfScope(await api('post', `/farmers/${ADAMA_FARMER}/changes/1/decision`, 'LUME').send({ accept: true }));
+    },
+    'POST /api/farmers/verification/run': async () => {
+      outOfScope(await api('post', '/farmers/verification/run?unitId=WOR-OR-ADAMA', 'LUME'));
+    },
+    'GET /api/farmers/verification/issues': async () => {
+      outOfScope(await api('get', '/farmers/verification/issues?unitId=WOR-OR-ADAMA', 'LUME'));
+      const lume = (await api('get', '/farmers/verification/issues', 'LUME')).body;
+      expect(lume.every((i: any) => i.farmerId !== ADAMA_FARMER)).toBe(true);
+    },
+    'GET /api/farmers/verification/changes': async () => {
+      outOfScope(await api('get', '/farmers/verification/changes?unitId=WOR-OR-ADAMA', 'LUME'));
+    },
+    'GET /api/farmers/verification/report': async () => {
+      outOfScope(await api('get', '/farmers/verification/report?unitId=WOR-OR-ADAMA', 'LUME'));
+      expect((await api('get', '/farmers/verification/report', 'LUME')).body.unitId).toBe('WOR-OR-LUME');
+    },
+    'GET /api/farmers/verification/report/export': async () => {
+      outOfScope(await api('get', '/farmers/verification/report/export?unitId=WOR-OR-ADAMA', 'LUME'));
+    },
     'GET /api/farmers/{id}/documents': async () => {
       outOfScope(await api('get', `/farmers/${ADAMA_FARMER}/documents`, 'LUME'));
       expect((await api('get', `/farmers/${ADAMA_FARMER}/documents`, 'ADAMA')).status).toBe(200);

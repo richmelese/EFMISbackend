@@ -189,3 +189,87 @@ export class ConsentWithdrawnDto {
   @ApiProperty({ type: [String], description: 'Documents withdrawn (deleted when their retention ends)' }) withdrawn: string[];
   @ApiProperty({ nullable: true, type: String }) withdrawnAt: string | null;
 }
+
+/** One check of a farmer against Fayda, NRLAIS or ATI (the verification log). */
+export class VerificationEntryDto {
+  @ApiProperty() id: string;
+  @ApiProperty({ enum: ['FAYDA', 'NRLAIS', 'ATI'] }) kind: string;
+  @ApiProperty({ description: 'The Fayda ID, land certificate or ATI query checked' }) subject: string;
+  @ApiProperty({ example: 'VERIFIED' }) result: string;
+  @ApiProperty({ nullable: true, type: String }) reason: string | null;
+  @ApiProperty({ enum: ['SIMULATED', 'API', 'LOCAL', 'LEGACY'] }) source: string;
+  @ApiProperty({ nullable: true, type: String, description: 'User who made the check; null for the batch job' }) userId: string | null;
+  @ApiProperty({ nullable: true, type: String }) at: string | null;
+}
+
+export class RegistryRunDto {
+  @ApiProperty({ description: 'Farmers checked' }) checked: number;
+  @ApiProperty() faydaVerified: number;
+  @ApiProperty() faydaFailed: number;
+  @ApiProperty() landVerified: number;
+  @ApiProperty() landNotFound: number;
+  @ApiProperty() atiLinked: number;
+  @ApiProperty() atiNotFound: number;
+  @ApiProperty() atiConflict: number;
+  @ApiProperty({ description: 'Checks left pending because a registry was unavailable' }) unavailable: number;
+  @ApiProperty({ description: 'New change proposals' }) proposals: number;
+}
+
+export class ChangeProposalDto {
+  @ApiProperty() id: number;
+  @ApiProperty() farmerId: string;
+  @ApiProperty() farmerName: string;
+  @ApiProperty() kebele: string;
+  @ApiProperty({ enum: ['FAYDA', 'ATI'] }) source: string;
+  @ApiProperty({ enum: ['firstName', 'middleName', 'lastName', 'gender', 'nationalIdNumber', 'phone'] }) field: string;
+  @ApiProperty({ nullable: true, type: String }) currentValue: string | null;
+  @ApiProperty() proposedValue: string;
+  @ApiProperty({ enum: ['PENDING', 'ACCEPTED', 'REJECTED', 'SUPERSEDED'] }) status: string;
+  @ApiProperty({ nullable: true, type: String }) createdAt: string | null;
+  @ApiProperty({ nullable: true, type: String }) decidedBy: string | null;
+  @ApiProperty({ nullable: true, type: String }) decidedAt: string | null;
+  @ApiProperty({ nullable: true, type: String }) decisionComment: string | null;
+}
+
+export class VerificationIssueDto {
+  @ApiProperty() farmerId: string;
+  @ApiProperty() name: string;
+  @ApiProperty() kebele: string;
+  @ApiProperty() adminUnitId: string;
+  @ApiProperty({
+    type: [String],
+    description: 'FAYDA_PENDING | FAYDA_FAILED | LAND_PENDING | LAND_NOT_FOUND | ATI_PENDING | ATI_NOT_CHECKED | ATI_CONFLICT | CHANGES_TO_REVIEW'
+  })
+  issues: string[];
+  @ApiProperty({ nullable: true, type: String, description: 'Last comparison with the registries' }) checkedAt: string | null;
+}
+
+export class ReconciliationCountsDto {
+  @ApiProperty() farmers: number;
+  @ApiProperty() faydaVerified: number;
+  @ApiProperty() faydaPending: number;
+  @ApiProperty() faydaFailed: number;
+  @ApiProperty({ description: 'Active farms' }) farms: number;
+  @ApiProperty() landVerified: number;
+  @ApiProperty() landPending: number;
+  @ApiProperty() landNotFound: number;
+  @ApiProperty() atiLinked: number;
+  @ApiProperty() atiNotFound: number;
+  @ApiProperty() atiPending: number;
+  @ApiProperty() atiNotChecked: number;
+  @ApiProperty() atiConflict: number;
+  @ApiProperty() changesToReview: number;
+}
+
+export class ReconciliationRowDto extends ReconciliationCountsDto {
+  @ApiProperty() unitId: string;
+  @ApiProperty() name: string;
+  @ApiProperty() type: string;
+}
+
+export class ReconciliationDto {
+  @ApiProperty() unitId: string;
+  @ApiProperty() unitName: string;
+  @ApiProperty({ type: [ReconciliationRowDto], description: 'One row per unit directly below' }) rows: ReconciliationRowDto[];
+  @ApiProperty({ type: ReconciliationCountsDto }) totals: ReconciliationCountsDto;
+}

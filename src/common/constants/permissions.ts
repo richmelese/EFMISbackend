@@ -52,6 +52,8 @@ export const PERMISSIONS = {
   'farmers:delete': [Role.DA, Role.ADMIN],
   'farmers:documents': [Role.DA, Role.KEBELE, Role.ADMIN],
   'fayda:verify': [Role.DA, Role.KEBELE, Role.ADMIN],
+  // Re-verification, Fayda / ATI changes, reconciliation (REQ-1.1-003/-004, REQ-1.5-003)
+  'farmers:reconcile': [Role.KEBELE, Role.WOREDA, Role.ZONE, Role.REGION, Role.MOA, Role.ADMIN],
   // Kebele review (REQ-1.1-007)
   'kebele:review': [Role.KEBELE, Role.ADMIN],
   // Aggregation & drill-down (REQ-1.2-001/002, REQ-INT-006)
