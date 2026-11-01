@@ -1,84 +1,221 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Min, MinLength, ValidateNested } from 'class-validator';
-import { SignatureDto } from '../../../common/dto/signature.dto';
-import { RULES } from '../../../common/constants/rules';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsEnum,
+  IsIn,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateIf,
+  ValidateNested
+} from 'class-validator';
 
-export class KebeleApproveDto extends SignatureDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() comments?: string;
-
-  @ApiPropertyOptional({ example: { NPSB: 7.5, UREA: 9 }, description: 'Approved quintals per fertilizer type (defaults to min(requested, recommended))' })
-  @IsOptional()
-  @IsObject()
-  approvedQtl?: Record<string, number>;
-}
-
-export class KebeleRejectDto extends SignatureDto {
-  @ApiProperty({ example: 'Land certificate does not match the holder' })
+export class ReviewDemandLineDto {
+  @ApiProperty({ example: 'NPS_B', enum: ['UREA', 'DAP', 'NPS_B', 'NPK_ZN', 'NPSB', 'NPS'] })
   @IsString()
-  @MinLength(3, { message: 'Rejection reason is required' })
-  reason: string;
-}
+  @IsIn(['UREA', 'DAP', 'NPS_B', 'NPK_ZN', 'NPSB', 'NPS'])
+  fertilizerType: string;
 
-export class KebeleRevisionDto extends SignatureDto {
-  @ApiProperty({ example: 'Please re-measure the plot size' })
+  @ApiPropertyOptional({ example: 10.5, description: 'Approved quantity in quintals' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  approvedQtl?: number;
+
+  @ApiPropertyOptional({ example: 'Adjusted to agro-ecological ceiling', description: 'Review note for this specific line' })
+  @IsOptional()
   @IsString()
-  @MinLength(3, { message: 'Revision comments are required' })
-  comments: string;
+  comments?: string;
+}
 
-  @ApiPropertyOptional({ enum: RULES.fertilizerTypes, isArray: true })
+export class ReviewDemandSubmissionDto {
+  @ApiProperty({
+    example: 'APPROVE',
+    enum: ['APPROVE', 'REQUEST_REVISION', 'REJECT'],
+    description: 'Decision action for this seasonal demand submission'
+  })
+  @IsEnum(['APPROVE', 'REQUEST_REVISION', 'REJECT'])
+  action: 'APPROVE' | 'REQUEST_REVISION' | 'REJECT';
+
+  @ApiPropertyOptional({
+    example: '1234',
+    description: 'Officer electronic signature PIN (required for approval)'
+  })
+  @IsOptional()
+  @IsString()
+  pin?: string;
+
+  @ApiPropertyOptional({
+    example: 'Approved with minor adjustment to Urea',
+    description: 'Review comments or justification (mandatory when rejecting or requesting revisions)'
+  })
+  @ValidateIf((o: ReviewDemandSubmissionDto) => o.action === 'REQUEST_REVISION' || o.action === 'REJECT')
+  @IsNotEmpty({ message: 'Justification comments are required when requesting revisions or rejecting a demand' })
+  @IsString()
+  comments?: string;
+
+  @ApiPropertyOptional({
+    type: [ReviewDemandLineDto],
+    description: 'Per-fertilizer line approved quantities and comments'
+  })
   @IsOptional()
   @IsArray()
-  @IsIn(RULES.fertilizerTypes, { each: true })
-  types?: string[];
-}
-
-export class PartialApproveLineDto {
-  @ApiProperty({ enum: RULES.fertilizerTypes }) @IsIn(RULES.fertilizerTypes) type: string;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) approvedQtl?: number;
-}
-
-export class PartialReviseLineDto {
-  @ApiProperty({ enum: RULES.fertilizerTypes }) @IsIn(RULES.fertilizerTypes) type: string;
-  @ApiProperty() @IsString() @MinLength(3) comment: string;
-}
-
-export class KebelePartialDto extends SignatureDto {
-  @ApiProperty({ type: [PartialApproveLineDto] })
-  @IsArray()
-  @ArrayMinSize(1)
   @ValidateNested({ each: true })
-  @Type(() => PartialApproveLineDto)
-  approve: PartialApproveLineDto[];
-
-  @ApiProperty({ type: [PartialReviseLineDto] })
-  @IsArray()
-  @ArrayMinSize(1)
-  @ValidateNested({ each: true })
-  @Type(() => PartialReviseLineDto)
-  revise: PartialReviseLineDto[];
+  @Type(() => ReviewDemandLineDto)
+  lines?: ReviewDemandLineDto[];
 }
 
-export class KebeleBulkDto extends SignatureDto {
-  @ApiPropertyOptional({ enum: ['APPROVE', 'REJECT', 'REQUEST_REVISION'], default: 'APPROVE' })
-  @IsOptional()
-  @IsIn(['APPROVE', 'REJECT', 'REQUEST_REVISION'])
-  action: 'APPROVE' | 'REJECT' | 'REQUEST_REVISION' = 'APPROVE';
-
-  @ApiPropertyOptional({ type: [String], description: `Max ${RULES.bulkApprovalMax}; omitted = all pending in your kebele` })
-  @IsOptional()
+export class BulkReviewDemandDto {
+  @ApiProperty({
+    description: 'Array of submission IDs to review in batch (max 100 per REQ-1.1-007)',
+    type: [String],
+    example: ['SUB-2026-00001', 'SUB-2026-00002']
+  })
   @IsArray()
-  @ArrayMaxSize(RULES.bulkApprovalMax)
+  @ArrayMinSize(1, { message: 'At least one submission ID must be provided' })
+  @ArrayMaxSize(100, { message: 'Bulk review is capped at a maximum of 100 submissions per batch' })
   @IsString({ each: true })
-  farmerIds?: string[];
+  submissionIds: string[];
 
-  @ApiProperty({ example: 'Seasonal batch approval' })
-  @IsString()
-  @MinLength(3, { message: 'A common reason is required for bulk operations' })
-  reason: string;
+  @ApiProperty({
+    description: 'Review action to apply to all selected submissions',
+    enum: ['APPROVE', 'REQUEST_REVISION', 'REJECT'],
+    example: 'APPROVE'
+  })
+  @IsEnum(['APPROVE', 'REQUEST_REVISION', 'REJECT'])
+  action: 'APPROVE' | 'REQUEST_REVISION' | 'REJECT';
 
-  @ApiPropertyOptional({ default: false })
+  @ApiPropertyOptional({
+    description: 'Electronic signature PIN of the reviewing officer (mandatory for APPROVE)',
+    example: '1234'
+  })
   @IsOptional()
-  @IsBoolean()
-  includeWarnings: boolean = false;
+  @IsString()
+  pin?: string;
+
+  @ApiPropertyOptional({
+    description: 'Common justification or comments applied to the batch (mandatory for REJECT and REQUEST_REVISION)',
+    example: 'Approved following Kebele committee verification'
+  })
+  @IsOptional()
+  @IsString()
+  commonComments?: string;
+
+  @ApiProperty({
+    description: 'Target agricultural season ID',
+    example: 'SEASON-2026-MEHER'
+  })
+  @IsString()
+  targetSeasonId: string;
+
+  @ApiProperty({
+    description: 'Target Kebele administrative unit ID',
+    example: 'AU-AMH-W01-K01'
+  })
+  @IsString()
+  targetAdminUnitId: string;
+}
+
+export class BulkReviewItemResultDto {
+  @ApiProperty({ example: 'SUB-2026-00001' })
+  submissionId: string;
+
+  @ApiProperty({ example: 'KEBELE_APPROVED' })
+  status: string;
+
+  @ApiProperty({ example: true })
+  success: boolean;
+
+  @ApiPropertyOptional({ example: 'Line exceeding ceiling' })
+  error?: string;
+}
+
+export class BulkReviewResponseDto {
+  @ApiProperty({ example: 'BATCH-REV-abc1234' })
+  batchId: string;
+
+  @ApiProperty({ example: 45 })
+  totalProcessed: number;
+
+  @ApiProperty({ example: 45 })
+  successCount: number;
+
+  @ApiProperty({ example: 0 })
+  failureCount: number;
+
+  @ApiProperty({ example: 382.5 })
+  totalApprovedQtl: number;
+
+  @ApiPropertyOptional({ example: 'SIG-2026-0042' })
+  signatureId?: string;
+
+  @ApiProperty({ type: [BulkReviewItemResultDto] })
+  results: BulkReviewItemResultDto[];
+}
+
+export class KebeleDemandMetricsQueryDto {
+  @ApiPropertyOptional({
+    description: 'Kebele admin unit ID (defaults to user scoped unit)',
+    example: 'AU-AMH-W01-K01'
+  })
+  @IsOptional()
+  @IsString()
+  adminUnitId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Season ID or code (defaults to current active season)',
+    example: 'SEASON-2026-MEHER'
+  })
+  @IsOptional()
+  @IsString()
+  seasonId?: string;
+}
+
+export class KebeleDemandMetricsDto {
+  @ApiProperty({ example: 'AU-AMH-W01-K01' })
+  adminUnitId: string;
+
+  @ApiProperty({ example: 'Kebele 01' })
+  adminUnitName: string;
+
+  @ApiProperty({ example: 'SEASON-2026-MEHER' })
+  seasonId: string;
+
+  @ApiProperty({ example: '2026-MEHER' })
+  seasonCode: string;
+
+  @ApiProperty({ description: 'Number of submissions awaiting Kebele officer review', example: 14 })
+  pendingCount: number;
+
+  @ApiProperty({ description: 'Number of submissions approved by Kebele officer', example: 45 })
+  approvedCount: number;
+
+  @ApiProperty({ description: 'Number of submissions returned for revision', example: 3 })
+  revisionCount: number;
+
+  @ApiProperty({ description: 'Number of submissions rejected', example: 1 })
+  rejectedCount: number;
+
+  @ApiProperty({ description: 'Total submissions in this season for this Kebele', example: 63 })
+  totalSubmissions: number;
+
+  @ApiProperty({ description: 'Approval percentage (0-100)', example: 71.4 })
+  approvalRatePct: number;
+
+  @ApiProperty({ description: 'Average hours elapsed from submission to review decision', example: 18.5 })
+  avgTimeToApprovalHours: number;
+
+  @ApiProperty({ description: 'Number of submissions with flagged anomalies', example: 4 })
+  anomalyCount: number;
+
+  @ApiProperty({ description: 'Total requested fertilizer quantity in quintals', example: 1420.5 })
+  totalRequestedQtl: number;
+
+  @ApiProperty({ description: 'Total approved fertilizer quantity in quintals', example: 1280.0 })
+  totalApprovedQtl: number;
 }
