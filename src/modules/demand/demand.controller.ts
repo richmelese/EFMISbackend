@@ -22,9 +22,13 @@ import { CurrentUser, RequirePermissions } from '../../common/decorators';
 import { AuthUser } from '../../common/types/auth-user';
 import { paginate } from '../../common/utils/helpers';
 import { DemandService } from './demand.service';
+import { DemandEscalationService } from './demand-escalation.service';
 import { CreateDemandSubmissionDto } from './dto/create-demand-submission.dto';
 import { UpdateDemandSubmissionDto } from './dto/update-demand-submission.dto';
 import { CloneDemandSubmissionDto } from './dto/clone-demand-submission.dto';
+import { ReviewDemandSubmissionDto } from './dto/review-demand-submission.dto';
+import { BulkReviewDemandDto, BulkReviewResponseDto } from './dto/bulk-review-demand.dto';
+import { KebeleDemandMetricsDto, KebeleDemandMetricsQueryDto } from './dto/kebele-demand-metrics.dto';
 import {
   DemandSubmissionResponseDto,
   ListDemandSubmissionsQueryDto
@@ -35,7 +39,18 @@ import { AgronomicRecommendationDto } from './dto/recommendation-response.dto';
 @ApiBearerAuth()
 @Controller('demand')
 export class DemandController {
-  constructor(private readonly demand: DemandService) {}
+  constructor(
+    private readonly demand: DemandService,
+    private readonly escalations: DemandEscalationService
+  ) {}
+
+  @Post('escalations/process')
+  @HttpCode(200)
+  @RequirePermissions('kebele:review')
+  @ApiOperation({ summary: 'Trigger processing of seasonal demand SLA escalation rules across pending reviews' })
+  async processEscalations() {
+    return this.escalations.processEscalations();
+  }
 
   @Get('submissions')
   @RequirePermissions('farmers:read')
@@ -103,5 +118,41 @@ export class DemandController {
     @CurrentUser() user: AuthUser
   ) {
     return this.demand.update(user, id, dto);
+  }
+
+  @Get('kebele/metrics')
+  @RequirePermissions('farmers:read')
+  @ApiOperation({ summary: 'Get Kebele demand review KPI metrics (pending, approved, SLA, anomaly count) (REQ-1.1-007)' })
+  @ApiOkResponse({ type: KebeleDemandMetricsDto })
+  async getKebeleMetrics(
+    @Query() query: KebeleDemandMetricsQueryDto,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.demand.getKebeleMetrics(user, query);
+  }
+
+  @Post('submissions/bulk-review')
+  @HttpCode(200)
+  @RequirePermissions('kebele:review')
+  @ApiOperation({ summary: 'Bulk review up to 100 seasonal demand submissions atomically with electronic signature (REQ-1.1-007)' })
+  @ApiOkResponse({ type: BulkReviewResponseDto })
+  async bulkReview(
+    @Body() dto: BulkReviewDemandDto,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.demand.bulkReview(user, dto);
+  }
+
+  @Post('submissions/:id/review')
+  @HttpCode(200)
+  @RequirePermissions('kebele:review')
+  @ApiOperation({ summary: 'Review and approve/partially approve/reject a seasonal demand submission (REQ-1.1-007)' })
+  @ApiOkResponse({ type: DemandSubmissionResponseDto })
+  async review(
+    @Param('id') id: string,
+    @Body() dto: ReviewDemandSubmissionDto,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.demand.review(user, id, dto);
   }
 }

@@ -4286,6 +4286,33 @@
         ]
       }
     },
+    "/api/demand/escalations/process": {
+      "post": {
+        "operationId": "DemandController_processEscalations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Trigger processing of seasonal demand SLA escalation rules across pending reviews",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
     "/api/demand/submissions": {
       "get": {
         "operationId": "DemandController_list",
@@ -4600,6 +4627,137 @@
           }
         ],
         "summary": "Clone farmer demand submission from previous season",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/kebele/metrics": {
+      "get": {
+        "operationId": "DemandController_getKebeleMetrics",
+        "parameters": [
+          {
+            "name": "adminUnitId",
+            "required": false,
+            "in": "query",
+            "description": "Kebele admin unit ID (defaults to user scoped unit)",
+            "schema": {
+              "example": "AU-AMH-W01-K01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Season ID or code (defaults to current active season)",
+            "schema": {
+              "example": "SEASON-2026-MEHER",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KebeleDemandMetricsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get Kebele demand review KPI metrics (pending, approved, SLA, anomaly count) (REQ-1.1-007)",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/submissions/bulk-review": {
+      "post": {
+        "operationId": "DemandController_bulkReview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkReviewDemandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkReviewResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bulk review up to 100 seasonal demand submissions atomically with electronic signature (REQ-1.1-007)",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/submissions/{id}/review": {
+      "post": {
+        "operationId": "DemandController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDemandSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review and approve/partially approve/reject a seasonal demand submission (REQ-1.1-007)",
         "tags": [
           "Seasonal Demand (REQ-1.1, REQ-1.2)"
         ]
@@ -16588,6 +16746,79 @@
           "data"
         ]
       },
+      "SyncDemandLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "clientUuid": {
+            "type": "string"
+          },
+          "submissionId": {
+            "type": "string"
+          },
+          "submissionClientUuid": {
+            "type": "string"
+          },
+          "fertilizerType": {
+            "type": "string",
+            "example": "NPS_B"
+          },
+          "requestedQtl": {
+            "type": "number",
+            "example": 2.5
+          },
+          "recommendedQtl": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "requestedQtl"
+        ]
+      },
+      "SyncDemandSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "clientUuid": {
+            "type": "string"
+          },
+          "farmerId": {
+            "type": "string",
+            "example": "FARM-2026-00001"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "2026-MEHER"
+          },
+          "status": {
+            "type": "string",
+            "example": "SUBMITTED"
+          },
+          "notes": {
+            "type": "string",
+            "example": "Farmer requested supplementary Urea for irrigation plot"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncDemandLineDto"
+            }
+          },
+          "clientUpdatedAt": {
+            "type": "string",
+            "example": "2026-08-25 08:00:00"
+          }
+        },
+        "required": [
+          "farmerId"
+        ]
+      },
       "SyncFarmersDto": {
         "type": "object",
         "properties": {
@@ -16602,11 +16833,34 @@
             "items": {
               "$ref": "#/components/schemas/SyncRecordDto"
             }
+          },
+          "farmers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "farms": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "demandSubmissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncDemandSubmissionDto"
+            }
+          },
+          "demandLines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncDemandLineDto"
+            }
           }
         },
         "required": [
-          "deviceId",
-          "records"
+          "deviceId"
         ]
       },
       "DemandLineResponseDto": {
@@ -18006,6 +18260,282 @@
             ]
           }
         }
+      },
+      "KebeleDemandMetricsDto": {
+        "type": "object",
+        "properties": {
+          "adminUnitId": {
+            "type": "string",
+            "example": "AU-AMH-W01-K01"
+          },
+          "adminUnitName": {
+            "type": "string",
+            "example": "Kebele 01"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "SEASON-2026-MEHER"
+          },
+          "seasonCode": {
+            "type": "string",
+            "example": "2026-MEHER"
+          },
+          "pendingCount": {
+            "type": "number",
+            "description": "Number of submissions awaiting Kebele officer review",
+            "example": 14
+          },
+          "approvedCount": {
+            "type": "number",
+            "description": "Number of submissions approved by Kebele officer",
+            "example": 45
+          },
+          "revisionCount": {
+            "type": "number",
+            "description": "Number of submissions returned for revision",
+            "example": 3
+          },
+          "rejectedCount": {
+            "type": "number",
+            "description": "Number of submissions rejected",
+            "example": 1
+          },
+          "totalSubmissions": {
+            "type": "number",
+            "description": "Total submissions in this season for this Kebele",
+            "example": 63
+          },
+          "approvalRatePct": {
+            "type": "number",
+            "description": "Approval percentage (0-100)",
+            "example": 71.4
+          },
+          "avgTimeToApprovalHours": {
+            "type": "number",
+            "description": "Average hours elapsed from submission to review decision",
+            "example": 18.5
+          },
+          "anomalyCount": {
+            "type": "number",
+            "description": "Number of submissions with flagged anomalies",
+            "example": 4
+          },
+          "totalRequestedQtl": {
+            "type": "number",
+            "description": "Total requested fertilizer quantity in quintals",
+            "example": 1420.5
+          },
+          "totalApprovedQtl": {
+            "type": "number",
+            "description": "Total approved fertilizer quantity in quintals",
+            "example": 1250
+          }
+        },
+        "required": [
+          "adminUnitId",
+          "adminUnitName",
+          "seasonId",
+          "seasonCode",
+          "pendingCount",
+          "approvedCount",
+          "revisionCount",
+          "rejectedCount",
+          "totalSubmissions",
+          "approvalRatePct",
+          "avgTimeToApprovalHours",
+          "anomalyCount",
+          "totalRequestedQtl",
+          "totalApprovedQtl"
+        ]
+      },
+      "BulkReviewDemandDto": {
+        "type": "object",
+        "properties": {
+          "submissionIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Array of submission IDs to review in batch (max 100 per REQ-1.1-007)",
+            "example": [
+              "SUB-2026-00001",
+              "SUB-2026-00002"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "action": {
+            "enum": [
+              "APPROVE",
+              "REQUEST_REVISION",
+              "REJECT"
+            ],
+            "type": "string",
+            "description": "Review action to apply to all selected submissions",
+            "example": "APPROVE"
+          },
+          "pin": {
+            "type": "string",
+            "description": "Electronic signature PIN of the reviewing officer (mandatory for APPROVE)",
+            "example": "1234"
+          },
+          "commonComments": {
+            "type": "string",
+            "description": "Common justification or comments applied to the batch (mandatory for REJECT and REQUEST_REVISION)",
+            "example": "Approved following Kebele committee verification"
+          },
+          "targetSeasonId": {
+            "type": "string",
+            "description": "Target agricultural season ID",
+            "example": "SEASON-2026-MEHER"
+          },
+          "targetAdminUnitId": {
+            "type": "string",
+            "description": "Target Kebele administrative unit ID",
+            "example": "AU-AMH-W01-K01"
+          }
+        },
+        "required": [
+          "submissionIds",
+          "action",
+          "targetSeasonId",
+          "targetAdminUnitId"
+        ]
+      },
+      "BulkReviewItemResultDto": {
+        "type": "object",
+        "properties": {
+          "submissionId": {
+            "type": "string",
+            "example": "SUB-2026-00001"
+          },
+          "status": {
+            "type": "string",
+            "example": "KEBELE_APPROVED"
+          },
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "error": {
+            "type": "string",
+            "example": "Line exceeding ceiling"
+          }
+        },
+        "required": [
+          "submissionId",
+          "status",
+          "success"
+        ]
+      },
+      "BulkReviewResponseDto": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "example": "BATCH-REV-abc1234"
+          },
+          "action": {
+            "type": "string",
+            "example": "APPROVE"
+          },
+          "totalCount": {
+            "type": "number",
+            "example": 2
+          },
+          "successfulCount": {
+            "type": "number",
+            "example": 2
+          },
+          "failedCount": {
+            "type": "number",
+            "example": 0
+          },
+          "signatureId": {
+            "type": "string",
+            "example": "SIG-xyz9876"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkReviewItemResultDto"
+            }
+          }
+        },
+        "required": [
+          "batchId",
+          "action",
+          "totalCount",
+          "successfulCount",
+          "failedCount",
+          "results"
+        ]
+      },
+      "ReviewDemandLineDto": {
+        "type": "object",
+        "properties": {
+          "fertilizerType": {
+            "type": "string",
+            "enum": [
+              "UREA",
+              "DAP",
+              "NPS_B",
+              "NPK_ZN",
+              "NPSB",
+              "NPS"
+            ],
+            "example": "NPS_B"
+          },
+          "approvedQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 10.5,
+            "description": "Approved quantity in quintals"
+          },
+          "comments": {
+            "type": "string",
+            "example": "Adjusted to agro-ecological ceiling",
+            "description": "Review note for this specific line"
+          }
+        },
+        "required": [
+          "fertilizerType"
+        ]
+      },
+      "ReviewDemandSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "APPROVE",
+              "REQUEST_REVISION",
+              "REJECT"
+            ],
+            "type": "string",
+            "example": "APPROVE",
+            "description": "Decision action for this seasonal demand submission"
+          },
+          "pin": {
+            "type": "string",
+            "example": "1234",
+            "description": "Officer electronic signature PIN (required for approval)"
+          },
+          "comments": {
+            "type": "string",
+            "example": "Approved with minor adjustment to Urea",
+            "description": "Review comments or justification (mandatory when rejecting or requesting revisions)"
+          },
+          "lines": {
+            "description": "Per-fertilizer line approved quantities and comments",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewDemandLineDto"
+            }
+          }
+        },
+        "required": [
+          "action"
+        ]
       },
       "CreateAdjustmentDto": {
         "type": "object",

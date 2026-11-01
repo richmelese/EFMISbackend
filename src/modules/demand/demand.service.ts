@@ -1,17 +1,22 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { AuthUser } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { roundTo } from '../../common/utils/decimal';
 import { assertInScope, scopeCondition } from '../../common/utils/scope';
-import { stamp } from '../../common/utils/helpers';
+import { shortId, stamp } from '../../common/utils/helpers';
 import { DomainEvents } from '../../common/events';
+import { Role } from '../../common/constants/permissions';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { SeasonsService } from '../seasons/seasons.service';
 import { WorkflowService } from '../workflow/workflow.service';
+import { WorkflowCase } from '../workflow/entities/workflow-case.entity';
 import { WorkflowAdvanced } from '../workflow/workflow.types';
 import { OutboxService } from '../outbox/outbox.service';
+import { SignaturesService } from '../signatures/signatures.service';
+import { AuditService } from '../audit/audit.service';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { Farm } from '../farmers/entities/farm.entity';
 import { FarmerDemand } from '../farmers/entities/farmer-demand.entity';
@@ -21,6 +26,9 @@ import { DemandLine } from './entities/demand-line.entity';
 import { CreateDemandLineDto, CreateDemandSubmissionDto } from './dto/create-demand-submission.dto';
 import { UpdateDemandSubmissionDto } from './dto/update-demand-submission.dto';
 import { CloneDemandSubmissionDto } from './dto/clone-demand-submission.dto';
+import { ReviewDemandSubmissionDto } from './dto/review-demand-submission.dto';
+import { BulkReviewDemandDto, BulkReviewItemResultDto, BulkReviewResponseDto } from './dto/bulk-review-demand.dto';
+import { KebeleDemandMetricsDto, KebeleDemandMetricsQueryDto } from './dto/kebele-demand-metrics.dto';
 import {
   DemandSubmissionResponseDto,
   DemandLineResponseDto,
@@ -30,6 +38,7 @@ import { RecommendationService } from './recommendation.service';
 import { QualityFlagsService } from './quality-flags.service';
 import { AgronomicRecommendationDto } from './dto/recommendation-response.dto';
 import { DemandSubmittedEvent } from './events/demand-submitted.event';
+import { DemandReviewedEvent } from './events/demand-reviewed.event';
 
 @Injectable()
 export class DemandService implements OnModuleInit {
@@ -48,7 +57,10 @@ export class DemandService implements OnModuleInit {
     private readonly qualityFlags: QualityFlagsService,
     private readonly workflow: WorkflowService,
     private readonly outbox: OutboxService,
-    private readonly events: DomainEvents
+    private readonly events: DomainEvents,
+    private readonly signatures: SignaturesService,
+    private readonly audit: AuditService,
+    private readonly notifications: NotificationsService
   ) {}
 
   onModuleInit() {
@@ -509,6 +521,573 @@ export class DemandService implements OnModuleInit {
       notes: `Cloned from previous season (${previous.season?.name || previous.seasonId})`,
       lines: clonedLines
     });
+  }
+
+  /**
+   * Review a seasonal demand submission (REQ-1.1-007):
+   * Supports full or partial line-level approval, revision requests, or rejections.
+   * Requires electronic signature PIN on approval.
+   */
+  async review(user: AuthUser, id: string, dto: ReviewDemandSubmissionDto): Promise<DemandSubmissionResponseDto> {
+    const sub = await this.submissionsRepo.findOne({
+      where: { id },
+      relations: ['lines', 'farmer', 'season']
+    });
+
+    if (!sub) throw Errors.notFound('DemandSubmission');
+
+    const unitRef = await this.adminUnits.unitRef(sub.adminUnitId);
+    if (unitRef) assertInScope(user, unitRef, 'review demand submission');
+
+    if (sub.status !== 'SUBMITTED' && sub.status !== 'REVISION_REQUESTED') {
+      throw Errors.badRequest(`Cannot review submission in status "${sub.status}"`);
+    }
+
+    if ((dto.action === 'REJECT' || dto.action === 'REQUEST_REVISION') && (!dto.comments || !dto.comments.trim())) {
+      throw Errors.badRequest('Comments are required when requesting revisions or rejecting a demand submission');
+    }
+
+    const reviewedAt = new Date();
+
+    const saved = await this.ds.transaction(async m => {
+      let signatureResult: { id: string } | null = null;
+
+      // 1. Electronic signature with PIN check when approving
+      if (dto.action === 'APPROVE') {
+        if (!dto.pin) {
+          throw Errors.badRequest('Approval requires an electronic signature PIN');
+        }
+        signatureResult = await this.signatures.sign(
+          user,
+          { pin: dto.pin },
+          'DEMAND_SUBMISSION',
+          sub.id,
+          {
+            submissionId: sub.id,
+            farmerId: sub.farmerId,
+            action: dto.action,
+            lines: dto.lines ?? sub.lines.map(l => ({ fertilizerType: l.fertilizerType, approvedQtl: l.requestedQtl })),
+            comments: dto.comments ?? null
+          },
+          m
+        );
+      }
+
+      // 2. Process line-level approved quantities
+      const lineMap = new Map((dto.lines || []).map(l => [l.fertilizerType, l]));
+      let totalApproved = 0;
+
+      for (const line of sub.lines) {
+        const dtoLine = lineMap.get(line.fertilizerType);
+
+        if (dto.action === 'APPROVE') {
+          // If a specific approved quantity was sent, use it; otherwise default to requested quantity
+          const approved = dtoLine && dtoLine.approvedQtl !== undefined
+            ? roundTo(Number(dtoLine.approvedQtl), 2)
+            : Number(line.requestedQtl);
+          line.approvedQtl = approved;
+          totalApproved += approved;
+        } else if (dto.action === 'REJECT') {
+          line.approvedQtl = 0;
+        } else if (dto.action === 'REQUEST_REVISION') {
+          line.approvedQtl = null;
+        }
+
+        await m.getRepository(DemandLine).save(line);
+      }
+
+      // 3. Update Submission status and totals
+      if (dto.action === 'APPROVE') {
+        sub.status = 'KEBELE_APPROVED';
+        sub.totalApprovedQtl = roundTo(totalApproved, 2);
+      } else if (dto.action === 'REQUEST_REVISION') {
+        sub.status = 'REVISION_REQUESTED';
+        sub.totalApprovedQtl = null;
+      } else if (dto.action === 'REJECT') {
+        sub.status = 'REJECTED';
+        sub.totalApprovedQtl = 0;
+      }
+
+      if (dto.comments) {
+        sub.notes = sub.notes ? `${sub.notes}\n[Review]: ${dto.comments}` : `[Review]: ${dto.comments}`;
+      }
+
+      await m.getRepository(DemandSubmission).save(sub);
+
+      // 4. Synchronize legacy farmer_demands so profile & dashboard views stay 100% updated
+      try {
+        const fdRepo = m.getRepository(FarmerDemand);
+        if (typeof fdRepo.save === 'function') {
+          for (const line of sub.lines) {
+            const legacyType = line.fertilizerType === 'NPS_B' ? 'NPSB' : line.fertilizerType;
+            const existingFd = await fdRepo.findOne({
+              where: { farmerId: sub.farmerId, type: legacyType }
+            });
+            const lineStatus = dto.action === 'APPROVE' ? 'APPROVED' : (dto.action === 'REJECT' ? 'REJECTED' : 'REVISION_REQUESTED');
+            if (existingFd) {
+              existingFd.approvedQtl = line.approvedQtl;
+              existingFd.status = lineStatus;
+              existingFd.reviewComment = dto.comments || null;
+              await fdRepo.save(existingFd);
+            }
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Failed to sync review status to farmer_demands: ${err?.message}`);
+      }
+
+      // 5. Advance Workflow Case if open
+      try {
+        const wfCase = await m.getRepository(WorkflowCase).findOne({
+          where: { entityType: 'DEMAND_SUBMISSION', entityId: sub.id, closedAt: IsNull() }
+        });
+        if (wfCase) {
+          await this.workflow.act(
+            user,
+            wfCase.id,
+            dto.action,
+            {
+              comments: dto.comments,
+              pin: dto.pin
+            },
+            {},
+            m
+          );
+        }
+      } catch (err: any) {
+        this.logger.warn(`Workflow act for submission ${sub.id}: ${err?.message}`);
+      }
+
+      // 6. Record Audit Trail
+      await this.audit.record(
+        user,
+        `DEMAND_${dto.action}`,
+        sub.id,
+        {
+          submissionId: sub.id,
+          farmerId: sub.farmerId,
+          seasonId: sub.seasonId,
+          action: dto.action,
+          totalApprovedQtl: sub.totalApprovedQtl,
+          signatureId: signatureResult?.id ?? null,
+          comments: dto.comments ?? null,
+          lines: sub.lines.map(l => ({ fertilizerType: l.fertilizerType, requestedQtl: l.requestedQtl, approvedQtl: l.approvedQtl }))
+        },
+        { unitId: sub.adminUnitId },
+        m
+      );
+
+      // 7. Enqueue notification & publish domain event
+      await this.events.publish(
+        new DemandReviewedEvent(
+          sub.id,
+          sub.farmerId,
+          sub.seasonId,
+          sub.adminUnitId,
+          dto.action,
+          sub.totalApprovedQtl ?? 0,
+          user.id,
+          reviewedAt,
+          signatureResult?.id,
+          dto.comments
+        ),
+        m
+      );
+
+      const daRecipientId = sub.submittedBy;
+      await this.outbox.enqueue(
+        {
+          channel: 'EMAIL',
+          payload: {
+            type: `DEMAND_${dto.action}`,
+            submissionId: sub.id,
+            farmerId: sub.farmerId,
+            action: dto.action,
+            targetUserId: daRecipientId,
+            message: `Demand submission ${sub.id} has been ${dto.action.toLowerCase().replace('_', ' ')} by Kebele office.`
+          },
+          dedupeKey: `DEMAND_REVIEW_${sub.id}_${dto.action}`
+        },
+        m
+      );
+
+      // Direct DA notification (in-app & email)
+      const farmerName = sub.farmer ? `${sub.farmer.firstName} ${sub.farmer.lastName}` : sub.farmerId;
+      const actionTitle =
+        dto.action === 'APPROVE'
+          ? `Demand for ${farmerName} approved by Kebele`
+          : dto.action === 'REQUEST_REVISION'
+          ? `Revision requested for ${farmerName}`
+          : `Demand for ${farmerName} rejected`;
+      const actionMsg =
+        dto.action === 'APPROVE'
+          ? `Demand submission ${sub.id} approved (${sub.totalApprovedQtl ?? 0} qtl).`
+          : dto.action === 'REQUEST_REVISION'
+          ? `Feedback: ${dto.comments || 'Please revise requested demand lines.'}`
+          : `Reason: ${dto.comments || 'Submission rejected by Kebele Agricultural Office.'}`;
+
+      await this.notifications.notify(
+        {
+          userId: daRecipientId,
+          role: Role.DA,
+          unitId: sub.adminUnitId,
+          title: actionTitle,
+          message: actionMsg,
+          link: `/farmers/${sub.farmerId}`,
+          channels: ['IN_APP', 'EMAIL']
+        },
+        m
+      );
+
+      return sub;
+    });
+
+    return this.get(user, saved.id);
+  }
+
+  /**
+   * Bulk review up to 100 seasonal demand submissions atomically with an electronic signature (REQ-1.1-007).
+   */
+  async bulkReview(user: AuthUser, dto: BulkReviewDemandDto): Promise<BulkReviewResponseDto> {
+    if (!dto.submissionIds || dto.submissionIds.length === 0) {
+      throw Errors.badRequest('At least one submission ID must be provided');
+    }
+    if (dto.submissionIds.length > 100) {
+      throw Errors.badRequest('Bulk review is capped at a maximum of 100 submissions per batch (REQ-1.1-007)');
+    }
+
+    // Verify target admin unit and user scope
+    const targetUnit = await this.adminUnits.byId(dto.targetAdminUnitId);
+    if (!targetUnit) throw Errors.notFound('Administrative unit');
+    const unitRef = await this.adminUnits.unitRef(targetUnit);
+    if (unitRef) assertInScope(user, unitRef, 'bulk review demand submissions');
+
+    // Verify season
+    const season = await this.seasonsRepo.findOne({
+      where: [{ id: dto.targetSeasonId }, { name: dto.targetSeasonId }]
+    });
+    if (!season) throw Errors.badRequest(`Target agricultural season "${dto.targetSeasonId}" not found`);
+
+    // Verify mandatory comment on rejection or revision
+    if ((dto.action === 'REJECT' || dto.action === 'REQUEST_REVISION') && !dto.commonComments?.trim()) {
+      throw Errors.badRequest('Review comments are mandatory when rejecting or requesting revisions');
+    }
+
+    const batchId = shortId('BATCH-REV');
+    const reviewedAt = new Date();
+
+    return this.ds.transaction(async m => {
+      // 1. Electronic signature with PIN verification when action is APPROVE
+      let signatureResult: any = null;
+      if (dto.action === 'APPROVE') {
+        if (!dto.pin) {
+          throw Errors.badRequest('Approval requires an electronic signature PIN');
+        }
+        signatureResult = await this.signatures.sign(
+          user,
+          { pin: dto.pin },
+          'DEMAND_SUBMISSION_BATCH',
+          batchId,
+          {
+            batchId,
+            action: dto.action,
+            count: dto.submissionIds.length,
+            submissionIds: dto.submissionIds,
+            seasonId: season.id,
+            adminUnitId: targetUnit.id,
+            comments: dto.commonComments ?? null
+          },
+          m
+        );
+      }
+
+      // 2. Fetch all target submissions
+      const submissions = await m.getRepository(DemandSubmission).find({
+        where: { id: In(dto.submissionIds) },
+        relations: ['lines', 'farmer', 'season']
+      });
+
+      if (submissions.length !== dto.submissionIds.length) {
+        const foundIds = new Set(submissions.map(s => s.id));
+        const missing = dto.submissionIds.filter(id => !foundIds.has(id));
+        throw Errors.badRequest(`Submissions not found: ${missing.join(', ')}`);
+      }
+
+      // Validate all submissions belong to the targeted season and admin unit
+      for (const sub of submissions) {
+        if (sub.seasonId !== season.id) {
+          throw Errors.badRequest(`Submission ${sub.id} does not belong to target season ${season.id}`);
+        }
+        if (sub.adminUnitId !== targetUnit.id) {
+          throw Errors.badRequest(`Submission ${sub.id} belongs to admin unit ${sub.adminUnitId}, not target unit ${targetUnit.id}`);
+        }
+      }
+
+      const results: BulkReviewItemResultDto[] = [];
+      const fdRepo = m.getRepository(FarmerDemand);
+
+      for (const sub of submissions) {
+        let totalApproved = 0;
+        for (const line of sub.lines) {
+          if (dto.action === 'APPROVE') {
+            line.approvedQtl = Number(line.requestedQtl);
+            totalApproved += line.approvedQtl;
+          } else if (dto.action === 'REJECT') {
+            line.approvedQtl = 0;
+          } else if (dto.action === 'REQUEST_REVISION') {
+            line.approvedQtl = null;
+          }
+          await m.getRepository(DemandLine).save(line);
+        }
+
+        if (dto.action === 'APPROVE') {
+          sub.status = 'KEBELE_APPROVED';
+          sub.totalApprovedQtl = roundTo(totalApproved, 2);
+        } else if (dto.action === 'REQUEST_REVISION') {
+          sub.status = 'REVISION_REQUESTED';
+          sub.totalApprovedQtl = null;
+        } else if (dto.action === 'REJECT') {
+          sub.status = 'REJECTED';
+          sub.totalApprovedQtl = 0;
+        }
+
+        if (dto.commonComments) {
+          sub.notes = sub.notes
+            ? `${sub.notes}\n[Bulk Review ${batchId}]: ${dto.commonComments}`
+            : `[Bulk Review ${batchId}]: ${dto.commonComments}`;
+        }
+
+        await m.getRepository(DemandSubmission).save(sub);
+
+        // Sync legacy farmer_demands
+        try {
+          if (typeof fdRepo.save === 'function') {
+            for (const line of sub.lines) {
+              const legacyType = line.fertilizerType === 'NPS_B' ? 'NPSB' : line.fertilizerType;
+              const existingFd = await fdRepo.findOne({
+                where: { farmerId: sub.farmerId, type: legacyType }
+              });
+              const lineStatus = dto.action === 'APPROVE' ? 'APPROVED' : (dto.action === 'REJECT' ? 'REJECTED' : 'REVISION_REQUESTED');
+              if (existingFd) {
+                existingFd.approvedQtl = line.approvedQtl;
+                existingFd.status = lineStatus;
+                existingFd.reviewComment = dto.commonComments || null;
+                await fdRepo.save(existingFd);
+              }
+            }
+          }
+        } catch (err: any) {
+          this.logger.warn(`Failed to sync bulk review status to farmer_demands: ${err?.message}`);
+        }
+
+        // Advance workflow case if present
+        try {
+          const wfCase = await m.getRepository(WorkflowCase).findOne({
+            where: { entityType: 'DEMAND_SUBMISSION', entityId: sub.id, closedAt: IsNull() }
+          });
+          if (wfCase) {
+            await this.workflow.act(
+              user,
+              wfCase.id,
+              dto.action,
+              { comments: dto.commonComments, pin: dto.pin },
+              {},
+              m
+            );
+          }
+        } catch (err: any) {
+          this.logger.warn(`Workflow act for submission ${sub.id}: ${err?.message}`);
+        }
+
+        // Record audit
+        await this.audit.record(
+          user,
+          `DEMAND_BULK_${dto.action}`,
+          sub.id,
+          {
+            batchId,
+            submissionId: sub.id,
+            farmerId: sub.farmerId,
+            seasonId: sub.seasonId,
+            action: dto.action,
+            totalApprovedQtl: sub.totalApprovedQtl,
+            signatureId: signatureResult?.id ?? null,
+            comments: dto.commonComments ?? null
+          },
+          { unitId: sub.adminUnitId },
+          m
+        );
+
+        // Domain event
+        await this.events.publish(
+          new DemandReviewedEvent(
+            sub.id,
+            sub.farmerId,
+            sub.seasonId,
+            sub.adminUnitId,
+            dto.action,
+            sub.totalApprovedQtl ?? 0,
+            user.id,
+            reviewedAt,
+            signatureResult?.id,
+            dto.commonComments
+          ),
+          m
+        );
+
+        // Outbox notification
+        if (sub.submittedBy) {
+          await this.outbox.enqueue(
+            {
+              channel: 'EMAIL',
+              payload: {
+                type: `DEMAND_${dto.action}`,
+                batchId,
+                submissionId: sub.id,
+                farmerId: sub.farmerId,
+                action: dto.action,
+                targetUserId: sub.submittedBy,
+                message: `Demand submission ${sub.id} has been ${dto.action.toLowerCase().replace('_', ' ')} in bulk batch ${batchId}.`
+              },
+              dedupeKey: `DEMAND_BULK_REVIEW_${batchId}_${sub.id}`
+            },
+            m
+          );
+
+          await this.notifications.notify(
+            {
+              userId: sub.submittedBy,
+              role: Role.DA,
+              unitId: sub.adminUnitId,
+              title: `Bulk review: ${dto.action.toLowerCase().replace('_', ' ')} for submission ${sub.id}`,
+              message: `Demand submission ${sub.id} was processed in bulk review batch ${batchId}. Action: ${dto.action}`,
+              link: `/farmers/${sub.farmerId}`,
+              channels: ['IN_APP']
+            },
+            m
+          );
+        }
+
+        results.push({
+          submissionId: sub.id,
+          status: sub.status,
+          success: true
+        });
+      }
+
+      return {
+        batchId,
+        action: dto.action,
+        totalCount: submissions.length,
+        successfulCount: results.filter(r => r.success).length,
+        failedCount: results.filter(r => !r.success).length,
+        signatureId: signatureResult?.id,
+        results
+      };
+    });
+  }
+
+  /**
+   * Get Kebele demand review KPI metrics (pending, approved, SLA, anomaly breakdown) (REQ-1.1-007).
+   */
+  async getKebeleMetrics(user: AuthUser, query: KebeleDemandMetricsQueryDto): Promise<KebeleDemandMetricsDto> {
+    const adminUnitId = query.adminUnitId || user.adminUnitId;
+    if (!adminUnitId) {
+      throw Errors.badRequest('Administrative unit ID is required');
+    }
+
+    const unit = await this.adminUnits.byId(adminUnitId);
+    if (!unit) throw Errors.notFound('Administrative unit');
+    const unitRef = await this.adminUnits.unitRef(unit);
+    if (unitRef) assertInScope(user, unitRef, 'kebele demand metrics');
+
+    let season: Season | null = null;
+    if (query.seasonId) {
+      season = await this.seasonsRepo.findOne({
+        where: [{ id: query.seasonId }, { name: query.seasonId }]
+      });
+      if (!season) throw Errors.notFound('Season');
+    } else {
+      season = await this.seasons.current();
+      if (!season) throw Errors.notFound('Active Season');
+    }
+
+    const submissions = await this.submissionsRepo.find({
+      where: { adminUnitId: unit.id, seasonId: season.id },
+      relations: ['lines']
+    });
+
+    const totalSubmissions = submissions.length;
+    let pendingCount = 0;
+    let approvedCount = 0;
+    let revisionCount = 0;
+    let rejectedCount = 0;
+    let totalRequestedQtl = 0;
+    let totalApprovedQtl = 0;
+    let anomalyCount = 0;
+
+    const approvalDurationsHours: number[] = [];
+
+    for (const sub of submissions) {
+      totalRequestedQtl += Number(sub.totalRequestedQtl || 0);
+      if (sub.totalApprovedQtl !== null && sub.totalApprovedQtl !== undefined) {
+        totalApprovedQtl += Number(sub.totalApprovedQtl);
+      }
+
+      if (sub.status === 'SUBMITTED' || sub.status === 'DRAFT') {
+        pendingCount++;
+      } else if (sub.status === 'KEBELE_APPROVED') {
+        approvedCount++;
+      } else if (sub.status === 'REVISION_REQUESTED') {
+        revisionCount++;
+      } else if (sub.status === 'REJECTED') {
+        rejectedCount++;
+      }
+
+      // Check SLA approval duration for decided items
+      if (sub.status === 'KEBELE_APPROVED' || sub.status === 'REJECTED') {
+        const start = sub.submittedAt ? new Date(sub.submittedAt).getTime() : new Date(sub.createdAt).getTime();
+        const end = new Date(sub.updatedAt).getTime();
+        const diffHours = (end - start) / (1000 * 60 * 60);
+        if (diffHours >= 0) {
+          approvalDurationsHours.push(diffHours);
+        }
+      }
+
+      // Anomaly detection: quality flags or lines exceeding recommended ceiling (> 15%)
+      const hasFlags = (sub.qualityFlags && sub.qualityFlags.length > 0);
+      const hasExceedingLine = (sub.lines || []).some(
+        l => Number(l.recommendedQtl) > 0 && Number(l.requestedQtl) > Number(l.recommendedQtl) * 1.15
+      );
+      if (hasFlags || hasExceedingLine) {
+        anomalyCount++;
+      }
+    }
+
+    const approvalRatePct = totalSubmissions > 0
+      ? roundTo((approvedCount / totalSubmissions) * 100, 1)
+      : 0;
+
+    const avgTimeToApprovalHours = approvalDurationsHours.length > 0
+      ? roundTo(approvalDurationsHours.reduce((s, h) => s + h, 0) / approvalDurationsHours.length, 1)
+      : 0;
+
+    return {
+      adminUnitId: unit.id,
+      adminUnitName: unit.name,
+      seasonId: season.id,
+      seasonCode: season.id,
+      pendingCount,
+      approvedCount,
+      revisionCount,
+      rejectedCount,
+      totalSubmissions,
+      approvalRatePct,
+      avgTimeToApprovalHours,
+      anomalyCount,
+      totalRequestedQtl: roundTo(totalRequestedQtl, 2),
+      totalApprovedQtl: roundTo(totalApprovedQtl, 2)
+    };
   }
 
   /**

@@ -57,7 +57,12 @@ describe('DemandService (Phase 3 Stage C)', () => {
       getRepository: jest.fn((entity) => {
         if (entity === DemandSubmission) return mockSubmissionsRepo;
         if (entity === DemandLine) return mockLinesRepo;
-        return {};
+        return {
+          findOne: jest.fn().mockResolvedValue(null),
+          find: jest.fn().mockResolvedValue([]),
+          save: jest.fn(d => d),
+          delete: jest.fn()
+        };
       })
     };
 
@@ -93,6 +98,7 @@ describe('DemandService (Phase 3 Stage C)', () => {
     };
 
     mockAdminUnits = {
+      byId: jest.fn().mockResolvedValue({ id: 'KEB-01', name: 'Kebele 01', type: 'KEBELE', path: 'ETH.OR.AD.KEB01' }),
       unitRef: jest.fn().mockResolvedValue({ id: 'KEB-01', type: 'KEBELE', path: 'ETH.OR.AD.KEB01' })
     };
 
@@ -126,9 +132,21 @@ describe('DemandService (Phase 3 Stage C)', () => {
       enqueue: jest.fn().mockResolvedValue('OBX-001')
     };
 
+    const mockSignatures = {
+      sign: jest.fn().mockResolvedValue({ id: 'SIG-001', hash: 'sha256:abc' })
+    };
+
+    const mockAudit = {
+      record: jest.fn().mockResolvedValue({ id: 'AUD-001' })
+    };
+
     mockEvents = {
       publish: jest.fn().mockResolvedValue(undefined),
       subscribe: jest.fn()
+    };
+
+    const mockNotifications = {
+      notify: jest.fn().mockResolvedValue(undefined)
     };
 
     service = new DemandService(
@@ -144,7 +162,10 @@ describe('DemandService (Phase 3 Stage C)', () => {
       mockQualityFlags,
       mockWorkflow,
       mockOutbox,
-      mockEvents
+      mockEvents,
+      mockSignatures as any,
+      mockAudit as any,
+      mockNotifications as any
     );
   });
 
@@ -354,6 +375,273 @@ describe('DemandService (Phase 3 Stage C)', () => {
         { id: 'SUB-2026-001' },
         { status: 'KEBELE_APPROVED' }
       );
+    });
+  });
+
+  describe('review (REQ-1.1-007)', () => {
+    const existingSubmission = {
+      id: 'SUB-2026-001',
+      farmerId: 'FARM-2026-001',
+      seasonId: 'MEHER-2026',
+      adminUnitId: 'KEB-01',
+      status: 'SUBMITTED',
+      totalRequestedQtl: 20,
+      totalRecommendedQtl: 18,
+      totalApprovedQtl: null,
+      notes: null,
+      lines: [
+        { id: 'L-1', submissionId: 'SUB-2026-001', fertilizerType: 'UREA', requestedQtl: 10, recommendedQtl: 9, approvedQtl: null },
+        { id: 'L-2', submissionId: 'SUB-2026-001', fertilizerType: 'NPSB', requestedQtl: 10, recommendedQtl: 9, approvedQtl: null }
+      ],
+      farmer: { id: 'FARM-2026-001', name: 'Abebe Bikila' },
+      season: { id: 'MEHER-2026', name: 'Meher 2026' }
+    };
+
+    it('approves submission with PIN signature and updates total approved quantity', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...existingSubmission });
+
+      const res = await service.review(testUser, 'SUB-2026-001', {
+        action: 'APPROVE',
+        pin: '1234',
+        comments: 'Fully approved within capacity'
+      });
+
+      expect(mockLinesRepo.save).toHaveBeenCalled();
+      expect(mockSubmissionsRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'KEBELE_APPROVED',
+          totalApprovedQtl: 20
+        })
+      );
+      expect(mockEvents.publish).toHaveBeenCalled();
+      expect(mockOutbox.enqueue).toHaveBeenCalled();
+    });
+
+    it('supports partial line-level approved quantities', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...existingSubmission });
+
+      const res = await service.review(testUser, 'SUB-2026-001', {
+        action: 'APPROVE',
+        pin: '1234',
+        lines: [
+          { fertilizerType: 'UREA', approvedQtl: 8 },
+          { fertilizerType: 'NPSB', approvedQtl: 9 }
+        ]
+      });
+
+      expect(mockSubmissionsRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'KEBELE_APPROVED',
+          totalApprovedQtl: 17
+        })
+      );
+    });
+
+    it('throws error when approving without PIN', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...existingSubmission });
+
+      await expect(
+        service.review(testUser, 'SUB-2026-001', {
+          action: 'APPROVE'
+        })
+      ).rejects.toThrow('Approval requires an electronic signature PIN');
+    });
+
+    it('rejects submission with mandatory comments and zeroes approved total', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...existingSubmission });
+
+      const res = await service.review(testUser, 'SUB-2026-001', {
+        action: 'REJECT',
+        comments: 'Exceeds regional quota allocation'
+      });
+
+      expect(mockSubmissionsRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'REJECTED',
+          totalApprovedQtl: 0
+        })
+      );
+    });
+
+    it('throws error when rejecting without comments', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...existingSubmission });
+
+      await expect(
+        service.review(testUser, 'SUB-2026-001', {
+          action: 'REJECT',
+          comments: ''
+        })
+      ).rejects.toThrow('Comments are required when requesting revisions or rejecting');
+    });
+  });
+
+  describe('bulkReview (REQ-1.1-007)', () => {
+    const sub1 = {
+      id: 'SUB-2026-001',
+      farmerId: 'FARM-2026-001',
+      seasonId: 'MEHER-2026',
+      adminUnitId: 'KEB-01',
+      status: 'SUBMITTED',
+      totalRequestedQtl: 20,
+      totalApprovedQtl: null,
+      notes: null,
+      lines: [
+        { id: 'L-1', submissionId: 'SUB-2026-001', fertilizerType: 'UREA', requestedQtl: 10, recommendedQtl: 9, approvedQtl: null }
+      ]
+    };
+
+    const sub2 = {
+      id: 'SUB-2026-002',
+      farmerId: 'FARM-2026-002',
+      seasonId: 'MEHER-2026',
+      adminUnitId: 'KEB-01',
+      status: 'SUBMITTED',
+      totalRequestedQtl: 15,
+      totalApprovedQtl: null,
+      notes: null,
+      lines: [
+        { id: 'L-2', submissionId: 'SUB-2026-002', fertilizerType: 'NPSB', requestedQtl: 15, recommendedQtl: 14, approvedQtl: null }
+      ]
+    };
+
+    it('approves up to 100 submissions atomically with one PIN signature', async () => {
+      mockSubmissionsRepo.find.mockResolvedValue([{ ...sub1 }, { ...sub2 }]);
+
+      const res = await service.bulkReview(testUser, {
+        submissionIds: ['SUB-2026-001', 'SUB-2026-002'],
+        action: 'APPROVE',
+        pin: '1234',
+        targetSeasonId: 'MEHER-2026',
+        targetAdminUnitId: 'KEB-01',
+        commonComments: 'Batch approved for Kebele 01'
+      });
+
+      expect(res.totalCount).toBe(2);
+      expect(res.successfulCount).toBe(2);
+      expect(res.failedCount).toBe(0);
+      expect(res.signatureId).toBe('SIG-001');
+      expect(mockSubmissionsRepo.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws error when submission list exceeds 100 (batch ceiling)', async () => {
+      const overLimit = Array.from({ length: 101 }, (_, i) => `SUB-2026-${i}`);
+      await expect(
+        service.bulkReview(testUser, {
+          submissionIds: overLimit,
+          action: 'APPROVE',
+          pin: '1234',
+          targetSeasonId: 'MEHER-2026',
+          targetAdminUnitId: 'KEB-01'
+        })
+      ).rejects.toThrow('Bulk review is capped at a maximum of 100 submissions per batch');
+    });
+
+    it('throws error when approving without PIN signature', async () => {
+      mockSubmissionsRepo.find.mockResolvedValue([{ ...sub1 }]);
+
+      await expect(
+        service.bulkReview(testUser, {
+          submissionIds: ['SUB-2026-001'],
+          action: 'APPROVE',
+          targetSeasonId: 'MEHER-2026',
+          targetAdminUnitId: 'KEB-01'
+        })
+      ).rejects.toThrow('Approval requires an electronic signature PIN');
+    });
+
+    it('rejects batch and applies common comments and zero approved quantities', async () => {
+      mockSubmissionsRepo.find.mockResolvedValue([{ ...sub1 }, { ...sub2 }]);
+
+      const res = await service.bulkReview(testUser, {
+        submissionIds: ['SUB-2026-001', 'SUB-2026-002'],
+        action: 'REJECT',
+        targetSeasonId: 'MEHER-2026',
+        targetAdminUnitId: 'KEB-01',
+        commonComments: 'Exceeded seasonal quota'
+      });
+
+      expect(res.successfulCount).toBe(2);
+      expect(mockSubmissionsRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'REJECTED',
+          totalApprovedQtl: 0
+        })
+      );
+    });
+
+    it('throws error when rejecting without commonComments', async () => {
+      await expect(
+        service.bulkReview(testUser, {
+          submissionIds: ['SUB-2026-001'],
+          action: 'REJECT',
+          targetSeasonId: 'MEHER-2026',
+          targetAdminUnitId: 'KEB-01'
+        })
+      ).rejects.toThrow('Review comments are mandatory when rejecting or requesting revisions');
+    });
+  });
+
+  describe('getKebeleMetrics (REQ-1.1-007)', () => {
+    it('calculates counts, approvalRatePct, SLA hours, and anomaly breakdown accurately', async () => {
+      const submissions = [
+        {
+          id: 'SUB-1',
+          adminUnitId: 'KEB-01',
+          seasonId: 'MEHER-2026',
+          status: 'KEBELE_APPROVED',
+          totalRequestedQtl: 10,
+          totalApprovedQtl: 10,
+          submittedAt: new Date('2026-05-01T08:00:00Z'),
+          createdAt: new Date('2026-05-01T08:00:00Z'),
+          updatedAt: new Date('2026-05-01T18:00:00Z'), // 10 hours
+          qualityFlags: [],
+          lines: [{ fertilizerType: 'UREA', requestedQtl: 10, recommendedQtl: 10 }]
+        },
+        {
+          id: 'SUB-2',
+          adminUnitId: 'KEB-01',
+          seasonId: 'MEHER-2026',
+          status: 'SUBMITTED',
+          totalRequestedQtl: 20,
+          totalApprovedQtl: null,
+          submittedAt: new Date('2026-05-02T08:00:00Z'),
+          createdAt: new Date('2026-05-02T08:00:00Z'),
+          updatedAt: new Date('2026-05-02T08:00:00Z'),
+          qualityFlags: [{ code: 'OVER_CAPACITY', severity: 'WARNING' }],
+          lines: [{ fertilizerType: 'UREA', requestedQtl: 20, recommendedQtl: 10 }] // > 15%
+        },
+        {
+          id: 'SUB-3',
+          adminUnitId: 'KEB-01',
+          seasonId: 'MEHER-2026',
+          status: 'REJECTED',
+          totalRequestedQtl: 15,
+          totalApprovedQtl: 0,
+          submittedAt: new Date('2026-05-01T10:00:00Z'),
+          createdAt: new Date('2026-05-01T10:00:00Z'),
+          updatedAt: new Date('2026-05-02T10:00:00Z'), // 24 hours
+          qualityFlags: [],
+          lines: [{ fertilizerType: 'NPSB', requestedQtl: 15, recommendedQtl: 15 }]
+        }
+      ];
+
+      mockSubmissionsRepo.find.mockResolvedValue(submissions);
+
+      const metrics = await service.getKebeleMetrics(testUser, {
+        adminUnitId: 'KEB-01',
+        seasonId: 'MEHER-2026'
+      });
+
+      expect(metrics.totalSubmissions).toBe(3);
+      expect(metrics.approvedCount).toBe(1);
+      expect(metrics.pendingCount).toBe(1);
+      expect(metrics.rejectedCount).toBe(1);
+      expect(metrics.revisionCount).toBe(0);
+      expect(metrics.approvalRatePct).toBe(33.3); // 1 / 3 * 100
+      expect(metrics.avgTimeToApprovalHours).toBe(17.0); // (10 + 24) / 2 = 17
+      expect(metrics.anomalyCount).toBe(1);
+      expect(metrics.totalRequestedQtl).toBe(45);
+      expect(metrics.totalApprovedQtl).toBe(10);
     });
   });
 });

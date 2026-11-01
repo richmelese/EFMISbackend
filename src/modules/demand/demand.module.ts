@@ -10,6 +10,7 @@ import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entit
 import { DemandSubmission } from './entities/demand-submission.entity';
 import { DemandLine } from './entities/demand-line.entity';
 import { DemandService } from './demand.service';
+import { DemandEscalationService } from './demand-escalation.service';
 import { DemandController } from './demand.controller';
 import { RecommendationService } from './recommendation.service';
 import { QualityFlagsService } from './quality-flags.service';
@@ -21,9 +22,9 @@ import { FARMER_DEMAND_REVIEW_WORKFLOW } from './workflow/demand-review.workflow
     AdminUnitsModule,
     SeasonsModule
   ],
-  providers: [DemandService, RecommendationService, QualityFlagsService],
+  providers: [DemandService, DemandEscalationService, RecommendationService, QualityFlagsService],
   controllers: [DemandController],
-  exports: [DemandService, RecommendationService, QualityFlagsService]
+  exports: [DemandService, DemandEscalationService, RecommendationService, QualityFlagsService]
 })
 export class DemandModule implements OnModuleInit {
   constructor(private readonly workflowRegistry: WorkflowRegistry) {}
