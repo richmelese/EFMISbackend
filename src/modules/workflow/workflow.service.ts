@@ -109,6 +109,17 @@ export class WorkflowService {
     });
   }
 
+  /**
+   * Convenience alias for opening workflow cases (REQ-1.1-006).
+   */
+  async createCase(
+    params: { caseType: string; targetId: string; unitId: string; seasonId: string | null },
+    m?: EntityManager,
+    actor?: AuthUser
+  ): Promise<WorkflowCase> {
+    return this.open(params.caseType, { id: params.targetId }, params.unitId, params.seasonId, m, actor);
+  }
+
   // ------------------------------------------------------------------ act
 
   async act(user: AuthUser, caseId: string, action: string, input: ActInput = {}, ctx: RequestContext = {}, m?: EntityManager): Promise<WorkflowCase> {

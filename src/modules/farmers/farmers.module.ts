@@ -1,8 +1,9 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MulterModule } from '@nestjs/platform-express';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { memoryStorage } from 'multer';
+import { DemandModule } from '../demand/demand.module';
 import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
@@ -22,6 +23,7 @@ import { Errors } from '../../common/utils/errors';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification, FarmerChangeProposal]),
+    DemandModule,
     // REQ-1.1-002 uploads: memory storage, size limit from config, JPEG/PNG/PDF only
     MulterModule.registerAsync({
       inject: [ConfigService],

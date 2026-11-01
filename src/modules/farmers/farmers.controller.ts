@@ -16,6 +16,8 @@ import { FarmerRegistrySyncService } from './registry-sync.service';
 import { FarmerVerificationService } from './verification.service';
 import { FarmerDocumentsService } from './documents.service';
 import { FarmersService, UploadedDoc } from './farmers.service';
+import { DemandService } from '../demand/demand.service';
+import { DemandSubmissionResponseDto } from '../demand/dto/demand-submission-response.dto';
 
 @ApiTags('Farmers (REQ-1.1)')
 @ApiBearerAuth()
@@ -25,7 +27,8 @@ export class FarmersController {
     private readonly farmers: FarmersService,
     private readonly documents: FarmerDocumentsService,
     private readonly verification: FarmerVerificationService,
-    private readonly registrySync: FarmerRegistrySyncService
+    private readonly registrySync: FarmerRegistrySyncService,
+    private readonly demand: DemandService
   ) {}
 
   @Get()
@@ -60,6 +63,9 @@ export class FarmersController {
   @RequirePermissions('farmers:create', 'farmers:update')
   @ApiOperation({ summary: 'Offline batch sync (REQ-1.1-006): checksums, idempotent clientUuid, last-write-wins' })
   sync(@Body() dto: SyncFarmersDto, @Req() req: Request, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    if (dto.demandSubmissions?.length || dto.demandLines?.length) {
+      return this.registrySync.syncOfflineBundle(user, dto, ctx);
+    }
     const raw = Array.isArray(req.body?.records) ? req.body.records : [];
     return this.farmers.sync(user, dto, raw, ctx);
   }
@@ -77,6 +83,14 @@ export class FarmersController {
   @ApiOperation({ summary: 'Approval history, audit trail and previous seasons of a farmer' })
   history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.farmers.history(user, id);
+  }
+
+  @Get(':id/demand-history')
+  @RequirePermissions('farmers:read')
+  @ApiOperation({ summary: 'Multi-season demand history for a farmer' })
+  @ApiOkResponse({ type: DemandSubmissionResponseDto, isArray: true })
+  async demandHistory(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.demand.getHistoryByFarmer(user, id);
   }
 
   @Get(':id/verifications')

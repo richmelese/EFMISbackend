@@ -4,7 +4,7 @@ import * as path from 'path';
 
 const MODULES = path.join(__dirname, 'modules');
 const PLATFORM = ['auth', 'users', 'settings', 'audit', 'signatures', 'comments', 'alerts', 'notifications', 'admin-units', 'seasons', 'workflow', 'outbox', 'storage', 'external', 'scheduler'];
-const DOMAIN = ['farmers', 'reviews', 'regional', 'aggregation', 'national', 'quota', 'integrations', 'reports', 'dashboard', 'ussd', 'logistics'];
+const DOMAIN = ['farmers', 'demand', 'reviews', 'regional', 'aggregation', 'national', 'quota', 'integrations', 'reports', 'dashboard', 'ussd', 'logistics'];
 
 /**
  * Platform → domain imports that predate the rule. Each is removed in the phase noted; nothing may be added here

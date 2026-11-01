@@ -10,6 +10,7 @@ import {
 } from "typeorm";
 import { FarmerDemand } from "./farmer-demand.entity";
 import { Farm } from "./farm.entity";
+import type { DemandSubmission } from "../../demand/entities/demand-submission.entity";
 
 /**
  * Farmer registry record (REQ-1.1-001): identity, contact and location; land lives in `farms`.
@@ -119,7 +120,8 @@ export class Farmer {
   @Column({ type: "varchar", length: 120, nullable: true }) targetCrop:
     | string
     | null;
-  @Column({ type: "varchar", length: 40 }) season: string;
+  /** Seasonal demand moved to demand_submissions (Phase 3 Stage A); retained on view for backwards compatibility */
+  season?: string;
   @Column({ type: "varchar", length: 10, nullable: true }) submissionDate:
     | string
     | null;
@@ -177,6 +179,9 @@ export class Farmer {
 
   @OneToMany(() => Farm, (f) => f.farmer)
   farms: Farm[];
+
+  @OneToMany("DemandSubmission", "farmer")
+  demandSubmissions: DemandSubmission[];
 
   @OneToMany(() => FarmerDemand, (d) => d.farmer, { cascade: true })
   demands: FarmerDemand[];

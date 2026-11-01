@@ -30,6 +30,8 @@ import { NsisSoilProfile } from '../../modules/admin-units/entities/nsis-soil-pr
 import { Farmer } from '../../modules/farmers/entities/farmer.entity';
 import { FarmerDemand } from '../../modules/farmers/entities/farmer-demand.entity';
 import { Farm } from '../../modules/farmers/entities/farm.entity';
+import { DemandSubmission } from '../../modules/demand/entities/demand-submission.entity';
+import { DemandLine } from '../../modules/demand/entities/demand-line.entity';
 import { irrigationOf } from '../../modules/farmers/farmers.service';
 import { CarryOverFacility, CarryOverStock } from '../../modules/national/entities/carry-over.entities';
 import { FtwgSession } from '../../modules/national/entities/ftwg.entities';
@@ -246,7 +248,8 @@ export class SeedService {
   }
 
   private async seedFarmers(m: EntityManager, units: Awaited<ReturnType<SeedService['seedHierarchy']>>) {
-    const season = EFMIS_DATA.systemMetadata.currentSeason;
+    const seasonName = EFMIS_DATA.systemMetadata.currentSeason;
+    const seasonId = seasonFromName(seasonName)?.id || 'MEHER-2026';
     for (const f of EFMIS_DATA.farmerRegistry as any[]) {
       const kebeleId = units.kebeleByName[f.kebele];
       const chain = units.kebele[kebeleId];
@@ -257,7 +260,7 @@ export class SeedService {
         id: f.id, firstName: first, middleName: middle, lastName: rest.join(' '), name: f.name, faydaId: f.faydaId, faydaStatus: f.faydaStatus,
         nationalIdNumber: f.nationalIdNumber, phone: f.phone, gender: f.gender, ageGroup: f.ageGroup, householdSize: f.householdSize,
         educationLevel: f.educationLevel, primaryOccupation: f.primaryOccupation, regionId: chain.regionId, zoneId: chain.zoneId, woredaId: chain.woredaId,
-        kebeleId, adminUnitId: kebeleId, region: f.region, zone: f.zone, woreda: f.woreda, kebele: f.kebele, cooperative: f.cooperative, season,
+        kebeleId, adminUnitId: kebeleId, region: f.region, zone: f.zone, woreda: f.woreda, kebele: f.kebele, cooperative: f.cooperative,
         submissionDate: f.submissionDate, daUserId: da?.id ?? null, daName: f.daName, creditScore: f.creditScore, creditArrearsEtb: f.creditArrearsETB,
         telebirrPhone: f.telebirrPhone, cbeAccount: f.cbeAccount, photoUrl: f.photoUrl, approvalLevel: f.approvalLevel, notes: f.notes, consentGiven: true,
         createdAt: created, updatedAt: created
@@ -270,6 +273,53 @@ export class SeedService {
       await m.getRepository(FarmerDemand).insert(f.demands.map((d: any) => ({
         farmerId: f.id, type: d.type, requestedQtl: d.requestedQtl, recommendedQtl: d.recommendedQtl, approvedQtl: d.approvedQtl, status: d.status
       })));
+
+      // Phase 3 Stage A: Seed demand_submissions and demand_lines
+      const subId = f.id.replace(/^FARM-/, 'SUB-');
+      const totalReq = Number((f.demands.reduce((s: number, d: any) => s + (d.requestedQtl || 0), 0)).toFixed(2));
+      const totalRec = Number((f.demands.reduce((s: number, d: any) => s + (d.recommendedQtl || 0), 0)).toFixed(2));
+      const totalApp = f.demands.some((d: any) => d.approvedQtl !== null && d.approvedQtl !== undefined)
+        ? Number((f.demands.reduce((s: number, d: any) => s + (d.approvedQtl || 0), 0)).toFixed(2))
+        : null;
+
+      let subStatus: any = 'SUBMITTED';
+      if (/Approved/i.test(f.approvalLevel)) subStatus = 'KEBELE_APPROVED';
+      else if (/Revision/i.test(f.approvalLevel)) subStatus = 'REVISION_REQUESTED';
+      else if (/Reject/i.test(f.approvalLevel)) subStatus = 'REJECTED';
+
+      await m.getRepository(DemandSubmission).insert({
+        id: subId,
+        farmerId: f.id,
+        seasonId,
+        adminUnitId: kebeleId,
+        status: subStatus,
+        qualityFlags: f.demands.some((d: any) => d.status === 'FLAGGED_ANOMALY')
+          ? [{ code: 'EXCESS_DEMAND', severity: 'WARNING', reason: 'Requested quantity exceeds historical uptake' }]
+          : [],
+        notes: f.notes || null,
+        totalRequestedQtl: totalReq,
+        totalRecommendedQtl: totalRec,
+        totalApprovedQtl: totalApp,
+        submittedAt: created,
+        submittedBy: da?.id ?? null,
+        createdAt: created,
+        updatedAt: created
+      });
+
+      await m.getRepository(DemandLine).insert(f.demands.map((d: any) => {
+        const fertType = d.type === 'NPSB' || d.type === 'NPS' ? 'NPS_B' : d.type;
+        return {
+          id: `${subId}-${fertType}`,
+          submissionId: subId,
+          fertilizerType: fertType,
+          requestedQtl: d.requestedQtl,
+          recommendedQtl: d.recommendedQtl,
+          approvedQtl: d.approvedQtl ?? null,
+          qualityFlags: d.status === 'FLAGGED_ANOMALY' ? [{ code: 'ANOMALY', severity: 'WARNING' }] : [],
+          createdAt: created,
+          updatedAt: created
+        };
+      }));
     }
   }
 

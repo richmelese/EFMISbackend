@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
@@ -6,7 +6,7 @@ import ExcelJS from "exceljs";
 import { DataSource, EntityManager, Repository } from "typeorm";
 import { AuthUser, RequestContext } from "../../common/types/auth-user";
 import { Errors } from "../../common/utils/errors";
-import { stamp, toCsv } from "../../common/utils/helpers";
+import { nowStamp, parseStamp, stamp, toCsv } from "../../common/utils/helpers";
 import {
   assertInScope,
   isNational,
@@ -26,7 +26,12 @@ import {
   ChangeDecisionDto,
   ChangesQueryDto,
   RegistryRunQueryDto,
+  SyncFarmersDto,
 } from "./dto/farmer.dto";
+import { DemandService } from "../demand/demand.service";
+import { DemandSubmission } from "../demand/entities/demand-submission.entity";
+import { DemandLine } from "../demand/entities/demand-line.entity";
+import { Season } from "../seasons/entities/season.entity";
 import {
   ChangeProposalDto,
   ReconciliationCountsDto,
@@ -106,6 +111,7 @@ export class FarmerRegistrySyncService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
+    @Optional() private readonly demandService?: DemandService,
   ) {}
 
   // ------------------------------------------------------------------ batch
@@ -792,6 +798,239 @@ export class FarmerRegistrySyncService {
       body: Buffer.from(toCsv(headers, lines)),
       type: "text/csv; charset=utf-8",
       fileName: `${name}.csv`,
+    };
+  }
+
+  /**
+   * Offline bundle sync (REQ-1.1-006, Phase 3 Stage D):
+   * Accepts offline payload bundle: { deviceId, records?, farmers?, farms?, demandSubmissions?, demandLines? }.
+   * Processes submissions and lines with idempotent transaction, conflict detection, and last-write-wins.
+   * Returns sync confirmation with server IDs.
+   */
+  async syncOfflineBundle(
+    user: AuthUser,
+    bundle: SyncFarmersDto,
+    ctx: RequestContext,
+  ): Promise<{
+    syncedAt: string;
+    deviceId: string;
+    summary: Record<string, number>;
+    results: any[];
+  }> {
+    const results: any[] = [];
+    const mobile: RequestContext = { ...ctx, source: "MOBILE" };
+
+    // 1. If standard offline records are included in the bundle, process them first
+    if (bundle.records && bundle.records.length > 0) {
+      const recordsRes = await this.farmers.sync(
+        user,
+        { deviceId: bundle.deviceId, records: bundle.records },
+        bundle.records.map((r) => r.data),
+        ctx,
+      );
+      if (recordsRes?.results) {
+        results.push(...recordsRes.results);
+      }
+    }
+
+    // 2. Index demand lines by submissionId or submissionClientUuid if passed at root
+    const linesBySub = new Map<string, any[]>();
+    for (const line of bundle.demandLines || []) {
+      const key = line.submissionId || line.submissionClientUuid;
+      if (key) {
+        if (!linesBySub.has(key)) linesBySub.set(key, []);
+        linesBySub.get(key)!.push(line);
+      }
+    }
+
+    // 3. Process demand submissions
+    const submissions = bundle.demandSubmissions || [];
+    for (const sub of submissions) {
+      const clientUuid =
+        sub.clientUuid ||
+        sub.id ||
+        `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const base = {
+        clientUuid,
+        operation: "DEMAND_SUBMISSION",
+        farmerId: sub.farmerId,
+      };
+
+      try {
+        const farmer = await this.farmerRepo.findOne({
+          where: { id: sub.farmerId, deleted: false },
+        });
+        if (!farmer) {
+          results.push({
+            ...base,
+            status: "FAILED",
+            error: "Farmer not found",
+          });
+          continue;
+        }
+
+        const unitRef = await this.hierarchy.adminUnits.unitRef(
+          farmer.adminUnitId,
+        );
+        if (unitRef) assertInScope(user, unitRef, "farmer demand sync");
+
+        // Resolve season
+        let season: Season | null = null;
+        if (sub.seasonId) {
+          season = await this.ds.getRepository(Season).findOne({
+            where: [{ id: sub.seasonId }, { name: sub.seasonId }],
+          });
+        }
+        if (!season) {
+          season = await this.ds
+            .getRepository(Season)
+            .findOne({ where: { isCurrent: true } });
+        }
+        if (!season) {
+          season = await this.ds
+            .getRepository(Season)
+            .findOne({ where: { status: "OPEN" } });
+        }
+        if (!season) {
+          season = await this.ds
+            .getRepository(Season)
+            .findOne({ order: { startsOn: "DESC" } });
+        }
+        if (!season) {
+          results.push({
+            ...base,
+            status: "FAILED",
+            error: "No active agricultural season found",
+          });
+          continue;
+        }
+
+        const lines =
+          sub.lines && sub.lines.length > 0
+            ? sub.lines
+            : linesBySub.get(sub.id || "") || linesBySub.get(clientUuid) || [];
+
+        const subRepo = this.ds.getRepository(DemandSubmission);
+        const existing = await subRepo.findOne({
+          where: { farmerId: farmer.id, seasonId: season.id },
+          relations: ["lines"],
+        });
+
+        if (existing) {
+          // Conflict detection
+          if (existing.status === "KEBELE_APPROVED") {
+            await this.audit.record(
+              user,
+              "SYNC_CONFLICT_SERVER_WINS",
+              existing.id,
+              {
+                deviceId: bundle.deviceId,
+                reason: `Server demand submission is already ${existing.status}`,
+              },
+              { ...mobile, unitId: farmer.adminUnitId },
+            );
+            results.push({
+              ...base,
+              seasonId: season.id,
+              submissionId: existing.id,
+              status: "CONFLICT_SERVER_WINS",
+              error: `Server demand submission is already ${existing.status}`,
+            });
+            continue;
+          }
+
+          if (sub.clientUpdatedAt) {
+            const clientAt = parseStamp(sub.clientUpdatedAt);
+            if (existing.updatedAt && existing.updatedAt > clientAt) {
+              await this.audit.record(
+                user,
+                "SYNC_CONFLICT_SERVER_WINS",
+                existing.id,
+                {
+                  deviceId: bundle.deviceId,
+                  clientUpdatedAt: sub.clientUpdatedAt,
+                  serverUpdatedAt: stamp(existing.updatedAt),
+                },
+                { ...mobile, unitId: farmer.adminUnitId },
+              );
+              results.push({
+                ...base,
+                seasonId: season.id,
+                submissionId: existing.id,
+                status: "CONFLICT_SERVER_WINS",
+                error: "Server record has more recent updates",
+              });
+              continue;
+            }
+          }
+        }
+
+        // Apply last-write-wins create or update via DemandService
+        if (!this.demandService) {
+          results.push({
+            ...base,
+            status: "FAILED",
+            error: "DemandService not available",
+          });
+          continue;
+        }
+
+        const saved = await this.demandService.createOrUpdate(user, {
+          farmerId: farmer.id,
+          seasonId: season.id,
+          status: (sub.status as any) || "PENDING_KEBELE_REVIEW",
+          notes: sub.notes,
+          lines: lines.map((l) => ({
+            fertilizerType: l.fertilizerType,
+            requestedQtl: Number(l.requestedQtl) || 0,
+            recommendedQtl: l.recommendedQtl
+              ? Number(l.recommendedQtl)
+              : undefined,
+          })),
+        });
+
+        await this.audit.record(
+          user,
+          existing
+            ? "DEMAND_UPDATED_OFFLINE_SYNC"
+            : "DEMAND_CREATED_OFFLINE_SYNC",
+          saved.id,
+          {
+            deviceId: bundle.deviceId,
+            seasonId: season.id,
+            linesCount: lines.length,
+          },
+          { ...mobile, unitId: farmer.adminUnitId },
+        );
+
+        results.push({
+          ...base,
+          seasonId: season.id,
+          submissionId: saved.id,
+          status: existing ? "UPDATED" : "CREATED",
+        });
+      } catch (err: any) {
+        results.push({
+          ...base,
+          status: "FAILED",
+          error: err?.message || "Sync failed",
+        });
+      }
+    }
+
+    const summary = results.reduce(
+      (s: Record<string, number>, x) => ({
+        ...s,
+        [x.status]: (s[x.status] || 0) + 1,
+      }),
+      {},
+    );
+
+    return {
+      syncedAt: nowStamp(),
+      deviceId: bundle.deviceId,
+      summary,
+      results,
     };
   }
 }

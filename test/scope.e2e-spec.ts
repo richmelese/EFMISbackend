@@ -19,7 +19,7 @@ const ADAMA_FARMER = 'FARM-2026-04821';
 const LUME_FARMER = 'FARM-2026-04823';
 
 /** Route prefixes whose data is segmented by administrative unit. */
-const SCOPED = /^\/api\/(audit|farmers|integrations\/(fayda|nrlais|nsis)|kebele|reviews|aggregation|regions|quota|meta|bootstrap|dashboard|copilot|v1\/admin-units|v1\/workflow|(v1\/)?alerts|national|integrations\/(procurement|quality|logistics|financials)|reports)(\/|$)/;
+const SCOPED = /^\/api\/(demand|audit|farmers|integrations\/(fayda|nrlais|nsis)|kebele|reviews|aggregation|regions|quota|meta|bootstrap|dashboard|copilot|v1\/admin-units|v1\/workflow|(v1\/)?alerts|national|integrations\/(procurement|quality|logistics|financials)|reports)(\/|$)/;
 
 /** Routes of those modules that are intentionally not unit-scoped, with the reason. */
 const EXEMPT: Record<string, string> = {
@@ -137,6 +137,7 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     rec.kokaAlert = koka.id;
     rec.nationalAlert = (await ds.query(`SELECT id FROM alerts WHERE unit_id IS NULL LIMIT 1`))[0].id;
     rec.oromiaLot = (await ds.query(`SELECT lot_id FROM vessel_lots WHERE region_id = 'oromia' LIMIT 1`))[0].lot_id;
+    rec.adamaSubmission = (await ds.query(`SELECT id FROM demand_submissions WHERE farmer_id = $1 LIMIT 1`, [ADAMA_FARMER]))[0].id;
 
     // Unit management inside a woreda: a custom role with units:manage on a WOREDA base, for Adama and for Lume.
     const admin = await t.loginAs('ADMIN');
@@ -212,6 +213,12 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     'GET /api/farmers/{id}/history': async () => {
       outOfScope(await api('get', `/farmers/${ADAMA_FARMER}/history`, 'LUME'));
       expect((await api('get', `/farmers/${ADAMA_FARMER}/history`, 'ADAMA')).status).toBe(200);
+    },
+    'GET /api/farmers/{id}/demand-history': async () => {
+      outOfScope(await api('get', `/farmers/${ADAMA_FARMER}/demand-history`, 'LUME'));
+      const res = await api('get', `/farmers/${ADAMA_FARMER}/demand-history`, 'ADAMA');
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
     },
     'POST /api/farmers': async () => {
       outOfScope(await api('post', '/farmers', 'DA_KOKA').send({
@@ -294,6 +301,54 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     'GET /api/integrations/nsis/{regionId}': async () => {
       outOfScope(await api('get', '/integrations/nsis/REG-OROMIA', 'AMHARA'));
       expect((await api('get', '/integrations/nsis/REG-OROMIA', 'ADAMA')).status).toBe(200);
+    },
+
+    // ---------------------------------------------------------------- seasonal demand (Phase 3 Stage A)
+    'GET /api/demand/submissions': async () => {
+      const adama = (await api('get', '/demand/submissions', 'ADAMA')).body;
+      expect(adama.length).toBeGreaterThan(0);
+      const lume = (await api('get', '/demand/submissions', 'LUME')).body;
+      expect(lume.length).toBeGreaterThan(0);
+      expect(adama.some((a: any) => lume.some((l: any) => l.id === a.id))).toBe(false);
+    },
+    'GET /api/demand/submissions/{id}': async () => {
+      outOfScope(await api('get', `/demand/submissions/${rec.adamaSubmission}`, 'LUME'));
+      const ok = await api('get', `/demand/submissions/${rec.adamaSubmission}`, 'ADAMA');
+      expect(ok.status).toBe(200);
+      expect(ok.body.id).toBe(rec.adamaSubmission);
+      expect(ok.body.lines.length).toBeGreaterThan(0);
+      expect(ok.body.farmer.id).toBe(ADAMA_FARMER);
+      expect(ok.body.farmSizeHa).toBeGreaterThan(0);
+    },
+    'GET /api/demand/recommendations/{farmerId}': async () => {
+      outOfScope(await api('get', `/demand/recommendations/${ADAMA_FARMER}`, 'DA_KOKA'));
+      const ok = await api('get', `/demand/recommendations/${ADAMA_FARMER}`, 'ADAMA');
+      expect(ok.status).toBe(200);
+      expect(ok.body.farmerId).toBe(ADAMA_FARMER);
+      expect(ok.body.totalFarmSizeHa).toBeGreaterThan(0);
+      expect(ok.body.recommendations.length).toBeGreaterThan(0);
+    },
+    'GET /api/demand/farmers/{farmerId}/history': async () => {
+      outOfScope(await api('get', `/demand/farmers/${ADAMA_FARMER}/history`, 'DA_KOKA'));
+      const res = await api('get', `/demand/farmers/${ADAMA_FARMER}/history`, 'ADAMA');
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+    },
+    'POST /api/demand/submissions': async () => {
+      outOfScope(await api('post', '/demand/submissions', 'DA_KOKA').send({
+        farmerId: ADAMA_FARMER,
+        lines: [{ fertilizerType: 'UREA', requestedQtl: 5 }]
+      }));
+    },
+    'POST /api/demand/submissions/clone': async () => {
+      outOfScope(await api('post', '/demand/submissions/clone', 'DA_KOKA').send({
+        farmerId: ADAMA_FARMER
+      }));
+    },
+    'PATCH /api/demand/submissions/{id}': async () => {
+      outOfScope(await api('patch', `/demand/submissions/${rec.adamaSubmission}`, 'DA_KOKA').send({
+        notes: 'Attacked by wrong unit'
+      }));
     },
 
     // ---------------------------------------------------------------- kebele review
@@ -670,6 +725,36 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
   };
 
   for (const [route, run] of Object.entries(CASES)) it(route, run);
+
+  it('Phase 3 Stage A: migration backfill row counts, uniqueness constraint, and season isolation', async () => {
+    const ds = t.app.get(DataSource);
+    const [subCount] = await ds.query('SELECT count(*)::int as n FROM demand_submissions');
+    const [farmerDemandsCount] = await ds.query('SELECT count(*)::int as n FROM farmer_demands');
+    const [lineCount] = await ds.query('SELECT count(*)::int as n FROM demand_lines');
+    expect(subCount.n).toBeGreaterThan(0);
+    expect(lineCount.n).toBe(farmerDemandsCount.n);
+
+    // Uniqueness constraint (farmer_id, season_id): duplicate insertion rejected
+    const [sub] = await ds.query('SELECT farmer_id, season_id FROM demand_submissions LIMIT 1');
+    await expect(
+      ds.query(
+        'INSERT INTO demand_submissions (id, farmer_id, season_id, admin_unit_id, status) VALUES ($1, $2, $3, $4, $5)',
+        ['SUB-DUP-TEST', sub.farmer_id, sub.season_id, 'KEB-01', 'DRAFT']
+      )
+    ).rejects.toThrow();
+
+    // Season isolation: the same farmer can now have independent submissions for Meher and Belg
+    const belg = (await ds.query("SELECT id FROM seasons WHERE type = 'BELG' LIMIT 1"))[0];
+    if (belg) {
+      const belgSubId = `SUB-BELG-${sub.farmer_id}`;
+      await ds.query(
+        'INSERT INTO demand_submissions (id, farmer_id, season_id, admin_unit_id, status) VALUES ($1, $2, $3, $4, $5)',
+        [belgSubId, sub.farmer_id, belg.id, 'KEB-01', 'DRAFT']
+      );
+      const farmerSubs = await ds.query('SELECT season_id FROM demand_submissions WHERE farmer_id = $1', [sub.farmer_id]);
+      expect(farmerSubs.length).toBeGreaterThanOrEqual(2);
+    }
+  });
 
   it('every route of the scoped modules has a scope case or a written exemption', () => {
     const doc = buildOpenApiDocument(t.app);

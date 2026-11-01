@@ -141,10 +141,35 @@ export class SyncRecordDto {
   @ApiProperty({ type: 'object', additionalProperties: true }) @IsObject() data: Record<string, any>;
 }
 
-/** REQ-1.1-006 offline batch upload. */
+export class SyncDemandLineDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() id?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() clientUuid?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() submissionId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() submissionClientUuid?: string;
+  @ApiProperty({ example: 'NPS_B' }) @IsString() fertilizerType: string;
+  @ApiProperty({ example: 2.5 }) @IsNumber() requestedQtl: number;
+  @ApiPropertyOptional({ example: 2.0 }) @IsOptional() @IsNumber() recommendedQtl?: number;
+}
+
+export class SyncDemandSubmissionDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() id?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() clientUuid?: string;
+  @ApiProperty({ example: 'FARM-2026-00001' }) @IsString() farmerId: string;
+  @ApiPropertyOptional({ example: '2026-MEHER' }) @IsOptional() @IsString() seasonId?: string;
+  @ApiPropertyOptional({ example: 'SUBMITTED' }) @IsOptional() @IsString() status?: string;
+  @ApiPropertyOptional({ example: 'Farmer requested supplementary Urea for irrigation plot' }) @IsOptional() @IsString() notes?: string;
+  @ApiPropertyOptional({ type: [SyncDemandLineDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SyncDemandLineDto) lines?: SyncDemandLineDto[];
+  @ApiPropertyOptional({ example: '2026-08-25 08:00:00' }) @IsOptional() @IsString() clientUpdatedAt?: string;
+}
+
+/** REQ-1.1-006 offline batch upload (supports legacy record array or full offline bundle). */
 export class SyncFarmersDto {
   @ApiProperty({ example: 'DEV-DA-01' }) @IsString() @MinLength(1) deviceId: string;
-  @ApiProperty({ type: [SyncRecordDto] }) @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => SyncRecordDto) records: SyncRecordDto[];
+  @ApiPropertyOptional({ type: [SyncRecordDto] }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => SyncRecordDto) records?: SyncRecordDto[];
+  @ApiPropertyOptional() @IsOptional() @IsArray() farmers?: any[];
+  @ApiPropertyOptional() @IsOptional() @IsArray() farms?: any[];
+  @ApiPropertyOptional({ type: [SyncDemandSubmissionDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SyncDemandSubmissionDto) demandSubmissions?: SyncDemandSubmissionDto[];
+  @ApiPropertyOptional({ type: [SyncDemandLineDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SyncDemandLineDto) demandLines?: SyncDemandLineDto[];
 }
 
 /** Multipart fields accompanying the uploaded "file". */

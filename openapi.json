@@ -3742,6 +3742,45 @@
         ]
       }
     },
+    "/api/farmers/{id}/demand-history": {
+      "get": {
+        "operationId": "FarmersController_demandHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Multi-season demand history for a farmer",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
     "/api/farmers/{id}/verifications": {
       "get": {
         "operationId": "FarmersController_verifications",
@@ -4244,6 +4283,325 @@
         "summary": "NSIS soil profile of a region (cached)",
         "tags": [
           "Identity verification (REQ-1.1-003)"
+        ]
+      }
+    },
+    "/api/demand/submissions": {
+      "get": {
+        "operationId": "DemandController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Filter by season ID (defaults to active season)",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Filter by submission status",
+            "schema": {
+              "example": "SUBMITTED",
+              "type": "string"
+            }
+          },
+          {
+            "name": "farmerId",
+            "required": false,
+            "in": "query",
+            "description": "Filter by farmer ID",
+            "schema": {
+              "example": "FARM-2026-04821",
+              "type": "string"
+            }
+          },
+          {
+            "name": "adminUnitId",
+            "required": false,
+            "in": "query",
+            "description": "Filter by administrative unit ID",
+            "schema": {
+              "example": "KEB-01",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List seasonal demand submissions scoped by user administrative unit and active season",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      },
+      "post": {
+        "operationId": "DemandController_createOrUpdate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDemandSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or update a seasonal demand submission for a farmer",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/recommendations/{farmerId}": {
+      "get": {
+        "operationId": "DemandController_getRecommendation",
+        "parameters": [
+          {
+            "name": "farmerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgronomicRecommendationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Calculate agronomic fertilizer recommendation and holding size for a farmer",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/farmers/{farmerId}/history": {
+      "get": {
+        "operationId": "DemandController_getHistoryByFarmer",
+        "parameters": [
+          {
+            "name": "farmerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get multi-season demand history for a farmer",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/submissions/{id}": {
+      "get": {
+        "operationId": "DemandController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retrieve submission detail with lines, farmer profile, and farm size",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      },
+      "patch": {
+        "operationId": "DemandController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDemandSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update an existing seasonal demand submission",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      }
+    },
+    "/api/demand/submissions/clone": {
+      "post": {
+        "operationId": "DemandController_cloneSubmission",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneDemandSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandSubmissionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Clone farmer demand submission from previous season",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
         ]
       }
     },
@@ -16251,6 +16609,202 @@
           "records"
         ]
       },
+      "DemandLineResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "LINE-2026-00001-UREA"
+          },
+          "submissionId": {
+            "type": "string",
+            "example": "SUB-2026-00001"
+          },
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA"
+          },
+          "requestedQtl": {
+            "type": "number",
+            "example": 4.5
+          },
+          "recommendedQtl": {
+            "type": "number",
+            "example": 4
+          },
+          "approvedQtl": {
+            "type": "number",
+            "nullable": true,
+            "example": 4
+          },
+          "qualityFlags": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-08-18T09:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-08-18T09:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "submissionId",
+          "fertilizerType",
+          "requestedQtl",
+          "recommendedQtl",
+          "qualityFlags",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "FarmerSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "FARM-2026-04821"
+          },
+          "name": {
+            "type": "string",
+            "example": "Abebe Bikila"
+          },
+          "phone": {
+            "type": "string",
+            "example": "0911223344"
+          },
+          "gender": {
+            "type": "string",
+            "nullable": true,
+            "example": "Male"
+          },
+          "kebele": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "kebeleId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "example": "KEB-01"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "phone",
+          "kebele",
+          "kebeleId",
+          "adminUnitId"
+        ]
+      },
+      "DemandSubmissionResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "SUB-2026-04821"
+          },
+          "farmerId": {
+            "type": "string",
+            "example": "FARM-2026-04821"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "seasonName": {
+            "type": "string",
+            "example": "Meher 2026"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "status": {
+            "type": "string",
+            "example": "SUBMITTED"
+          },
+          "qualityFlags": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "example": "Early demand capture for main rainfed crop"
+          },
+          "totalRequestedQtl": {
+            "type": "number",
+            "example": 10
+          },
+          "totalRecommendedQtl": {
+            "type": "number",
+            "example": 8.5
+          },
+          "totalApprovedQtl": {
+            "type": "number",
+            "nullable": true,
+            "example": 8.5
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-08-18T09:00:00.000Z"
+          },
+          "submittedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "USR-DA-01"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-08-18T09:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-08-18T09:00:00.000Z"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandLineResponseDto"
+            }
+          },
+          "farmer": {
+            "$ref": "#/components/schemas/FarmerSummaryDto"
+          },
+          "farmSizeHa": {
+            "type": "number",
+            "example": 2.5,
+            "description": "Total farm holdings in hectares"
+          }
+        },
+        "required": [
+          "id",
+          "farmerId",
+          "seasonId",
+          "adminUnitId",
+          "status",
+          "qualityFlags",
+          "totalRequestedQtl",
+          "totalRecommendedQtl",
+          "createdAt",
+          "updatedAt",
+          "lines"
+        ]
+      },
       "VerificationEntryDto": {
         "type": "object",
         "properties": {
@@ -17236,6 +17790,222 @@
           "withdrawn",
           "withdrawnAt"
         ]
+      },
+      "FertilizerRecommendationItemDto": {
+        "type": "object",
+        "properties": {
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA",
+            "description": "Fertilizer type code"
+          },
+          "ratePerHaQtl": {
+            "type": "number",
+            "example": 1.2,
+            "description": "Agronomic application rate per hectare in quintals (qtl/ha)"
+          },
+          "recommendedQtl": {
+            "type": "number",
+            "example": 3,
+            "description": "Calculated recommended quantity in quintals based on farm holding size"
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "ratePerHaQtl",
+          "recommendedQtl"
+        ]
+      },
+      "AgronomicRecommendationDto": {
+        "type": "object",
+        "properties": {
+          "farmerId": {
+            "type": "string",
+            "example": "FARM-2026-04821",
+            "description": "Farmer identifier"
+          },
+          "totalFarmSizeHa": {
+            "type": "number",
+            "example": 2.5,
+            "description": "Total cultivated farm holding size in hectares"
+          },
+          "verifiedFarmSizeHa": {
+            "type": "number",
+            "example": 2.5,
+            "description": "Total verified farm size in hectares (NRLAIS verified plots)"
+          },
+          "activeFarmPlotsCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Number of active farm plots"
+          },
+          "hasUnverifiedLand": {
+            "type": "boolean",
+            "example": false,
+            "description": "Whether any active plot has unverified or pending land certificate"
+          },
+          "regionId": {
+            "type": "string",
+            "example": "REG-OROMIA",
+            "description": "Region ID of the farmer"
+          },
+          "rates": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "NPS_B": 1,
+              "UREA": 1.2,
+              "DAP": 1,
+              "NPK_ZN": 1
+            },
+            "description": "Application rates per hectare (qtl/ha) by fertilizer type"
+          },
+          "recommendations": {
+            "description": "Computed recommendation breakdown per fertilizer type",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FertilizerRecommendationItemDto"
+            }
+          }
+        },
+        "required": [
+          "farmerId",
+          "totalFarmSizeHa",
+          "verifiedFarmSizeHa",
+          "activeFarmPlotsCount",
+          "hasUnverifiedLand",
+          "regionId",
+          "rates",
+          "recommendations"
+        ]
+      },
+      "CreateDemandLineDto": {
+        "type": "object",
+        "properties": {
+          "fertilizerType": {
+            "type": "string",
+            "enum": [
+              "UREA",
+              "DAP",
+              "NPS_B",
+              "NPK_ZN",
+              "NPSB",
+              "NPS"
+            ],
+            "example": "UREA"
+          },
+          "requestedQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 4.5,
+            "description": "Requested quantity in quintals"
+          },
+          "recommendedQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 4,
+            "description": "Recommended quantity in quintals"
+          },
+          "qualityFlags": {
+            "description": "Structured quality flags",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "requestedQtl"
+        ]
+      },
+      "CreateDemandSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "farmerId": {
+            "type": "string",
+            "example": "FARM-2026-04821",
+            "description": "Farmer ID"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026",
+            "description": "Season ID or name (defaults to active season)"
+          },
+          "lines": {
+            "minItems": 1,
+            "description": "Seasonal demand lines per fertilizer type",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateDemandLineDto"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "example": "Need additional urea for maize plot"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "SUBMITTED",
+              "KEBELE_APPROVED",
+              "REVISION_REQUESTED",
+              "REJECTED"
+            ],
+            "default": "DRAFT"
+          }
+        },
+        "required": [
+          "farmerId",
+          "lines"
+        ]
+      },
+      "CloneDemandSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "farmerId": {
+            "type": "string",
+            "example": "FARM-2026-04821",
+            "description": "Farmer ID to clone demand for"
+          },
+          "targetSeasonId": {
+            "type": "string",
+            "example": "MEHER-2026",
+            "description": "Target season ID (defaults to active season)"
+          }
+        },
+        "required": [
+          "farmerId"
+        ]
+      },
+      "UpdateDemandSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "description": "Updated demand lines",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateDemandLineDto"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "example": "Updated note"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "SUBMITTED",
+              "KEBELE_APPROVED",
+              "REVISION_REQUESTED",
+              "REJECTED"
+            ]
+          }
+        }
       },
       "CreateAdjustmentDto": {
         "type": "object",

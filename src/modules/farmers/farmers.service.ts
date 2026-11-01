@@ -6,6 +6,9 @@ import { Brackets, DataSource, EntityManager, In, Not, Repository } from 'typeor
 import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
+import { DemandSubmission } from '../demand/entities/demand-submission.entity';
+import { DemandLine } from '../demand/entities/demand-line.entity';
+import { Season } from '../seasons/entities/season.entity';
 import {
   DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto, UpdateFarmerDto
 } from './dto/farmer.dto';
@@ -215,7 +218,7 @@ export class FarmersService {
       landTenure: first?.tenure ?? null,
       crops: [...new Set(farms.flatMap(x => x.crops || []))],
       targetCrop: f.targetCrop,
-      season: f.season,
+      season: f.season || (await this.activeSeasonName(f.id)),
       demands: lines.map(d => ({
         type: d.type, requestedQtl: d.requestedQtl, recommendedQtl: d.recommendedQtl, approvedQtl: d.approvedQtl,
         status: d.status, reviewComment: d.reviewComment || undefined
@@ -239,11 +242,40 @@ export class FarmersService {
     };
   }
 
+  private async activeSeasonName(farmerId: string): Promise<string> {
+    const row = await this.ds.query(
+      `SELECT coalesce(s.name, ds.season_id) as season FROM demand_submissions ds LEFT JOIN seasons s ON s.id = ds.season_id WHERE ds.farmer_id = $1 ORDER BY ds.created_at DESC LIMIT 1`,
+      [farmerId]
+    );
+    if (row[0]?.season) return row[0].season;
+    return (await this.settings.currentSeason()) || 'Meher 2026';
+  }
+
   /** Map many farmers with one settings lookup and one farms query. */
   async manyToFrontend(rows: Farmer[]): Promise<FarmerViewDto[]> {
     const thresholdPct = await this.anomalyThreshold();
     const farms = await this.farmsOf(rows.filter(r => !r.farms).map(r => r.id));
-    return Promise.all(rows.map(f => this.toFrontend(f.farms ? f : ({ ...f, farms: farms.get(f.id) } as Farmer), { thresholdPct })));
+    const ids = rows.map(r => r.id);
+    const seasonMap = new Map<string, string>();
+    if (ids.length > 0) {
+      const sRows = await this.ds.query(
+        `SELECT DISTINCT ON (ds.farmer_id) ds.farmer_id, coalesce(s.name, ds.season_id) as season
+         FROM demand_submissions ds
+         LEFT JOIN seasons s ON s.id = ds.season_id
+         WHERE ds.farmer_id = ANY($1)
+         ORDER BY ds.farmer_id, ds.created_at DESC`,
+        [ids]
+      );
+      for (const r of sRows) seasonMap.set(r.farmer_id, r.season);
+    }
+    const defaultSeason = (await this.settings.currentSeason()) || 'Meher 2026';
+    return Promise.all(
+      rows.map(f => {
+        const enrichedSeason = f.season || seasonMap.get(f.id) || defaultSeason;
+        const farmerWithFarms = f.farms ? { ...f, season: enrichedSeason } as Farmer : ({ ...f, farms: farms.get(f.id), season: enrichedSeason } as Farmer);
+        return this.toFrontend(farmerWithFarms, { thresholdPct });
+      })
+    );
   }
 
   async getRow(id: string, manager?: EntityManager): Promise<Farmer> {
@@ -291,7 +323,7 @@ export class FarmersService {
     if (q.faydaStatus) qb.andWhere('f.faydaStatus = :faydaStatus', { faydaStatus: q.faydaStatus });
     if (q.gender) qb.andWhere('f.gender = :gender', { gender: q.gender });
     if (q.approvalLevel) qb.andWhere('f.approvalLevel = :approvalLevel', { approvalLevel: q.approvalLevel });
-    if (q.season) qb.andWhere('f.season = :season', { season: q.season });
+    if (q.season) qb.andWhere('EXISTS (SELECT 1 FROM demand_submissions ds LEFT JOIN seasons s ON s.id = ds.season_id WHERE ds.farmer_id = f.id AND (s.name = :season OR ds.season_id = :season))', { season: q.season });
     if (q.status) qb.andWhere('EXISTS (SELECT 1 FROM farmer_demands sd WHERE sd.farmer_id = f.id AND sd.status = :dstatus)', { dstatus: q.status });
     if (q.minRequestedQtl) {
       qb.andWhere('(SELECT SUM(sd.requested_qtl) FROM farmer_demands sd WHERE sd.farmer_id = f.id) > :minQ', { minQ: Number(q.minRequestedQtl) });
@@ -391,15 +423,20 @@ export class FarmersService {
 
   async history(user: AuthUser, id: string) {
     const f = await this.getScoped(user, id);
-    const previous = f.faydaId
-      ? await this.repo.find({ where: { faydaId: f.faydaId, id: Not(f.id), deleted: false }, select: ['id', 'season', 'approvalLevel'] })
-      : [];
+    const pastSubmissions = await this.ds.query(
+      `SELECT ds.id, coalesce(s.name, ds.season_id) as season, ds.status as approval_level
+       FROM demand_submissions ds
+       LEFT JOIN seasons s ON s.id = ds.season_id
+       WHERE ds.farmer_id = $1
+       ORDER BY ds.created_at DESC`,
+      [f.id]
+    );
     return {
       approvals: (await this.workflow.history('FARMER', f.id)).map(a => ({
         level: a.level, action: a.action, comments: a.comments, details: a.details, by: a.by, at: a.at, signatureId: a.signatureId
       })),
       audit: await this.audit.list({ target: f.id }),
-      previousSeasons: previous.map(p => ({ id: p.id, season: p.season, approval_level: p.approvalLevel }))
+      previousSeasons: pastSubmissions.map((p: any) => ({ id: p.id, season: p.season, approval_level: p.approval_level }))
     };
   }
 
@@ -515,7 +552,7 @@ export class FarmersService {
         adminUnitId: k.unitId, regionId: k.regionId, zoneId: k.zoneId, woredaId: k.woredaId, kebeleId: k.unitId,
         region: k.region, zone: k.zone, woreda: k.woreda, kebele: k.kebele,
         cooperative: coop, targetCrop: input.targetCrop || null,
-        season, submissionDate: today(),
+        submissionDate: today(),
         daUserId: user.role === 'DA' ? user.id : null, daName,
         creditScore: null, creditArrearsEtb: 0, telebirrPhone: input.phone, cbeAccount: null,
         approvalLevel: PENDING_KEBELE,
@@ -531,7 +568,44 @@ export class FarmersService {
         sizeHa: input.farmSizeHa, tenure: input.landTenure || null, ...irrigationOf(input.irrigationAccess, input.irrigationType, input.irrigationDetail),
         gpsLat: input.gps?.lat ?? null, gpsLng: input.gps?.lng ?? null, crops: input.crops || [], ...timestamps
       });
-      if (lines.length) await m.getRepository(FarmerDemand).insert(lines.map(l => ({ ...l, farmerId: id })));
+      if (lines.length) {
+        await m.getRepository(FarmerDemand).insert(lines.map(l => ({ ...l, farmerId: id })));
+        const seasonRow = await m.getRepository(Season).findOne({
+          where: [{ name: season }, { id: season }]
+        });
+        const seasonId = seasonRow?.id || 'MEHER-2026';
+        const yearPart = seasonRow?.year || new Date().getFullYear();
+        const subId = `SUB-${yearPart}-${id.replace(/^FARM-\d{4}-/, '')}`;
+        const totalReq = round(lines.reduce((s, l) => s + l.requestedQtl, 0));
+        const totalRec = round(lines.reduce((s, l) => s + l.recommendedQtl, 0));
+        await m.getRepository(DemandSubmission).insert({
+          id: subId,
+          farmerId: id,
+          seasonId,
+          adminUnitId: k.unitId,
+          status: 'SUBMITTED',
+          qualityFlags: anomalies.map(a => ({ code: 'EXCESS_DEMAND', severity: 'WARNING', reason: `${a.type} anomaly` })),
+          notes: anomalies.length
+            ? `Anomaly flagged: ${anomalies.map(a => a.type).join(', ')} exceeds NSIS recommended rate by more than ${threshold}%.`
+            : input.notes || null,
+          totalRequestedQtl: totalReq,
+          totalRecommendedQtl: totalRec,
+          totalApprovedQtl: null,
+          submittedAt: timestamps.createdAt || new Date(),
+          submittedBy: user.role === 'DA' ? user.id : null,
+          ...timestamps
+        });
+        await m.getRepository(DemandLine).insert(lines.map(l => ({
+          id: `${subId}-${l.type === 'NPSB' || l.type === 'NPS' ? 'NPS_B' : l.type}`,
+          submissionId: subId,
+          fertilizerType: l.type === 'NPSB' || l.type === 'NPS' ? 'NPS_B' : l.type,
+          requestedQtl: l.requestedQtl,
+          recommendedQtl: l.recommendedQtl,
+          approvedQtl: null,
+          qualityFlags: l.status === 'FLAGGED_ANOMALY' ? [{ code: 'ANOMALY', severity: 'WARNING' }] : [],
+          ...timestamps
+        })));
+      }
       await this.verification.attach(checks.logIds, id, m);
       const row = await this.getRow(id, m);
       const out = await this.toFrontend(row, { thresholdPct: threshold, manager: m });
@@ -809,7 +883,7 @@ export class FarmersService {
   async sync(user: AuthUser, dto: SyncFarmersDto, rawRecords: any[], ctx: RequestContext) {
     const mobile: RequestContext = { ...ctx, source: 'MOBILE' };
     const order = { CREATE: 0, UPDATE: 1, DELETE: 2 };
-    const records = dto.records
+    const records = (dto.records ?? [])
       .map((r, i) => ({ r, raw: rawRecords?.[i]?.data ?? r.data }))
       .sort((a, b) => order[a.r.operation] - order[b.r.operation]);
     const results: any[] = [];

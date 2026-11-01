@@ -29,6 +29,7 @@ import { OutboxModule } from './modules/outbox/outbox.module';
 import { StorageModule } from './modules/storage/storage.module';
 // Business domains (requirement sections)
 import { FarmersModule } from './modules/farmers/farmers.module';
+import { DemandModule } from './modules/demand/demand.module';
 import { AggregationModule } from './modules/aggregation/aggregation.module';
 import { ReviewsModule } from './modules/reviews/reviews.module';
 import { RegionalModule } from './modules/regional/regional.module';
@@ -55,7 +56,7 @@ import { LogisticsModule } from './modules/logistics/logistics.module';
     DomainEventsModule, SettingsModule, AuditModule, UsersModule, AuthModule, SignaturesModule, NotificationsModule, AlertsModule,
     CommentsModule, ExternalModule, AdminUnitsModule, SeasonsModule, WorkflowModule, OutboxModule, StorageModule,
     // domains
-    FarmersModule, AggregationModule, ReviewsModule, RegionalModule, NationalModule, QuotaModule,
+    FarmersModule, DemandModule, AggregationModule, ReviewsModule, RegionalModule, NationalModule, QuotaModule,
     IntegrationsModule, ReportsModule, UssdModule, DashboardModule, SchedulerModule,
     LogisticsModule,
     SeedModule
