@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DemandAdjustment } from './entities/demand-adjustment.entity';
 import { DemandSubmission } from '../demand/entities/demand-submission.entity';
@@ -14,10 +14,17 @@ import { KebeleReviewService } from './kebele-review.service';
 import { FarmersModule } from '../farmers/farmers.module';
 import { AdminUnitsModule } from '../admin-units/admin-units.module';
 import { SeasonsModule } from '../seasons/seasons.module';
+import { WorkflowRegistry } from '../workflow/workflow.registry';
+import { DemandPackagesController } from './packages/demand-packages.controller';
+import { DemandPackagesService } from './packages/demand-packages.service';
+import { DEMAND_PACKAGE_REVIEW_WORKFLOW } from './packages/demand-package-review.workflow';
+import { DemandPackage, DemandPackageLine, DemandPackageMember } from './packages/entities/demand-package.entity';
 
 /**
  * Demand review at every level below the region:
  *  - kebele: seasonal demand review, partial line-level approval, bulk review (REQ-1.1-007), routes /api/reviews/kebele/*
+ *  - kebele demand packages: submission to the woreda, manual or at the collection deadline (REQ-1.2-001/003),
+ *    routes /api/reviews/packages/*
  *  - woreda & zone: adjustments, comment threads, decisions, scenario modelling (REQ-1.2-002/003/004), routes /api/reviews/*
  */
 @Module({
@@ -29,15 +36,25 @@ import { SeasonsModule } from '../seasons/seasons.module';
       Farmer,
       Farm,
       FarmerDemand,
-      Season
+      Season,
+      DemandPackage,
+      DemandPackageMember,
+      DemandPackageLine
     ]),
     FarmersModule,
     AdminUnitsModule,
     SeasonsModule
   ],
-  // KebeleReviewController first: its /reviews/kebele/* routes must win over ReviewsController's /reviews/:level/:unitId
-  controllers: [KebeleReviewController, ReviewsController],
-  providers: [ReviewsService, KebeleReviewService],
-  exports: [ReviewsService, KebeleReviewService]
+  // KebeleReviewController and DemandPackagesController first: their /reviews/kebele/* and /reviews/packages/* routes
+  // must win over ReviewsController's /reviews/:level/:unitId
+  controllers: [KebeleReviewController, DemandPackagesController, ReviewsController],
+  providers: [ReviewsService, KebeleReviewService, DemandPackagesService],
+  exports: [ReviewsService, KebeleReviewService, DemandPackagesService]
 })
-export class ReviewsModule {}
+export class ReviewsModule implements OnModuleInit {
+  constructor(private readonly workflowRegistry: WorkflowRegistry) {}
+
+  onModuleInit() {
+    this.workflowRegistry.register(DEMAND_PACKAGE_REVIEW_WORKFLOW);
+  }
+}

@@ -5010,6 +5010,100 @@
         ]
       }
     },
+    "/api/reviews/packages/kebele/current": {
+      "get": {
+        "operationId": "DemandPackagesController_current",
+        "parameters": [
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Season (defaults to the current season)",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Kebele (defaults to the officer's own kebele)",
+            "schema": {
+              "example": "KEB-01",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandPackageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A kebele's demand package for a season: the open one with the approved requests it would submit, or the latest revision",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003)"
+        ]
+      }
+    },
+    "/api/reviews/packages/{id}/submit": {
+      "post": {
+        "operationId": "DemandPackagesController_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitPackageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandPackageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Submit an open kebele package to the woreda, signed with the officer PIN",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003)"
+        ]
+      }
+    },
     "/api/reviews/adjustments": {
       "get": {
         "operationId": "ReviewsController_listAdjustments",
@@ -18540,6 +18634,272 @@
           "failureCount",
           "totalApprovedQtl",
           "results"
+        ]
+      },
+      "DemandPackageLineDto": {
+        "type": "object",
+        "properties": {
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA"
+          },
+          "approvedQtl": {
+            "type": "number",
+            "example": 45.5,
+            "description": "Sum of the members’ approved quintals"
+          },
+          "adjustedQtl": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "Set by an area review adjustment"
+          },
+          "finalQtl": {
+            "type": "number",
+            "example": 45.5,
+            "description": "Quantity carried forward (adjusted, or approved when not adjusted)"
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "approvedQtl",
+          "finalQtl"
+        ]
+      },
+      "DemandPackageMemberDto": {
+        "type": "object",
+        "properties": {
+          "submissionId": {
+            "type": "string",
+            "example": "SUB-MEHER-2026-04821"
+          },
+          "farmerId": {
+            "type": "string",
+            "example": "FARM-2026-04821"
+          },
+          "farmerName": {
+            "type": "string",
+            "example": "Girma Wolde Aragaw"
+          },
+          "approvedQtl": {
+            "type": "number",
+            "example": 16.5
+          },
+          "lines": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "NPS_B": 7.5,
+              "UREA": 9
+            },
+            "description": "Approved quintals per fertilizer type"
+          }
+        },
+        "required": [
+          "submissionId",
+          "farmerId",
+          "farmerName",
+          "approvedQtl",
+          "lines"
+        ]
+      },
+      "DemandPackageSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1"
+          },
+          "revision": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "SUBMITTED",
+              "UNDER_REVIEW",
+              "APPROVED",
+              "RETURNED",
+              "PARTIALLY_APPROVED",
+              "HELD",
+              "DISPUTED"
+            ],
+            "example": "SUBMITTED"
+          },
+          "memberCount": {
+            "type": "number",
+            "example": 12
+          },
+          "totalApprovedQtl": {
+            "type": "number",
+            "example": 180.5
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "example": "2026-03-30T08:00:00.000Z"
+          },
+          "autoSubmitted": {
+            "type": "boolean",
+            "example": false,
+            "description": "Submitted by the system at the collection deadline"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "status",
+          "memberCount",
+          "totalApprovedQtl",
+          "autoSubmitted"
+        ]
+      },
+      "DemandPackageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1"
+          },
+          "revision": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "SUBMITTED",
+              "UNDER_REVIEW",
+              "APPROVED",
+              "RETURNED",
+              "PARTIALLY_APPROVED",
+              "HELD",
+              "DISPUTED"
+            ],
+            "example": "SUBMITTED"
+          },
+          "memberCount": {
+            "type": "number",
+            "example": 12
+          },
+          "totalApprovedQtl": {
+            "type": "number",
+            "example": 180.5
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "example": "2026-03-30T08:00:00.000Z"
+          },
+          "autoSubmitted": {
+            "type": "boolean",
+            "example": false,
+            "description": "Submitted by the system at the collection deadline"
+          },
+          "unitType": {
+            "type": "string",
+            "enum": [
+              "KEBELE",
+              "WOREDA",
+              "ZONE"
+            ],
+            "example": "KEBELE"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "unitName": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "seasonName": {
+            "type": "string",
+            "example": "Meher 2026"
+          },
+          "collectionDeadline": {
+            "type": "string",
+            "example": "2026-03-31",
+            "format": "date",
+            "description": "Open packages are submitted automatically after this day"
+          },
+          "submittedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "USR-KEB-01"
+          },
+          "signatureId": {
+            "type": "string",
+            "nullable": true,
+            "example": "SIG-…"
+          },
+          "workflowCaseId": {
+            "type": "string",
+            "nullable": true,
+            "example": "WFC-…",
+            "description": "DEMAND_PACKAGE_REVIEW case at the woreda"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageLineDto"
+            }
+          },
+          "members": {
+            "description": "Open package: the approved requests it would submit now. Submitted package: the snapshot taken at submission",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageMemberDto"
+            }
+          },
+          "revisions": {
+            "description": "Every revision of this unit’s package for the season",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "status",
+          "memberCount",
+          "totalApprovedQtl",
+          "autoSubmitted",
+          "unitType",
+          "adminUnitId",
+          "unitName",
+          "seasonId",
+          "seasonName",
+          "collectionDeadline",
+          "lines",
+          "members",
+          "revisions"
+        ]
+      },
+      "SubmitPackageDto": {
+        "type": "object",
+        "properties": {
+          "pin": {
+            "type": "string",
+            "example": "1234",
+            "description": "Electronic signature PIN of the kebele officer"
+          }
+        },
+        "required": [
+          "pin"
         ]
       },
       "CreateAdjustmentDto": {

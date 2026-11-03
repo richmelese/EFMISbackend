@@ -391,6 +391,21 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       expect(r.status).toBe(400);
     },
 
+    // ---------------------------------------------------------------- kebele demand packages
+    'GET /api/reviews/packages/kebele/current': async () => {
+      const wonji = await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'WONJI');
+      expect(wonji.status).toBe(200);
+      expect(wonji.body.adminUnitId).toBe('KEB-01');
+      expect((await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'ADAMA')).status).toBe(200);
+      outOfScope(await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'KOKA'));
+      outOfScope(await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'LUME'));
+    },
+    'POST /api/reviews/packages/{id}/submit': async () => {
+      const pkg = (await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'WONJI')).body;
+      outOfScope(await api('post', `/reviews/packages/${pkg.id}/submit`, 'KOKA').send({ pin: PIN }));
+      expect((await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'WONJI')).body.status).toBe(pkg.status);
+    },
+
     // ---------------------------------------------------------------- woreda & zone review
     'GET /api/reviews/adjustments': async () => {
       const adama = (await api('get', '/reviews/adjustments', 'ADAMA')).body;
