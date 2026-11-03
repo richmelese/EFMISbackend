@@ -35,7 +35,8 @@ import { SeasonsModule } from '../seasons/seasons.module';
     AdminUnitsModule,
     SeasonsModule
   ],
-  controllers: [ReviewsController, KebeleReviewController],
+  // KebeleReviewController first: its /reviews/kebele/* routes must win over ReviewsController's /reviews/:level/:unitId
+  controllers: [KebeleReviewController, ReviewsController],
   providers: [ReviewsService, KebeleReviewService],
   exports: [ReviewsService, KebeleReviewService]
 })

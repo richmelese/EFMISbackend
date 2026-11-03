@@ -80,6 +80,7 @@ describe('DemandService (Phase 3 Stage C)', () => {
     };
 
     mockLinesRepo = {
+      find: jest.fn().mockResolvedValue([]),
       save: jest.fn(async (l) => l),
       create: jest.fn((dto) => dto),
       delete: jest.fn()

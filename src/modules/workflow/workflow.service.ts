@@ -179,6 +179,24 @@ export class WorkflowService {
 
   // ------------------------------------------------------------------ read
 
+  /**
+   * Close the open cases of records that no longer exist (e.g. the requests of a deleted farmer): status CANCELLED,
+   * no deadline, logged as a CANCEL action. Closed cases are left as they are.
+   */
+  async cancelFor(entityType: string, entityIds: string[], actor: { id: string; name: string } | null, reason: string, m: EntityManager): Promise<string[]> {
+    if (!entityIds.length) return [];
+    const open = await m.getRepository(WorkflowCase).find({ where: { entityType, entityId: In(entityIds), closedAt: IsNull() } });
+    const now = new Date();
+    for (const c of open) {
+      await m.getRepository(WorkflowCase).update({ id: c.id }, { status: 'CANCELLED', dueAt: null, closedAt: now, version: c.version + 1 });
+      await this.logAction(m, {
+        caseId: c.id, action: 'CANCEL', fromStatus: c.status, toStatus: 'CANCELLED', level: c.level, actorId: actor?.id ?? null,
+        actorName: actor?.name ?? 'System', comments: reason, details: null, signatureId: null
+      });
+    }
+    return open.map(c => c.id);
+  }
+
   async byId(id: string): Promise<WorkflowCase> {
     const c = await this.cases.findOne({ where: { id } });
     if (!c) throw Errors.notFound('Workflow case');

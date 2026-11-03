@@ -22,6 +22,8 @@ export const DEMAND_SUBMISSION_STATUSES = [
   'SUBMITTED',
   'KEBELE_APPROVED',
   'REVISION_REQUESTED',
+  /** Some lines approved, the others returned to the DA for revision (REQ-1.1-006 partial approval) */
+  'PARTIALLY_APPROVED',
   'REJECTED'
 ] as const;
 

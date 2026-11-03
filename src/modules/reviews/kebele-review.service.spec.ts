@@ -5,6 +5,7 @@ import { KebeleReviewService } from './kebele-review.service';
 import { DemandSubmission } from '../demand/entities/demand-submission.entity';
 import { DemandLine } from '../demand/entities/demand-line.entity';
 import { Farmer } from '../farmers/entities/farmer.entity';
+import { FarmerDemand } from '../farmers/entities/farmer-demand.entity';
 import { Farm } from '../farmers/entities/farm.entity';
 import { Season } from '../seasons/entities/season.entity';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
@@ -24,6 +25,7 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
   let mockLinesRepo: any;
   let mockFarmersRepo: any;
   let mockFarmsRepo: any;
+  let mockFarmerDemandRepo: any;
   let mockSeasonsRepo: any;
   let mockAdminUnits: any;
   let mockSeasons: any;
@@ -55,6 +57,11 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
   };
 
   beforeEach(async () => {
+    // the farmer's current demand lines (one per fertilizer, registry names)
+    mockFarmerDemandRepo = {
+      findOne: jest.fn(async ({ where }: any) => ({ farmerId: where.farmerId, type: where.type, reviewComment: null })),
+      save: jest.fn(async (e) => e)
+    };
     mockDs = {
       transaction: jest.fn(async (cb) => {
         const mockManager = {
@@ -63,6 +70,7 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
             if (entity === DemandLine) return mockLinesRepo;
             if (entity === Farmer) return mockFarmersRepo;
             if (entity === Farm) return mockFarmsRepo;
+            if (entity === FarmerDemand) return mockFarmerDemandRepo;
             return {
               findOne: jest.fn().mockResolvedValue(null),
               save: jest.fn(async (e) => e),
@@ -86,7 +94,8 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
     };
 
     mockFarmersRepo = {
-      findOne: jest.fn()
+      findOne: jest.fn(),
+      update: jest.fn()
     };
 
     mockFarmsRepo = {
@@ -207,6 +216,65 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
       expect(mockNotifications.notify).toHaveBeenCalled();
     });
 
+    it('moves the farmer on with the decision on the current season\'s request', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...mockSubmission, season: { ...testSeason, isCurrent: true } });
+      await service.review(testUser, 'SUB-2026-001', { action: 'APPROVE', pin: '1234' });
+      expect(mockFarmersRepo.update).toHaveBeenCalledWith({ id: 'FARM-001' }, { approvalLevel: 'Kebele Approved • Forwarded to Woreda' });
+
+      mockFarmersRepo.update.mockClear();
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...mockSubmission, season: { ...testSeason, isCurrent: true } });
+      await service.review(testUser, 'SUB-2026-001', { action: 'REQUEST_REVISION', comments: 'Check the land size' });
+      expect(mockFarmersRepo.update).toHaveBeenCalledWith({ id: 'FARM-001' }, { approvalLevel: 'Returned for Revision' });
+    });
+
+    it('partially approves: approved lines are locked with their amount, the others return to the DA', async () => {
+      const sub = { ...mockSubmission, season: { ...testSeason, isCurrent: true }, lines: mockSubmission.lines.map((l: any) => ({ ...l, status: null })) };
+      mockSubmissionsRepo.findOne.mockResolvedValue(sub);
+      const result = await service.review(testUser, 'SUB-2026-001', {
+        action: 'PARTIAL_APPROVE',
+        pin: '1234',
+        comments: 'Urea above the soil recommendation',
+        lines: [
+          { fertilizerType: 'NPS_B', decision: 'APPROVE', approvedQtl: 4 },
+          { fertilizerType: 'UREA', decision: 'REVISION', comments: 'Check the farm size' }
+        ]
+      });
+      expect(result.status).toBe('PARTIALLY_APPROVED');
+      expect(result.totalApprovedQtl).toBe(4);
+      expect(sub.lines.find((l: any) => l.fertilizerType === 'NPS_B')).toMatchObject({ status: 'APPROVED', approvedQtl: 4 });
+      expect(sub.lines.find((l: any) => l.fertilizerType === 'UREA')).toMatchObject({ status: 'REVISION_REQUESTED', approvedQtl: null, reviewComment: 'Check the farm size' });
+      expect(mockSignatures.sign).toHaveBeenCalled();
+      expect(mockFarmersRepo.update).toHaveBeenCalledWith({ id: 'FARM-001' }, { approvalLevel: 'Partially Approved • Revision Requested' });
+      // each fertilizer keeps its own note on the farmer's demand lines: none on the approved one
+      const saved = mockFarmerDemandRepo.save.mock.calls.map((c: any[]) => c[0]);
+      expect(saved.find((d: any) => d.type === 'NPSB')?.reviewComment).toBeNull();
+      expect(saved.find((d: any) => d.type === 'UREA')?.reviewComment).toBe('Check the farm size');
+    });
+
+    it('partial approval needs a decision for each open line and both outcomes', async () => {
+      const fresh = () => ({ ...mockSubmission, lines: mockSubmission.lines.map((l: any) => ({ ...l, status: null })) });
+      mockSubmissionsRepo.findOne.mockResolvedValue(fresh());
+      await expect(service.review(testUser, 'SUB-2026-001', {
+        action: 'PARTIAL_APPROVE', pin: '1234', comments: 'x', lines: [{ fertilizerType: 'NPS_B', decision: 'APPROVE' }]
+      })).rejects.toThrow(/every open line/);
+      mockSubmissionsRepo.findOne.mockResolvedValue(fresh());
+      await expect(service.review(testUser, 'SUB-2026-001', {
+        action: 'PARTIAL_APPROVE', pin: '1234', comments: 'x',
+        lines: [{ fertilizerType: 'NPS_B', decision: 'APPROVE' }, { fertilizerType: 'UREA', decision: 'APPROVE' }]
+      })).rejects.toThrow(/approves some lines and returns the others/);
+    });
+
+    it('only a submitted request can be reviewed', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...mockSubmission, status: 'PARTIALLY_APPROVED' });
+      await expect(service.review(testUser, 'SUB-2026-001', { action: 'APPROVE', pin: '1234' })).rejects.toThrow(/Only a submitted request/);
+    });
+
+    it('leaves the farmer as is for a decision on another season\'s request', async () => {
+      mockSubmissionsRepo.findOne.mockResolvedValue({ ...mockSubmission, season: { ...testSeason, isCurrent: false } });
+      await service.review(testUser, 'SUB-2026-001', { action: 'APPROVE', pin: '1234' });
+      expect(mockFarmersRepo.update).not.toHaveBeenCalled();
+    });
+
     it('supports partial line-level approved quantities', async () => {
       mockSubmissionsRepo.findOne.mockResolvedValue({
         ...mockSubmission,
@@ -286,9 +354,11 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
         lines: [{ fertilizerType: 'NPS_B', requestedQtl: 7, approvedQtl: null }]
       }
     ];
+    // fresh copies: a review changes the submissions it is given
+    const freshBatch = () => mockBatchSubmissions.map((sub: any) => ({ ...sub, lines: (sub.lines || []).map((l: any) => ({ ...l })) }));
 
     it('approves up to 100 submissions atomically with one PIN signature', async () => {
-      mockSubmissionsRepo.find.mockResolvedValue([...mockBatchSubmissions]);
+      mockSubmissionsRepo.find.mockResolvedValue(freshBatch());
 
       const result = await service.bulkReview(testUser, {
         submissionIds: ['SUB-001', 'SUB-002'],
@@ -320,7 +390,7 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
     });
 
     it('throws error when approving without PIN signature', async () => {
-      mockSubmissionsRepo.find.mockResolvedValue([...mockBatchSubmissions]);
+      mockSubmissionsRepo.find.mockResolvedValue(freshBatch());
 
       await expect(
         service.bulkReview(testUser, {
@@ -333,7 +403,7 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
     });
 
     it('rejects batch and applies common comments and zero approved quantities', async () => {
-      mockSubmissionsRepo.find.mockResolvedValue([...mockBatchSubmissions]);
+      mockSubmissionsRepo.find.mockResolvedValue(freshBatch());
 
       const result = await service.bulkReview(testUser, {
         submissionIds: ['SUB-001', 'SUB-002'],

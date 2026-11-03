@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { AuthUser } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { roundTo } from '../../common/utils/decimal';
@@ -66,6 +66,7 @@ export class DemandService implements OnModuleInit {
           KEBELE_APPROVED: 'KEBELE_APPROVED',
           APPROVED: 'KEBELE_APPROVED',
           REVISION_REQUESTED: 'REVISION_REQUESTED',
+          PARTIALLY_APPROVED: 'PARTIALLY_APPROVED',
           REJECTED: 'REJECTED'
         };
         const mappedStatus = statusMap[e.toStatus];
@@ -207,6 +208,7 @@ export class DemandService implements OnModuleInit {
 
       const now = new Date();
       if (submission) {
+        this.assertChangeable(submission);
         submission.status = status;
         submission.notes = dto.notes !== undefined ? dto.notes : submission.notes;
         submission.totalRequestedQtl = totalRequested;
@@ -217,8 +219,6 @@ export class DemandService implements OnModuleInit {
           submission.submittedBy = user.id;
         }
         await m.getRepository(DemandSubmission).save(submission);
-        // Replace lines
-        await m.getRepository(DemandLine).delete({ submissionId: submission.id });
       } else {
         const id = submissionId(season.id, farmer.id);
 
@@ -239,25 +239,12 @@ export class DemandService implements OnModuleInit {
         await m.getRepository(DemandSubmission).save(submission);
       }
 
-      // Insert lines
-      const lineEntities = normalizedLines.map(l => {
-        const lineId = `${submission!.id}-${l.fertilizerType}`;
-        const flags = evalResult.lineFlags[l.fertilizerType] || [];
-        return m.getRepository(DemandLine).create({
-          id: lineId,
-          submissionId: submission!.id,
-          fertilizerType: l.fertilizerType,
-          requestedQtl: l.requestedQtl,
-          recommendedQtl: l.recommendedQtl,
-          approvedQtl: null,
-          qualityFlags: flags
-        });
-      });
-
-      await m.getRepository(DemandLine).save(lineEntities);
+      const allLines = await this.replaceLines(submission.id, normalizedLines, evalResult.lineFlags, m);
+      this.setTotals(submission, allLines);
+      await m.getRepository(DemandSubmission).save(submission);
 
       // farmer_demands holds the current season's lines (kebele review, totals, profile); other seasons leave it alone
-      await this.syncCurrentDemand(farmer.id, season.id, normalizedLines, evalResult.lineFlags, m);
+      await this.syncCurrentDemand(farmer.id, season.id, allLines, evalResult.lineFlags, m);
 
       if (status === 'SUBMITTED') {
         await this.handleSubmissionWorkflow(submission!, farmer, m, user);
@@ -282,6 +269,7 @@ export class DemandService implements OnModuleInit {
     const unitRef = await this.adminUnits.unitRef(sub.adminUnitId);
     if (unitRef) assertInScope(user, unitRef, 'demand submission');
 
+    this.assertChangeable(sub);
     await this.ds.transaction(async m => {
       if (dto.notes !== undefined) sub.notes = dto.notes;
       if (dto.status !== undefined) {
@@ -317,26 +305,12 @@ export class DemandService implements OnModuleInit {
           farms
         });
 
-        sub.totalRequestedQtl = roundTo(normalizedLines.reduce((s, l) => s + l.requestedQtl, 0), 2);
-        sub.totalRecommendedQtl = roundTo(normalizedLines.reduce((s, l) => s + l.recommendedQtl, 0), 2);
         sub.qualityFlags = evalResult.submissionFlags;
-
-        await m.getRepository(DemandLine).delete({ submissionId: sub.id });
-        const lines = normalizedLines.map(l =>
-          m.getRepository(DemandLine).create({
-            id: `${sub.id}-${l.fertilizerType}`,
-            submissionId: sub.id,
-            fertilizerType: l.fertilizerType,
-            requestedQtl: l.requestedQtl,
-            recommendedQtl: l.recommendedQtl,
-            approvedQtl: null,
-            qualityFlags: evalResult.lineFlags[l.fertilizerType] || []
-          })
-        );
-        await m.getRepository(DemandLine).save(lines);
+        const allLines = await this.replaceLines(sub.id, normalizedLines, evalResult.lineFlags, m);
+        this.setTotals(sub, allLines);
 
         // farmer_demands holds the current season's lines (kebele review, totals, profile); other seasons leave it alone
-        await this.syncCurrentDemand(farmer.id, sub.seasonId, normalizedLines, evalResult.lineFlags, m);
+        await this.syncCurrentDemand(farmer.id, sub.seasonId, allLines, evalResult.lineFlags, m);
       }
 
       if (sub.status === 'SUBMITTED') {
@@ -356,7 +330,13 @@ export class DemandService implements OnModuleInit {
     user: AuthUser
   ): Promise<void> {
     try {
-      await this.workflow.createCase(
+      // a request coming back from revision moves its open case back to review; otherwise a case is opened
+      const open = await m.getRepository(WorkflowCase).findOne({
+        where: { entityType: 'DEMAND_SUBMISSION', entityId: submission.id, closedAt: IsNull() }
+      });
+      if (open && ['REVISION_REQUESTED', 'PARTIALLY_APPROVED'].includes(open.status)) {
+        await this.workflow.act(user, open.id, 'REVISE', {}, {}, m);
+      } else await this.workflow.createCase(
         {
           caseType: 'FARMER_DEMAND_REVIEW',
           targetId: submission.id,
@@ -432,6 +412,58 @@ export class DemandService implements OnModuleInit {
         })
       )
     );
+  }
+
+  /** A request the kebele approved is final: the DA can no longer change it. */
+  private assertChangeable(sub: DemandSubmission): void {
+    if (sub.status === 'KEBELE_APPROVED') {
+      throw Errors.conflict('This request is already approved by the kebele and can no longer be changed');
+    }
+  }
+
+  /**
+   * Replace a request's lines, except lines the kebele already approved (partial approval): those stay as they are
+   * and a new value for them is ignored. Returns every line of the request afterwards.
+   */
+  private async replaceLines(
+    subId: string,
+    lines: Array<{ fertilizerType: string; requestedQtl: number; recommendedQtl: number }>,
+    lineFlags: Record<string, any[] | undefined>,
+    m: EntityManager
+  ): Promise<Array<{ fertilizerType: string; requestedQtl: number; recommendedQtl: number; approvedQtl: number | null }>> {
+    const repo = m.getRepository(DemandLine);
+    const locked = await repo.find({ where: { submissionId: subId, status: 'APPROVED' } });
+    const lockedTypes = locked.map(l => l.fertilizerType);
+    await repo.delete(lockedTypes.length ? { submissionId: subId, fertilizerType: Not(In(lockedTypes)) } : { submissionId: subId });
+    const fresh = lines.filter(l => !lockedTypes.includes(l.fertilizerType));
+    await repo.save(
+      fresh.map(l =>
+        repo.create({
+          id: `${subId}-${l.fertilizerType}`,
+          submissionId: subId,
+          fertilizerType: l.fertilizerType,
+          requestedQtl: l.requestedQtl,
+          recommendedQtl: l.recommendedQtl,
+          approvedQtl: null,
+          status: null,
+          reviewComment: null,
+          qualityFlags: lineFlags[l.fertilizerType] || []
+        })
+      )
+    );
+    return [
+      ...locked.map(l => ({
+        fertilizerType: l.fertilizerType, requestedQtl: Number(l.requestedQtl), recommendedQtl: Number(l.recommendedQtl), approvedQtl: Number(l.approvedQtl)
+      })),
+      ...fresh.map(l => ({ ...l, approvedQtl: null }))
+    ];
+  }
+
+  private setTotals(sub: DemandSubmission, lines: Array<{ requestedQtl: number; recommendedQtl: number; approvedQtl: number | null }>): void {
+    sub.totalRequestedQtl = roundTo(lines.reduce((s, l) => s + l.requestedQtl, 0), 2);
+    sub.totalRecommendedQtl = roundTo(lines.reduce((s, l) => s + l.recommendedQtl, 0), 2);
+    const approved = lines.filter(l => l.approvedQtl !== null);
+    sub.totalApprovedQtl = approved.length ? roundTo(approved.reduce((s, l) => s + (l.approvedQtl ?? 0), 0), 2) : null;
   }
 
   /** Delete a draft request (never submitted); a submitted request goes through review instead. */
@@ -547,6 +579,8 @@ export class DemandService implements OnModuleInit {
       requestedQtl: Number(l.requestedQtl),
       recommendedQtl: Number(l.recommendedQtl),
       approvedQtl: l.approvedQtl !== null && l.approvedQtl !== undefined ? Number(l.approvedQtl) : null,
+      status: l.status ?? null,
+      reviewComment: l.reviewComment ?? null,
       qualityFlags: l.qualityFlags || [],
       createdAt: stamp(l.createdAt)!,
       updatedAt: stamp(l.updatedAt)!

@@ -15,6 +15,8 @@ import { DemandSubmission, QualityFlag } from './demand-submission.entity';
 export const FERTILIZER_TYPES = ['UREA', 'DAP', 'NPS_B', 'NPK_ZN', 'NPSB', 'NPS'] as const;
 export type FertilizerType = (typeof FERTILIZER_TYPES)[number];
 
+export type DemandLineStatus = 'APPROVED' | 'REVISION_REQUESTED';
+
 /**
  * Seasonal Demand Line (REQ-1.1-001, REQ-1.1-006):
  * Specific requested, recommended, and approved quantities for one fertilizer type.
@@ -45,6 +47,14 @@ export class DemandLine {
 
   @Column(NUMERIC(10, 2, { nullable: true, name: 'approved_qtl' }))
   approvedQtl: number | null;
+
+  /** Kebele decision on this line: APPROVED (locked) or REVISION_REQUESTED (the DA revises it); null until decided */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  status: DemandLineStatus | null;
+
+  /** Why the kebele returned this line */
+  @Column({ name: 'review_comment', type: 'text', nullable: true })
+  reviewComment: string | null;
 
   @Column({ name: 'quality_flags', type: 'jsonb', default: () => "'[]'" })
   qualityFlags: QualityFlag[];

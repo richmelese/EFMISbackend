@@ -27,6 +27,14 @@ export class ReviewDemandLineDto {
   @Min(0)
   approvedQtl?: number;
 
+  @ApiPropertyOptional({
+    enum: ['APPROVE', 'REVISION'],
+    description: 'PARTIAL_APPROVE only: approve this line, or return it to the DA for revision'
+  })
+  @IsOptional()
+  @IsIn(['APPROVE', 'REVISION'])
+  decision?: 'APPROVE' | 'REVISION';
+
   @ApiPropertyOptional({ example: 'Adjusted to agro-ecological ceiling', description: 'Review note for this specific line' })
   @IsOptional()
   @IsString()
@@ -36,15 +44,15 @@ export class ReviewDemandLineDto {
 export class ReviewDemandSubmissionDto {
   @ApiProperty({
     example: 'APPROVE',
-    enum: ['APPROVE', 'REQUEST_REVISION', 'REJECT'],
-    description: 'Decision action for this seasonal demand submission'
+    enum: ['APPROVE', 'PARTIAL_APPROVE', 'REQUEST_REVISION', 'REJECT'],
+    description: 'Decision for this seasonal demand submission. PARTIAL_APPROVE approves the lines marked APPROVE and returns the others (lines[].decision)'
   })
-  @IsEnum(['APPROVE', 'REQUEST_REVISION', 'REJECT'])
-  action: 'APPROVE' | 'REQUEST_REVISION' | 'REJECT';
+  @IsEnum(['APPROVE', 'PARTIAL_APPROVE', 'REQUEST_REVISION', 'REJECT'])
+  action: 'APPROVE' | 'PARTIAL_APPROVE' | 'REQUEST_REVISION' | 'REJECT';
 
   @ApiPropertyOptional({
     example: '1234',
-    description: 'Officer electronic signature PIN (required for approval)'
+    description: 'Officer electronic signature PIN (required for approval and partial approval)'
   })
   @IsOptional()
   @IsString()
@@ -54,8 +62,8 @@ export class ReviewDemandSubmissionDto {
     example: 'Approved with minor adjustment to Urea',
     description: 'Review comments or justification (mandatory when rejecting or requesting revisions)'
   })
-  @ValidateIf((o: ReviewDemandSubmissionDto) => o.action === 'REQUEST_REVISION' || o.action === 'REJECT')
-  @IsNotEmpty({ message: 'Justification comments are required when requesting revisions or rejecting a demand' })
+  @ValidateIf((o: ReviewDemandSubmissionDto) => o.action === 'REQUEST_REVISION' || o.action === 'REJECT' || o.action === 'PARTIAL_APPROVE')
+  @IsNotEmpty({ message: 'Justification comments are required when requesting revisions, partially approving or rejecting a demand' })
   @IsString()
   comments?: string;
 
@@ -197,6 +205,9 @@ export class KebeleDemandMetricsDto {
 
   @ApiProperty({ description: 'Number of submissions returned for revision', example: 3 })
   revisionCount: number;
+
+  @ApiProperty({ example: 1, description: 'Partially approved (some lines returned to the DA)' })
+  partialCount: number;
 
   @ApiProperty({ description: 'Number of submissions rejected', example: 1 })
   rejectedCount: number;

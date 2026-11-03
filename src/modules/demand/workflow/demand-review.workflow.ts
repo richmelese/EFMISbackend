@@ -22,8 +22,16 @@ export const FARMER_DEMAND_REVIEW_WORKFLOW: WorkflowDefinition = {
       commentsRequired: true
     },
     {
+      action: 'PARTIAL_APPROVE',
+      from: ['PENDING_KEBELE_REVIEW'],
+      to: 'PARTIALLY_APPROVED',
+      permission: 'kebele:review',
+      signature: true,
+      commentsRequired: true
+    },
+    {
       action: 'REVISE',
-      from: ['REVISION_REQUESTED'],
+      from: ['REVISION_REQUESTED', 'PARTIALLY_APPROVED'],
       to: 'PENDING_KEBELE_REVIEW',
       permission: 'farmers:update'
     },

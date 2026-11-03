@@ -7,7 +7,7 @@ export class DemandReviewedEvent {
     readonly farmerId: string,
     readonly seasonId: string,
     readonly adminUnitId: string,
-    readonly action: 'APPROVE' | 'REQUEST_REVISION' | 'REJECT',
+    readonly action: 'APPROVE' | 'PARTIAL_APPROVE' | 'REQUEST_REVISION' | 'REJECT',
     readonly totalApprovedQtl: number,
     readonly reviewedBy: string,
     readonly reviewedAt: Date,

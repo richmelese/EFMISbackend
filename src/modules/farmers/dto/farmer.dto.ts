@@ -116,7 +116,7 @@ export class ListFarmersQueryDto extends PageQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() kebeleId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() woredaId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() regionId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() approvalLevel?: string;
+  @ApiPropertyOptional({ description: 'Approval level, or several separated by commas' }) @IsOptional() @IsString() approvalLevel?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() season?: string;
   @ApiPropertyOptional({ description: 'Demand line status' }) @IsOptional() @IsString() status?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() minRequestedQtl?: number;

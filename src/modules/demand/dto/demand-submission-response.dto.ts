@@ -44,6 +44,12 @@ export class DemandLineResponseDto {
   @ApiPropertyOptional({ example: 4.0, nullable: true })
   approvedQtl: number | null;
 
+  @ApiPropertyOptional({ enum: ['APPROVED', 'REVISION_REQUESTED'], nullable: true, description: 'Kebele decision on this line (partial approval)' })
+  status: 'APPROVED' | 'REVISION_REQUESTED' | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'Urea above the soil recommendation; check the area' })
+  reviewComment: string | null;
+
   @ApiProperty({ example: [] })
   qualityFlags: any[];
 

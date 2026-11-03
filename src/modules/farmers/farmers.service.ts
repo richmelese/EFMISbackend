@@ -38,6 +38,8 @@ export interface QualityFlag {
 /** Records in these approval levels can still be edited by the DA. */
 export const EDITABLE_LEVELS = ['Pending Kebele Review', 'Returned for Revision', 'Rejected by Kebele'];
 export const PENDING_KEBELE = 'Pending Kebele Review';
+/** Requests not yet decided: deleted together with their farmer. */
+const OPEN_REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED'];
 
 /** pg advisory lock keys serialising Farm ID (FARM-YYYY-XXXXX) and plot ID (PLOT-YYYY-XXXXX) allocation. */
 const FARM_ID_LOCK = 4_242_101;
@@ -329,7 +331,11 @@ export class FarmersService {
     if (q.regionId) qb.andWhere('f.regionId = :regionId', { regionId: q.regionId });
     if (q.faydaStatus) qb.andWhere('f.faydaStatus = :faydaStatus', { faydaStatus: q.faydaStatus });
     if (q.gender) qb.andWhere('f.gender = :gender', { gender: q.gender });
-    if (q.approvalLevel) qb.andWhere('f.approvalLevel = :approvalLevel', { approvalLevel: q.approvalLevel });
+    if (q.approvalLevel) {
+      // one level, or several separated by commas (a registry tab: e.g. returned for revision + partially approved)
+      const levels = q.approvalLevel.split(',').map(s => s.trim()).filter(Boolean);
+      qb.andWhere('f.approvalLevel IN (:...approvalLevels)', { approvalLevels: levels });
+    }
     if (q.season) qb.andWhere('EXISTS (SELECT 1 FROM demand_submissions ds LEFT JOIN seasons s ON s.id = ds.season_id WHERE ds.farmer_id = f.id AND (s.name = :season OR ds.season_id = :season))', { season: q.season });
     if (q.status) qb.andWhere('EXISTS (SELECT 1 FROM farmer_demands sd WHERE sd.farmer_id = f.id AND sd.status = :dstatus)', { dstatus: q.status });
     if (q.minRequestedQtl) {
@@ -777,9 +783,27 @@ export class FarmersService {
   }
 
   /** Soft delete: the farms become inactive so their land certificates can be registered again. */
-  private async softDelete(f: Farmer, m: EntityManager) {
+  /**
+   * Delete a farmer (kept as a deleted row for the audit trail) and the demand that would otherwise still be reviewed
+   * and counted: open requests (draft, submitted, revision requested) are deleted with their lines and their review
+   * cases cancelled, and the current-season demand lines cleared. Approved or rejected requests stay as history.
+   * Returns the deleted request ids (for the audit entry).
+   */
+  private async softDelete(f: Farmer, m: EntityManager, actor: AuthUser | null): Promise<string[]> {
     await m.createQueryBuilder().update(Farmer).set({ deleted: true }).where('id = :id', { id: f.id }).execute();
     await m.getRepository(Farm).update({ farmerId: f.id, active: true }, { active: false });
+    const open = await m.getRepository(DemandSubmission).find({
+      where: { farmerId: f.id, status: In(OPEN_REQUEST_STATUSES) },
+      select: ['id']
+    });
+    const ids = open.map(s => s.id);
+    if (ids.length) {
+      await this.workflow.cancelFor('DEMAND_SUBMISSION', ids, actor, 'Farmer deleted', m);
+      await m.getRepository(DemandLine).delete({ submissionId: In(ids) });
+      await m.getRepository(DemandSubmission).delete({ id: In(ids) });
+    }
+    await m.getRepository(FarmerDemand).delete({ farmerId: f.id });
+    return ids;
   }
 
   async remove(user: AuthUser, id: string, dto: DeleteFarmerDto, ctx: RequestContext) {
@@ -787,8 +811,8 @@ export class FarmersService {
     if (f.approvalLevel !== PENDING_KEBELE) throw Errors.conflict('Only records pending kebele review can be deleted');
     const old = await this.toFrontend(f);
     await this.ds.transaction(async m => {
-      await this.softDelete(f, m);
-      await this.audit.record(user, 'FARMER_DELETED', f.id, { reason: dto.reason, old }, { ...ctx, unitId: f.adminUnitId }, m);
+      const requests = await this.softDelete(f, m, user);
+      await this.audit.record(user, 'FARMER_DELETED', f.id, { reason: dto.reason, old, deletedRequests: requests }, { ...ctx, unitId: f.adminUnitId }, m);
     });
     return { deleted: true, id: f.id };
   }
@@ -939,8 +963,8 @@ export class FarmersService {
         } else {
           if (f.approvalLevel !== PENDING_KEBELE) throw Errors.conflict('Only pending records can be deleted');
           await this.ds.transaction(async m => {
-            await this.softDelete(f, m);
-            await this.audit.record(user, 'FARMER_DELETED_OFFLINE_SYNC', f.id, { deviceId: dto.deviceId }, mobile, m);
+            const requests = await this.softDelete(f, m, user);
+            await this.audit.record(user, 'FARMER_DELETED_OFFLINE_SYNC', f.id, { deviceId: dto.deviceId, deletedRequests: requests }, mobile, m);
           });
           results.push({ ...base, status: 'DELETED', farmerId: f.id });
         }
