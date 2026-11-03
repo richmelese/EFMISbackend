@@ -3,7 +3,7 @@
 // / remove with their rules, kebeles under a special woreda, list filters.
 // Stage B: identity and land checks — look-up, every Fayda / NRLAIS / ATI outcome at registration, the verification
 // log. The simulated registries' fixed answers are listed in src/modules/external/connectors/simulated.ts.
-// Stage C: documents — consent, file checks (type, resolution, light, focus), duplicates, replacement, withdrawal of
+// Stage C: documents — consent, file checks (type, resolution, light, focus), replacement, removal, withdrawal of
 // consent and deletion after retention, the re-hash of existing documents.
 // Stage D: re-verification when the registries are back, changes reported by Fayda as proposals to accept or reject,
 // the list of farmers needing follow-up, the reconciliation report and its exports.
@@ -96,7 +96,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
         })
       ]);
       expect(r.body).toMatchObject({ farmSizeHa: 1.26, landTenure: 'Owner', irrigationAccess: 'Yes (River / Canal)' });
-      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(2.52);
+      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(1.26); // 1.26 ha × Oromia NSIS 1.0 qtl/ha
       expect(await lastAudit('FARMER_REGISTERED', id)).toMatchObject({ unitId: 'KEB-01', new: { farms: [expect.objectContaining({ sizeHa: 1.26 })] } });
     });
 
@@ -105,7 +105,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(r.status).toBe(201);
       expect(r.body.farms).toHaveLength(2);
       expect(r.body.farmSizeHa).toBe(2);
-      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(4);
+      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(2); // 2 ha × 1.0
       expect(r.body.approvalLevel).toBe('Pending Kebele Review');
       const added = r.body.farms.find((f: any) => f.landCertNumber === 'NRLAIS-OR-AD-70001-2026');
       expect(added).toMatchObject({ landCertVerified: true, tenure: 'Tenant', irrigationType: 'Well' });
@@ -131,7 +131,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(r.status).toBe(200);
       expect(r.body.farmSizeHa).toBe(3);
       expect(r.body.farms.find((f: any) => f.id === farm.id)).toMatchObject({ sizeHa: 1.74, irrigation: false, irrigationType: null, version: farm.version + 1 });
-      expect(r.body.demands.find((d: any) => d.type === 'UREA').recommendedQtl).toBe(7.2);
+      expect(r.body.demands.find((d: any) => d.type === 'UREA').recommendedQtl).toBe(3.6); // 3 ha × Oromia NSIS 1.2 qtl/ha
       expect(await lastAudit('FARM_UPDATED', id)).toMatchObject({ old: { sizeHa: 0.74, irrigation: true }, new: { sizeHa: 1.74, irrigation: false } });
     });
 
@@ -410,15 +410,20 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect((await api('get', `/farmers/${farmerId}/documents/${first.id}/file`)).status).toBe(200);
     });
 
-    it('the same file again is refused: for this farmer, and for another farmer (naming that farmer)', async () => {
+    it('the same file may be stored again, for this farmer and for another farmer', async () => {
       const file = await photo();
       expect((await upload(farmerId, file, { docType: 'KEBELE_ID' })).status).toBe(201);
-      const again = await upload(farmerId, file, { docType: 'KEBELE_ID' });
-      expect(again.status).toBe(409);
-      expect(again.body.error.message).toMatch(/already stored for this farmer/);
-      const elsewhere = await upload(other, file, { docType: 'KEBELE_ID' });
-      expect(elsewhere.status).toBe(409);
-      expect(elsewhere.body.error.details.existingFarmer).toMatchObject({ id: farmerId, inScope: true });
+      expect((await upload(farmerId, file, { docType: 'KEBELE_ID' })).status).toBe(201);
+      expect((await upload(other, file, { docType: 'KEBELE_ID' })).status).toBe(201);
+    });
+
+    it('one document can be removed with a reason; the others stay', async () => {
+      const kebeleId = (await list(other)).find(d => d.docType === 'KEBELE_ID' && d.status === 'ACTIVE')!;
+      const r = await api('post', `/farmers/${other}/documents/${kebeleId.id}/remove`).send({ reason: 'Wrong photo taken' });
+      expect(r.status).toBe(200);
+      expect((await list(other)).some(d => d.id === kebeleId.id)).toBe(false);
+      expect((await api('get', `/farmers/${other}/documents/${kebeleId.id}/file`)).status).toBe(404);
+      expect(await lastAudit('FARMER_DOCUMENT_REMOVED', other)).toMatchObject({ details: { documentId: kebeleId.id, reason: 'Wrong photo taken' } });
     });
 
     it('withdrawing consent hides every document at once; files are deleted only when retention ends', async () => {
@@ -474,8 +479,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       const [row] = await ds.query(`SELECT sha256 FROM farmer_documents WHERE id = 'DOC-LEGACY-1'`);
       expect(row.sha256).toBe(createHash('sha256').update(file).digest('hex'));
       expect((await rehashFarmerDocuments(ds, storage)).updated).toEqual([]);
-      // and the duplicate check now sees it
-      expect((await upload(farmerId, file, { docType: 'OTHER' })).status).toBe(409);
     });
   });
 

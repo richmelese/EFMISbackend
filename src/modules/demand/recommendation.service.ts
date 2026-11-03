@@ -45,6 +45,18 @@ export class RecommendationService {
     return rates;
   }
 
+  /** Rates (qtl/ha) for a region: its NSIS soil profile, or the defaults when the region has none. */
+  async ratesForRegion(regionId?: string | null): Promise<Record<string, number>> {
+    const soilProfile = regionId ? await this.soilRepo.findOne({ where: { regionId } }) : null;
+    return this.resolveRates(regionId, soilProfile);
+  }
+
+  /** Recommended quintals of one fertilizer for an area; accepts the farmer registry's names too (NPSB = NPS_B). */
+  recommendedQtl(rates: Record<string, number>, fertilizerType: string, farmSizeHa: number): number {
+    const key = fertilizerType === 'NPSB' ? 'NPS_B' : fertilizerType;
+    return roundTo(Math.max(0, farmSizeHa) * (rates[key] ?? DEFAULT_FERTILIZER_RATES_QTL_HA[key] ?? 1), 2);
+  }
+
   /**
    * Compute recommended quintals for a given farm size in hectares.
    */
@@ -84,14 +96,7 @@ export class RecommendationService {
 
     const hasUnverifiedLand = farms.some(f => f.landCertStatus !== 'VERIFIED');
 
-    let soilProfile: NsisSoilProfile | null = null;
-    if (farmer.regionId) {
-      soilProfile = await this.soilRepo.findOne({
-        where: { regionId: farmer.regionId }
-      });
-    }
-
-    const rates = this.resolveRates(farmer.regionId, soilProfile);
+    const rates = await this.ratesForRegion(farmer.regionId);
     const recommendations = this.calculateForSize(totalFarmSizeHa, rates);
 
     return {

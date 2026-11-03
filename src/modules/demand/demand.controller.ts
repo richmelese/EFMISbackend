@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -103,6 +104,13 @@ export class DemandController {
   @ApiCreatedResponse({ type: DemandSubmissionResponseDto })
   async cloneSubmission(@Body() dto: CloneDemandSubmissionDto, @CurrentUser() user: AuthUser) {
     return this.demand.cloneFromPreviousSeason(user, dto);
+  }
+
+  @Delete('submissions/:id')
+  @RequirePermissions('farmers:create', 'farmers:update')
+  @ApiOperation({ summary: 'Delete a draft demand submission (never submitted)' })
+  deleteDraft(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.demand.deleteDraft(user, id);
   }
 
   @Patch('submissions/:id')

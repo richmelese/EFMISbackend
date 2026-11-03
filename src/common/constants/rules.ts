@@ -16,8 +16,7 @@ export const RULES = {
   fertilizerTypes: ['NPS', 'NPSB', 'UREA', 'DAP', 'NPK_ZN', 'OTHER'],
   seasons: ['Meher', 'Belg', 'Irrigation'],
 
-  // Recommendation per hectare (quintals) — same rates as the DA registration screen (recNpsb = ha*2.0, recUrea = ha*2.4)
-  recommendedQtlPerHa: { NPSB: 2.0, UREA: 2.4, NPS: 2.0, DAP: 1.5, NPK_ZN: 1.5, OTHER: 1.0 } as Record<string, number>,
+  // Recommended quantities: NSIS soil-based rates per region (demand/recommendation.service.ts)
 
   // REQ-1.1-007 quality checks
   anomalyThresholdPct: 30,

@@ -3511,6 +3511,14 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "kebeleId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3523,7 +3531,7 @@
             "bearer": []
           }
         ],
-        "summary": "Agronomic recommendation preview (quintals per fertilizer for a farm size)",
+        "summary": "Agronomic recommendation preview: quintals per fertilizer for a farm size at the NSIS soil-based rates of the kebele's region",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -4174,6 +4182,53 @@
         ]
       }
     },
+    "/api/farmers/{id}/documents/{docId}/remove": {
+      "post": {
+        "operationId": "FarmersController_removeDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "docId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one document (reason required): hidden at once, deleted when its retention ends",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
     "/api/farmers/{id}/consent/withdraw": {
       "post": {
         "operationId": "FarmersController_withdrawConsent",
@@ -4546,6 +4601,33 @@
           }
         ],
         "summary": "Retrieve submission detail with lines, farmer profile, and farm size",
+        "tags": [
+          "Seasonal Demand (REQ-1.1, REQ-1.2)"
+        ]
+      },
+      "delete": {
+        "operationId": "DemandController_deleteDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a draft demand submission (never submitted)",
         "tags": [
           "Seasonal Demand (REQ-1.1, REQ-1.2)"
         ]
@@ -17882,6 +17964,20 @@
           "consentTextVersion",
           "uploadedAt",
           "url"
+        ]
+      },
+      "RemoveDocumentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "example": "Wrong photo taken"
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "WithdrawConsentDto": {

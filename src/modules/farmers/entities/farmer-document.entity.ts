@@ -3,12 +3,11 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
 export type DocumentStatus = 'ACTIVE' | 'REPLACED' | 'WITHDRAWN' | 'DELETED';
 
 /**
- * Photo / ID / land certificate of a farmer (REQ-1.1-002 / -005). `sha256` is over the file's bytes; two active
- * documents never share it (duplicate detection). A newer upload of a single type replaces the earlier one; a farmer
- * withdrawing consent withdraws every document, which is deleted when its write-once retention ends.
+ * Photo / ID / land certificate of a farmer (REQ-1.1-002 / -005). `sha256` is over the file's bytes (the same file may
+ * be stored more than once). A newer upload of a single type replaces the earlier one; a removed document, or every
+ * document when the farmer withdraws consent, is withdrawn and deleted when its write-once retention ends.
  */
 @Entity('farmer_documents')
-@Index('uq_farmer_documents_sha256_active', ['sha256'], { unique: true, where: "status = 'ACTIVE'" })
 export class FarmerDocument {
   @PrimaryColumn({ type: 'varchar', length: 40 }) id: string;
   @Index() @Column({ type: 'varchar', length: 20 }) farmerId: string;

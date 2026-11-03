@@ -37,11 +37,14 @@ export interface QualityFlag {
  * Seasonal Demand Submission (REQ-1.1-001, REQ-1.1-006, REQ-1.2-001):
  * Represents a seasonal demand claim for a farmer in an agricultural season (e.g., Meher 2026).
  */
+/** One request per farmer per season, so the id carries both: SUB-<season id>-<farmer number>. */
+export const submissionId = (seasonId: string, farmerId: string) => `SUB-${seasonId}-${farmerId.replace(/^FARM-\d{4}-/, '')}`;
+
 @Entity('demand_submissions')
 @Unique('uq_demand_submissions_farmer_season', ['farmerId', 'seasonId'])
 @Index('idx_demand_submissions_admin_unit_season_status', ['adminUnitId', 'seasonId', 'status'])
 export class DemandSubmission {
-  /** SUB-YYYY-XXXXX */
+  /** SUB-<season id>-<farmer number> (older rows: SUB-YYYY-XXXXX) */
   @PrimaryColumn({ type: 'varchar', length: 60 })
   id: string;
 

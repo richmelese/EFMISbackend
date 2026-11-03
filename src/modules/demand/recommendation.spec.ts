@@ -116,5 +116,21 @@ describe('RecommendationService', () => {
       await expect(service.calculateForFarmer('NON-EXISTENT')).rejects.toThrow();
     });
   });
-});
 
+  describe('ratesForRegion / recommendedQtl (shared with the farmer registry)', () => {
+    it('uses the region\'s NSIS rates and accepts the registry name NPSB for NPS_B', async () => {
+      soilRepo.findOne.mockResolvedValue({ regionId: 'REG-AMHARA', recommendedNpsbKgHa: 110, recommendedUreaKgHa: 130 });
+      const rates = await service.ratesForRegion('REG-AMHARA');
+      expect(service.recommendedQtl(rates, 'NPSB', 10)).toBe(11);
+      expect(service.recommendedQtl(rates, 'NPS_B', 10)).toBe(11);
+      expect(service.recommendedQtl(rates, 'UREA', 10)).toBe(13);
+    });
+
+    it('falls back to the defaults without a region or profile', async () => {
+      const rates = await service.ratesForRegion(null);
+      expect(soilRepo.findOne).not.toHaveBeenCalled();
+      expect(service.recommendedQtl(rates, 'UREA', 2)).toBe(2.4);
+      expect(service.recommendedQtl(rates, 'OTHER', 2)).toBe(2);
+    });
+  });
+});

@@ -182,6 +182,10 @@ export class UploadDocumentDto {
   @IsOptional() @IsString() @MaxLength(20) farmId?: string;
 }
 
+export class RemoveDocumentDto {
+  @ApiProperty({ example: 'Wrong photo taken' }) @IsString() @MinLength(3) @MaxLength(500) reason: string;
+}
+
 export class WithdrawConsentDto {
   @ApiProperty({ example: 'Farmer asked to remove the photo and ID copies' }) @IsString() @MinLength(3) @MaxLength(500) reason: string;
 }

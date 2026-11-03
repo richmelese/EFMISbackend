@@ -20,7 +20,7 @@ import { Farmer } from '../farmers/entities/farmer.entity';
 import { Farm } from '../farmers/entities/farm.entity';
 import { FarmerDemand } from '../farmers/entities/farmer-demand.entity';
 import { Season } from '../seasons/entities/season.entity';
-import { DemandSubmission, DemandSubmissionStatus } from './entities/demand-submission.entity';
+import { DemandSubmission, DemandSubmissionStatus, submissionId } from './entities/demand-submission.entity';
 import { DemandLine } from './entities/demand-line.entity';
 import { CreateDemandLineDto, CreateDemandSubmissionDto } from './dto/create-demand-submission.dto';
 import { UpdateDemandSubmissionDto } from './dto/update-demand-submission.dto';
@@ -220,9 +220,7 @@ export class DemandService implements OnModuleInit {
         // Replace lines
         await m.getRepository(DemandLine).delete({ submissionId: submission.id });
       } else {
-        const yearPart = season.year || 2026;
-        const farmerSuffix = farmer.id.replace(/^FARM-\d{4}-/, '');
-        const id = `SUB-${yearPart}-${farmerSuffix}`;
+        const id = submissionId(season.id, farmer.id);
 
         submission = m.getRepository(DemandSubmission).create({
           id,
@@ -258,28 +256,8 @@ export class DemandService implements OnModuleInit {
 
       await m.getRepository(DemandLine).save(lineEntities);
 
-      // Keep farmer_demands in sync for farmer profile views and dashboard anomaly queries
-      try {
-        const fdRepo = m.getRepository(FarmerDemand);
-        if (typeof fdRepo.delete === 'function') {
-          await fdRepo.delete({ farmerId: farmer.id });
-          const fdEntities = normalizedLines.map(l => {
-            const lineStatus = evalResult.lineFlags[l.fertilizerType]?.length > 0 ? 'FLAGGED_ANOMALY' : 'PENDING_REVIEW';
-            return fdRepo.create({
-              farmerId: farmer.id,
-              type: l.fertilizerType === 'NPS_B' ? 'NPSB' : l.fertilizerType,
-              requestedQtl: l.requestedQtl,
-              recommendedQtl: l.recommendedQtl,
-              approvedQtl: null,
-              status: lineStatus,
-              reviewComment: null
-            });
-          });
-          await fdRepo.save(fdEntities);
-        }
-      } catch (err: any) {
-        this.logger.warn(`Failed to sync farmer_demands: ${err?.message}`);
-      }
+      // farmer_demands holds the current season's lines (kebele review, totals, profile); other seasons leave it alone
+      await this.syncCurrentDemand(farmer.id, season.id, normalizedLines, evalResult.lineFlags, m);
 
       if (status === 'SUBMITTED') {
         await this.handleSubmissionWorkflow(submission!, farmer, m, user);
@@ -357,28 +335,8 @@ export class DemandService implements OnModuleInit {
         );
         await m.getRepository(DemandLine).save(lines);
 
-        // Keep farmer_demands in sync for farmer profile views and dashboard anomaly queries
-        try {
-          const fdRepo = m.getRepository(FarmerDemand);
-          if (typeof fdRepo.delete === 'function') {
-            await fdRepo.delete({ farmerId: farmer.id });
-            const fdEntities = normalizedLines.map(l => {
-              const lineStatus = evalResult.lineFlags[l.fertilizerType]?.length > 0 ? 'FLAGGED_ANOMALY' : 'PENDING_REVIEW';
-              return fdRepo.create({
-                farmerId: farmer.id,
-                type: l.fertilizerType === 'NPS_B' ? 'NPSB' : l.fertilizerType,
-                requestedQtl: l.requestedQtl,
-                recommendedQtl: l.recommendedQtl,
-                approvedQtl: null,
-                status: lineStatus,
-                reviewComment: null
-              });
-            });
-            await fdRepo.save(fdEntities);
-          }
-        } catch (err: any) {
-          this.logger.warn(`Failed to sync farmer_demands on update: ${err?.message}`);
-        }
+        // farmer_demands holds the current season's lines (kebele review, totals, profile); other seasons leave it alone
+        await this.syncCurrentDemand(farmer.id, sub.seasonId, normalizedLines, evalResult.lineFlags, m);
       }
 
       if (sub.status === 'SUBMITTED') {
@@ -443,6 +401,53 @@ export class DemandService implements OnModuleInit {
       },
       m
     );
+  }
+
+  /**
+   * Keep farmer_demands (one row per fertilizer type) equal to the farmer's request for the current season. A request
+   * for another season (a draft cloned ahead, an old season) does not touch it.
+   */
+  private async syncCurrentDemand(
+    farmerId: string,
+    seasonId: string,
+    lines: Array<{ fertilizerType: string; requestedQtl: number; recommendedQtl: number; approvedQtl?: number | null }>,
+    lineFlags: Record<string, unknown[] | undefined>,
+    m: EntityManager
+  ): Promise<void> {
+    const season = await m.getRepository(Season).findOne({ where: { id: seasonId } });
+    if (!season?.isCurrent) return;
+    const fdRepo = m.getRepository(FarmerDemand);
+    await fdRepo.delete({ farmerId });
+    if (!lines.length) return;
+    await fdRepo.save(
+      lines.map(l =>
+        fdRepo.create({
+          farmerId,
+          type: l.fertilizerType === 'NPS_B' ? 'NPSB' : l.fertilizerType,
+          requestedQtl: l.requestedQtl,
+          recommendedQtl: l.recommendedQtl,
+          approvedQtl: l.approvedQtl ?? null,
+          status: lineFlags[l.fertilizerType]?.length ? 'FLAGGED_ANOMALY' : 'PENDING_REVIEW',
+          reviewComment: null
+        })
+      )
+    );
+  }
+
+  /** Delete a draft request (never submitted); a submitted request goes through review instead. */
+  async deleteDraft(user: AuthUser, id: string): Promise<{ deleted: true; id: string }> {
+    const sub = await this.submissionsRepo.findOne({ where: { id }, relations: ['farmer'] });
+    if (!sub) throw Errors.notFound('Demand submission');
+    const unitRef = await this.adminUnits.unitRef(sub.adminUnitId);
+    if (unitRef) assertInScope(user, unitRef, 'delete demand submission');
+    if (sub.status !== 'DRAFT') throw Errors.conflict('Only a draft request can be deleted');
+    await this.ds.transaction(async m => {
+      await m.getRepository(DemandLine).delete({ submissionId: sub.id });
+      await m.getRepository(DemandSubmission).delete({ id: sub.id });
+      await this.syncCurrentDemand(sub.farmerId, sub.seasonId, [], {}, m);
+      await this.audit.record(user, 'DEMAND_DRAFT_DELETED', sub.farmerId, { submissionId: sub.id, seasonId: sub.seasonId }, { unitId: sub.adminUnitId }, m);
+    });
+    return { deleted: true, id: sub.id };
   }
 
   /**

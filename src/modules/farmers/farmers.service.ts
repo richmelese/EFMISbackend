@@ -6,7 +6,8 @@ import { Brackets, DataSource, EntityManager, In, Not, Repository } from 'typeor
 import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
-import { DemandSubmission } from '../demand/entities/demand-submission.entity';
+import { RecommendationService } from '../demand/recommendation.service';
+import { DemandSubmission, submissionId } from '../demand/entities/demand-submission.entity';
 import { DemandLine } from '../demand/entities/demand-line.entity';
 import { Season } from '../seasons/entities/season.entity';
 import {
@@ -110,7 +111,8 @@ export class FarmersService {
     private readonly notifications: NotificationsService,
     private readonly workflow: WorkflowService,
     private readonly verification: FarmerVerificationService,
-    private readonly hierarchy: HierarchyService
+    private readonly hierarchy: HierarchyService,
+    private readonly recommendations: RecommendationService
   ) {}
 
   // ------------------------------------------------------------------ rules
@@ -125,8 +127,12 @@ export class FarmersService {
     return s?.byRegion?.[regionId] ?? s?.default ?? RULES.defaultMaxFarmSizeHa;
   }
 
-  recommendedQtl(type: string, farmSizeHa: number): number {
-    return round((RULES.recommendedQtlPerHa[type] ?? 1) * farmSizeHa, 2);
+  /**
+   * Recommended quintals of a fertilizer for an area, at the NSIS soil-based rate of the region (REQ-1.5-001); the same
+   * calculation as seasonal demand (RecommendationService), so every screen shows one recommendation.
+   */
+  async recommendedQtl(type: string, farmSizeHa: number, regionId: string | null): Promise<number> {
+    return this.recommendations.recommendedQtl(await this.recommendations.ratesForRegion(regionId), type, farmSizeHa);
   }
 
   /** REQ-1.1-007: classify a demand line against the agronomic recommendation. */
@@ -244,7 +250,8 @@ export class FarmersService {
 
   private async activeSeasonName(farmerId: string): Promise<string> {
     const row = await this.ds.query(
-      `SELECT coalesce(s.name, ds.season_id) as season FROM demand_submissions ds LEFT JOIN seasons s ON s.id = ds.season_id WHERE ds.farmer_id = $1 ORDER BY ds.created_at DESC LIMIT 1`,
+      `SELECT coalesce(s.name, ds.season_id) as season FROM demand_submissions ds LEFT JOIN seasons s ON s.id = ds.season_id
+       WHERE ds.farmer_id = $1 ORDER BY coalesce(s.is_current, false) DESC, ds.created_at DESC LIMIT 1`,
       [farmerId]
     );
     if (row[0]?.season) return row[0].season;
@@ -263,7 +270,7 @@ export class FarmersService {
          FROM demand_submissions ds
          LEFT JOIN seasons s ON s.id = ds.season_id
          WHERE ds.farmer_id = ANY($1)
-         ORDER BY ds.farmer_id, ds.created_at DESC`,
+         ORDER BY ds.farmer_id, coalesce(s.is_current, false) DESC, ds.created_at DESC`,
         [ids]
       );
       for (const r of sRows) seasonMap.set(r.farmer_id, r.season);
@@ -339,11 +346,17 @@ export class FarmersService {
     return this.manyToFrontend(await qb.getMany());
   }
 
-  async recommendation(farmSizeHa: unknown) {
+  /** Recommendation preview for the registration form: an area in a kebele (its region's soil rates). */
+  async recommendation(farmSizeHa: unknown, kebeleId?: string) {
     const ha = Number(farmSizeHa) || 0;
+    const regionId = kebeleId ? (await this.kebelePlace(kebeleId)).regionId : null;
+    const rates = await this.recommendations.ratesForRegion(regionId);
     return {
       farmSizeHa: ha,
-      recommendedQtl: Object.fromEntries(Object.keys(RULES.recommendedQtlPerHa).map(t => [t, this.recommendedQtl(t, ha)])),
+      regionId,
+      recommendedQtl: Object.fromEntries(
+        Object.keys(rates).map(t => [t === 'NPS_B' ? 'NPSB' : t, this.recommendations.recommendedQtl(rates, t, ha)])
+      ),
       anomalyThresholdPct: await this.anomalyThreshold()
     };
   }
@@ -525,8 +538,9 @@ export class FarmersService {
     const demandInput = input.demands && input.demands.length
       ? input.demands
       : [{ type: 'NPSB', requestedQtl: input.reqNpsb }, { type: 'UREA', requestedQtl: input.reqUrea }].filter(d => d.requestedQtl !== undefined && d.requestedQtl !== null);
+    const rates = await this.recommendations.ratesForRegion(k.regionId);
     const lines = demandInput.map(d => {
-      const recommended = this.recommendedQtl(d.type, input.farmSizeHa);
+      const recommended = this.recommendations.recommendedQtl(rates, d.type, input.farmSizeHa);
       const requested = Number(d.requestedQtl);
       return { type: d.type, requestedQtl: round(requested), recommendedQtl: recommended, approvedQtl: null, status: this.classifyDemand(requested, recommended, threshold) };
     });
@@ -574,8 +588,7 @@ export class FarmersService {
           where: [{ name: season }, { id: season }]
         });
         const seasonId = seasonRow?.id || 'MEHER-2026';
-        const yearPart = seasonRow?.year || new Date().getFullYear();
-        const subId = `SUB-${yearPart}-${id.replace(/^FARM-\d{4}-/, '')}`;
+        const subId = submissionId(seasonId, id);
         const totalReq = round(lines.reduce((s, l) => s + l.requestedQtl, 0));
         const totalRec = round(lines.reduce((s, l) => s + l.recommendedQtl, 0));
         await m.getRepository(DemandSubmission).insert({
@@ -698,10 +711,12 @@ export class FarmersService {
    */
   private async refreshDemands(farmerId: string, m: EntityManager, lines?: Array<{ type: string; requestedQtl: number }>): Promise<void> {
     const area = round((await this.farmsOf([farmerId], m)).get(farmerId)!.reduce((s, x) => s + x.sizeHa, 0));
+    const farmer = await m.getRepository(Farmer).findOne({ where: { id: farmerId }, select: ['id', 'regionId'] });
+    const rates = await this.recommendations.ratesForRegion(farmer?.regionId);
     const current = lines || (await this.demandsOf(farmerId, m)).map(d => ({ type: d.type, requestedQtl: d.requestedQtl }));
     const threshold = await this.anomalyThreshold();
     for (const d of current) {
-      const rec = this.recommendedQtl(d.type, area);
+      const rec = this.recommendations.recommendedQtl(rates, d.type, area);
       await m.query(
         `INSERT INTO farmer_demands (farmer_id, type, requested_qtl, recommended_qtl, approved_qtl, status) VALUES ($1, $2, $3, $4, NULL, $5)
          ON CONFLICT (farmer_id, type) DO UPDATE SET requested_qtl = EXCLUDED.requested_qtl, recommended_qtl = EXCLUDED.recommended_qtl,
