@@ -43,6 +43,7 @@ const EXEMPT: Record<string, string> = {
   'POST /api/quota/procurement-requests/{id}/status': 'po:acknowledge, EABC',
   'GET /api/meta': 'system metadata, no unit data',
   'GET /api/audit/actions': 'action names only, no entries',
+  'POST /api/demand/escalations/process': 'system SLA job over every pending request; returns counts only',
   'GET /api/audit/verify': 'chain status only (valid, entry count, head hash), no entry content',
   // alerts: lifecycle actions are alerts:manage (national roles), who see every alert
   ...Object.fromEntries(['assign', 'resolve', 'close', 'reopen', 'snooze', 'toggle'].flatMap(a => [
@@ -258,6 +259,9 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       outOfScope(await t.call('post', `/farmers/${ADAMA_FARMER}/documents`, tok.DA_KOKA).field('docType', 'PHOTO').field('consent', 'true')
         .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'x.jpg', contentType: 'image/jpeg' }));
     },
+    'POST /api/farmers/{id}/documents/{docId}/remove': async () => {
+      outOfScope(await api('post', `/farmers/${ADAMA_FARMER}/documents/${rec.doc}/remove`, 'DA_KOKA').send({ reason: 'Scope test removal' }));
+    },
     'POST /api/farmers/{id}/consent/withdraw': async () => {
       outOfScope(await api('post', `/farmers/${ADAMA_FARMER}/consent/withdraw`, 'DA_KOKA').send({ reason: 'Scope test withdrawal' }));
     },
@@ -345,6 +349,9 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
         farmerId: ADAMA_FARMER
       }));
     },
+    'DELETE /api/demand/submissions/{id}': async () => {
+      outOfScope(await api('delete', `/demand/submissions/${rec.adamaSubmission}`, 'DA_KOKA'));
+    },
     'PATCH /api/demand/submissions/{id}': async () => {
       outOfScope(await api('patch', `/demand/submissions/${rec.adamaSubmission}`, 'DA_KOKA').send({
         notes: 'Attacked by wrong unit'
@@ -352,29 +359,36 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     },
 
     // ---------------------------------------------------------------- kebele review
-    'GET /api/kebele/queue': async () => {
-      const koka = (await api('get', '/kebele/queue', 'KOKA')).body;
-      expect(koka.farmers.length).toBeGreaterThan(0);
-      expect(koka.farmers.every((f: any) => f.kebeleId === 'KEB-04')).toBe(true);
+    'GET /api/reviews/kebele/queue': async () => {
+      const wonji = (await api('get', '/reviews/kebele/queue', 'WONJI')).body;
+      expect(wonji.some((s: any) => s.id === rec.adamaSubmission)).toBe(true);
+      const koka = (await api('get', '/reviews/kebele/queue', 'KOKA')).body;
+      expect(koka.filter((s: any) => s.adminUnitId === 'KEB-01')).toEqual([]);
+      // naming another kebele does not widen the queue
+      outOfScope(await api('get', '/reviews/kebele/queue?adminUnitId=KEB-01', 'KOKA'));
     },
-    'POST /api/kebele/farmers/{id}/approve': async () => {
-      outOfScope(await api('post', `/kebele/farmers/${ADAMA_FARMER}/approve`, 'KOKA').send({ pin: PIN }));
+    'GET /api/reviews/kebele/metrics': async () => {
+      outOfScope(await api('get', '/reviews/kebele/metrics?adminUnitId=KEB-01', 'KOKA'));
+      expect((await api('get', '/reviews/kebele/metrics?adminUnitId=KEB-01', 'WONJI')).status).toBe(200);
     },
-    'POST /api/kebele/farmers/{id}/reject': async () => {
-      outOfScope(await api('post', `/kebele/farmers/${ADAMA_FARMER}/reject`, 'KOKA').send({ pin: PIN, reason: 'Scope test' }));
+    'GET /api/reviews/kebele/submissions/{id}': async () => {
+      outOfScope(await api('get', `/reviews/kebele/submissions/${rec.adamaSubmission}`, 'KOKA'));
+      expect((await api('get', `/reviews/kebele/submissions/${rec.adamaSubmission}`, 'WONJI')).status).toBe(200);
     },
-    'POST /api/kebele/farmers/{id}/request-revision': async () => {
-      outOfScope(await api('post', `/kebele/farmers/${ADAMA_FARMER}/request-revision`, 'KOKA').send({ pin: PIN, comments: 'Scope test' }));
+    'POST /api/reviews/kebele/submissions/{id}/review': async () => {
+      outOfScope(await api('post', `/reviews/kebele/submissions/${rec.adamaSubmission}/review`, 'KOKA').send({ action: 'APPROVE', pin: PIN }));
+      outOfScope(await api('post', `/reviews/kebele/submissions/${rec.adamaSubmission}/review`, 'KOKA')
+        .send({ action: 'REJECT', pin: PIN, comments: 'Scope test' }));
     },
-    'POST /api/kebele/farmers/{id}/partial': async () => {
-      outOfScope(await api('post', `/kebele/farmers/${ADAMA_FARMER}/partial`, 'KOKA')
-        .send({ pin: PIN, approve: [{ type: 'NPSB' }], revise: [{ type: 'UREA', comment: 'Scope test' }] }));
-    },
-    'POST /api/kebele/bulk': async () => {
-      const before = (await api('get', `/farmers/${ADAMA_FARMER}`, 'ADAMA')).body.approvalLevel;
-      const r = await api('post', '/kebele/bulk', 'KOKA').send({ pin: PIN, action: 'REJECT', reason: 'Scope test', farmerIds: [ADAMA_FARMER] });
+    'POST /api/reviews/kebele/submissions/bulk-review': async () => {
+      outOfScope(await api('post', '/reviews/kebele/submissions/bulk-review', 'KOKA').send({
+        action: 'APPROVE', pin: PIN, targetAdminUnitId: 'KEB-01', targetSeasonId: 'MEHER-2026', submissionIds: [rec.adamaSubmission]
+      }));
+      // the Koka officer's own kebele as target still cannot carry a Wonji submission
+      const r = await api('post', '/reviews/kebele/submissions/bulk-review', 'KOKA').send({
+        action: 'REJECT', pin: PIN, commonComments: 'Scope test', targetAdminUnitId: 'KEB-04', targetSeasonId: 'MEHER-2026', submissionIds: [rec.adamaSubmission]
+      });
       expect(r.status).toBe(400);
-      expect((await api('get', `/farmers/${ADAMA_FARMER}`, 'ADAMA')).body.approvalLevel).toBe(before);
     },
 
     // ---------------------------------------------------------------- woreda & zone review

@@ -15,6 +15,12 @@ process.env.SIGNATURE_SECRET = 'efmis-e2e-signature-secret';
 process.env.REDIS_URL = ''; // inline jobs + in-memory hot state: deterministic tests
 process.env.TRACCAR_URL = ''; // never poll a real GPS platform from tests
 process.env.TRACCAR_WEBHOOK_SECRET = 'e2e-traccar-secret';
+// Document quality checks at their production defaults, whatever a developer's .env relaxes them to
+process.env.DOC_MIN_WIDTH = '800';
+process.env.DOC_MIN_HEIGHT = '600';
+process.env.DOC_MIN_BRIGHTNESS = '40';
+process.env.DOC_MAX_BRIGHTNESS = '225';
+process.env.DOC_MIN_SHARPNESS = '40';
 // File storage: the same MinIO as development, but separate test buckets (emptied by startTestApi)
 process.env.MINIO_ENDPOINT = process.env.TEST_MINIO_ENDPOINT || process.env.MINIO_ENDPOINT || 'localhost';
 process.env.MINIO_PORT = process.env.TEST_MINIO_PORT || process.env.MINIO_PORT || '59010';

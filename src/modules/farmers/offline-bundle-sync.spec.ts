@@ -18,9 +18,15 @@ describe('Offline Bundle Sync (Phase 3 Stage D)', () => {
     id: 'U-DA-01',
     role: 'DA',
     name: 'DA Bekele',
+    email: null,
     phone: '0911000001',
+    title: null,
+    preferredLanguage: 'en',
     adminUnitId: 'KEB-01',
     unitPath: 'ETH.OR.AD.KEB01',
+    regionId: null,
+    zoneId: null,
+    woredaId: null,
     kebeleId: 'KEB-01',
     permissions: ['farmers:create', 'farmers:update']
   };

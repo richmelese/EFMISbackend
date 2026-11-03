@@ -88,11 +88,11 @@ export class KebeleReviewService {
     }
 
     if (query?.adminUnitId) {
+      assertInScope(user, await this.adminUnits.unitRef(query.adminUnitId), 'admin_unit');
       qb.andWhere('ds.adminUnitId = :adminUnitId', { adminUnitId: query.adminUnitId });
-    } else {
-      const scope = scopeCondition(user, 'ds', 'adminUnitId');
-      qb.andWhere(scope.sql, scope.params);
     }
+    const scope = scopeCondition(user, 'ds', 'adminUnitId');
+    qb.andWhere(scope.sql, scope.params);
 
     qb.orderBy('ds.createdAt', 'DESC');
     const items = await qb.getMany();

@@ -1,4 +1,4 @@
-// File storage on MinIO (MINIO_STORAGE_PLAN.md): buckets, upload/download, duplicate block, rollback, write-once
+// File storage on MinIO (MINIO_STORAGE_PLAN.md): buckets, upload/download, repeated files, rollback, write-once
 // retention, refusing to start without MinIO, and the one-off import of the old local files.
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -85,12 +85,12 @@ describe('File storage on MinIO (e2e)', () => {
     await expect(storage.client.removeObject(storage.bucketName('FARMER_DOCUMENTS'), row.storage_key, { versionId: stat.versionId ?? undefined })).rejects.toThrow();
   });
 
-  it('the same file twice is refused (409) and nothing new is stored', async () => {
+  it('the same file twice is stored as two documents (AllowRepeatedDocumentFiles)', async () => {
     const buf = await photo();
     expect((await upload(buf)).status).toBe(201);
     const before = await ds.query(`SELECT count(*)::int AS n FROM farmer_documents WHERE farmer_id = $1`, [FARMER]);
-    expect((await upload(buf)).status).toBe(409);
-    expect((await ds.query(`SELECT count(*)::int AS n FROM farmer_documents WHERE farmer_id = $1`, [FARMER]))[0].n).toBe(before[0].n);
+    expect((await upload(buf)).status).toBe(201);
+    expect((await ds.query(`SELECT count(*)::int AS n FROM farmer_documents WHERE farmer_id = $1`, [FARMER]))[0].n).toBe(before[0].n + 1);
   });
 
   it('rollback: when the row cannot be saved, the uploaded object is removed again', async () => {

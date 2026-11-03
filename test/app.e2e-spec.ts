@@ -83,14 +83,14 @@ describe('EFMIS API (e2e)', () => {
       firstName: citizen.firstName, middleName: 'Kebede', lastName: 'Tadesse', faydaId: '123456789', phone: '0911223344', gender: citizen.gender, ageGroup: '36-45',
       householdSize: 6, educationLevel: 'Primary', primaryOccupation: 'Farming', cooperativeMember: true, cooperative: 'Wonji Farmers PC',
       landCertNumber: 'NRLAIS-OR-AD-99001-2025', farmSizeHa: 3.75, landTenure: 'Owner', irrigationAccess: true, irrigationType: 'River / Canal',
-      crops: ['Teff', 'Wheat'], targetCrop: 'Teff (White Grade 1)', reqNpsb: 7.5, reqUrea: 9.0, consent: true, gps: { lat: 8.5, lng: 39.27 }
+      crops: ['Teff', 'Wheat'], targetCrop: 'Teff (White Grade 1)', reqNpsb: 3.75, reqUrea: 4.5, consent: true, gps: { lat: 8.5, lng: 39.27 }
     };
     const r = await api('post', '/farmers', t.DA).send(body);
     expect(r.status).toBe(201);
     newFarmerId = r.body.id;
     expect(newFarmerId).toMatch(/^FARM-\d{4}-\d{5}$/);
     expect(r.body.faydaStatus).toBe('VERIFIED_ACTIVE');
-    expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(7.5);
+    expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(3.75); // 3.75 ha × 1.0 qtl/ha (RecommendationService default)
     expect(r.body.demands.every((d: any) => d.status === 'PENDING_REVIEW')).toBe(true);
 
     const { faydaId, ...noFayda } = body;
@@ -117,19 +117,25 @@ describe('EFMIS API (e2e)', () => {
     expect(again.body.results[0].status).toBe('ALREADY_SYNCED');
   });
 
-  it('kebele review: e-signature required, approve, bulk skips warnings, scope enforced', async () => {
-    const queue = await api('get', '/kebele/queue', t.KEBELE);
-    expect(queue.body.stats.pendingCount).toBeGreaterThanOrEqual(3);
-    expect((await api('post', `/kebele/farmers/${newFarmerId}/approve`, t.KEBELE).send({})).status).toBe(400);
-    expect((await api('post', `/kebele/farmers/${newFarmerId}/approve`, t.KEBELE).send({ pin: '0000' })).status).toBe(401);
-    const ok = await api('post', `/kebele/farmers/${newFarmerId}/approve`, t.KEBELE).send({ pin: PIN });
+  it('kebele review: e-signature required, approve, bulk review', async () => {
+    const queue = (await api('get', '/reviews/kebele/queue?seasonId=MEHER-2026', t.KEBELE)).body;
+    const sub = queue.find((s: any) => s.farmerId === newFarmerId);
+    expect(sub.status).toBe('SUBMITTED');
+    const review = (body: object) => api('post', `/reviews/kebele/submissions/${sub.id}/review`, t.KEBELE).send(body);
+    expect((await review({ action: 'APPROVE' })).status).toBe(400);
+    expect((await review({ action: 'APPROVE', pin: '0000' })).status).toBe(401);
+    const ok = await review({ action: 'APPROVE', pin: PIN });
     expect(ok.status).toBe(200);
-    expect(ok.body.farmer.approvalLevel).toBe('Kebele Approved • Forwarded to Woreda');
-    expect(ok.body.farmer.demands.every((d: any) => d.status === 'APPROVED')).toBe(true);
-    const bulk = await api('post', '/kebele/bulk', t.KEBELE).send({ pin: PIN, action: 'APPROVE', reason: 'Seasonal batch approval' });
+    expect(ok.body.status).toBe('KEBELE_APPROVED');
+    expect((await api('get', `/farmers/${newFarmerId}`, t.KEBELE)).body.approvalLevel).toBe('Kebele Approved • Forwarded to Woreda');
+    // the flagged request (registered with NPSB far above the recommendation) goes back to the DA in a batch
+    const flagged = queue.filter((s: any) => s.status === 'SUBMITTED' && s.adminUnitId === 'KEB-01' && s.qualityFlags.length > 0);
+    expect(flagged.length).toBeGreaterThan(0);
+    const bulk = await api('post', '/reviews/kebele/submissions/bulk-review', t.KEBELE).send({
+      action: 'REQUEST_REVISION', pin: PIN, commonComments: 'Check NPSB against the farm size', targetAdminUnitId: 'KEB-01', targetSeasonId: 'MEHER-2026',
+      submissionIds: flagged.map((s: any) => s.id)
+    });
     expect(bulk.status).toBe(200);
-    expect(bulk.body.skipped.some((s: any) => /DEMAND_ANOMALY/.test(s.reason))).toBe(true);
-    expect((await api('post', '/kebele/farmers/FARM-2026-04823/approve', t.KEBELE).send({ pin: PIN })).status).toBe(403);
   });
 
   it('woreda & zone review: justification, comments with mentions, approval cascade, scenario', async () => {

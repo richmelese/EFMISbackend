@@ -28,12 +28,15 @@ describe('DemandService (Phase 3 Stage C)', () => {
     email: 'da@lemat.et',
     phone: '0911001122',
     role: 'DA',
-    roles: ['DA'],
+    title: null,
+    preferredLanguage: 'en',
     adminUnitId: 'KEB-01',
     unitPath: 'ETH.OR.AD.KEB01',
+    regionId: null,
+    zoneId: null,
+    woredaId: null,
     kebeleId: 'KEB-01',
-    permissions: ['farmers:read', 'farmers:create', 'farmers:update'],
-    isSuperAdmin: false
+    permissions: ['farmers:read', 'farmers:create', 'farmers:update']
   };
 
   const testFarmer = {
