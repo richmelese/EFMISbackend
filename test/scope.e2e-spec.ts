@@ -469,9 +469,9 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       outOfScope(await api('get', '/aggregation/drilldown?level=REGION&id=REG-OROMIA', 'AMHARA'));
       // roll-up view of the areas above the user stays available
       expect((await api('get', '/aggregation/drilldown?level=ZONE&id=ZONE-OR-ESHEWA', 'ADAMA')).status).toBe(200);
-      // national level: field officers see only their own region (IMPLEMENTATION_ROADMAP §5 decision 4)
+      // national level: a field officer opens on their own unit, never the national total (IMPLEMENTATION_ROADMAP §5 decision 4)
       const amhara = (await api('get', '/aggregation/drilldown?level=NATIONAL', 'AMHARA')).body;
-      expect(amhara.children.map((c: any) => c.id)).toEqual(['REG-AMHARA']);
+      expect(amhara.unit.id).toBe('REG-AMHARA');
       expect((await api('get', '/aggregation/drilldown?level=NATIONAL', 'MOA')).body.children).toHaveLength(7);
     },
     'GET /api/aggregation/export': async () => {

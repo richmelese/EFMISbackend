@@ -187,7 +187,10 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
     expect(national.children.find((c: any) => c.id === 'REG-OROMIA')).toMatchObject({ stage: 'ZONE_APPROVED', hasChildren: true });
 
     // a woreda officer sees their own branch only, at every level above them
-    expect((await ms(`/aggregation/drilldown?level=NATIONAL&seasonId=${SEASON}`, 'ADAMA')).children.map((c: any) => c.id)).toEqual(['REG-OROMIA']);
+    // … and opens on their own woreda, not the national total (which includes other regions)
+    const start = await ms(`/aggregation/drilldown?level=NATIONAL&seasonId=${SEASON}`, 'ADAMA');
+    expect(start.unit.id).toBe('WOR-OR-ADAMA');
+    expect(start.breadcrumb.map((b: any) => b.id)).toEqual(['ET', 'REG-OROMIA', 'ZONE-OR-ESHEWA', 'WOR-OR-ADAMA']);
     expect((await ms(`/aggregation/drilldown?level=ZONE&id=ZONE-OR-ESHEWA&seasonId=${SEASON}`, 'ADAMA')).children.map((c: any) => c.id)).toEqual(['WOR-OR-ADAMA']);
     const woreda = await ms(`/aggregation/drilldown?level=WOREDA&id=WOR-OR-ADAMA&seasonId=${SEASON}&stage=WOREDA_APPROVED`, 'ADAMA');
     expect(woreda.breadcrumb.map((b: any) => b.id)).toEqual(['ET', 'REG-OROMIA', 'ZONE-OR-ESHEWA', 'WOR-OR-ADAMA']);
@@ -210,7 +213,11 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
 
     // decision #4 and data segmentation
     expect((await api('get', `/aggregation/drilldown?level=WOREDA&id=WOR-OR-ADAMA`, 'LUME')).status).toBe(403);
-    expect((await api('get', `/aggregation/drilldown?level=NATIONAL`, 'AMHARA')).body.children.map((c: any) => c.id)).toEqual(['REG-AMHARA']);
+    const amhara = (await api('get', `/aggregation/drilldown?level=NATIONAL`, 'AMHARA')).body; // a regional officer opens on the region
+    expect(amhara.unit.id).toBe('REG-AMHARA');
+    expect(amhara.children.every((c: any) => c.id.startsWith('ZONE-AM-'))).toBe(true);
+    // and cannot open another region's woreda
+    expect((await api('get', `/aggregation/drilldown?level=WOREDA&id=WOR-OR-ADAMA`, 'AMHARA')).status).toBe(403);
   });
 
   it('every drill-down level exports as Excel, CSV and PDF with its details; the Excel matches the screen', async () => {

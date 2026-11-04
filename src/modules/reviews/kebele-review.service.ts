@@ -45,7 +45,7 @@ type ReviewAction = 'APPROVE' | 'PARTIAL_APPROVE' | 'REQUEST_REVISION' | 'REJECT
 
 /** Farmer approval level after a kebele decision (values listed on the Farmer entity). */
 const FARMER_LEVEL_AFTER: Record<ReviewAction, string> = {
-  APPROVE: 'Kebele Approved • Forwarded to Woreda',
+  APPROVE: 'Kebele Approved',
   PARTIAL_APPROVE: 'Partially Approved • Revision Requested',
   REQUEST_REVISION: 'Returned for Revision',
   REJECT: 'Rejected by Kebele'

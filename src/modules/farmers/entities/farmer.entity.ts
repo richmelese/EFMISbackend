@@ -16,7 +16,7 @@ import type { DemandSubmission } from "../../demand/entities/demand-submission.e
  * Farmer registry record (REQ-1.1-001): identity, contact and location; land lives in `farms`.
  * Season, approval and demand fields stay here until Phase 3 moves them to demand submissions (one record per farmer
  * per season until then).
- * approvalLevel values: 'Pending Kebele Review' | 'Kebele Approved • Forwarded to Woreda' | 'Returned for Revision' |
+ * approvalLevel values: 'Pending Kebele Review' | 'Kebele Approved' | 'Returned for Revision' |
  * 'Rejected by Kebele' | 'Partially Approved • Revision Requested' | 'Woreda Approved' | 'Zone Approved' | 'Region Approved'
  */
 @Entity("farmers")

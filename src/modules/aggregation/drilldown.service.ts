@@ -8,7 +8,7 @@ import {
   exportRowCount, renderTableExport, TABLE_EXPORT_LIMITS, TABLE_EXPORT_TYPES, type ExportDocument, type TableExportFormat
 } from '../../common/utils/table-export';
 import { Errors } from '../../common/utils/errors';
-import { assertInScope, assertUnitVisible, isNational, pathWithin, unitVisible } from '../../common/utils/scope';
+import { assertInScope, assertUnitVisible, isNational, pathWithin, scopeUnitId, unitVisible } from '../../common/utils/scope';
 import { COUNTRY_UNIT_ID } from '../admin-units/admin-unit-backfill';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
@@ -33,8 +33,8 @@ const levelOf = (u: AdminUnit) => (u.type === 'COUNTRY' ? 'NATIONAL' : u.type);
  * Drill-down National → Region → Zone → Woreda → Kebele → Farmer (REQ-INT-006, REQ-1.2-002) read from demand_totals
  * only (the child units from admin_units); the farmer level reads the season's demand lines. A unit is visible when it
  * is inside the user's area or contains it (roll-up view); the farmer level needs the kebele inside the user's area.
- * Children outside the user's branch are left out, so field roles see only their own region at national level
- * (decision #4). Quantities in quintals and MT (decision P4).
+ * Children outside the user's branch are left out, and a field role opens on its own unit rather than the national
+ * total (decision #4: other regions' totals are for national roles). Quantities in quintals and MT (decision P4).
  */
 @Injectable()
 export class DrilldownService {
@@ -86,10 +86,21 @@ export class DrilldownService {
     };
   }
 
+  /**
+   * The unit a drill-down opens on. National: the country for national roles; a field role opens on its own unit
+   * instead (decision #4: the national total would include other regions' figures).
+   */
+  private startUnit(user: AuthUser, q: DrilldownQueryDto): string {
+    if (q.level && q.level !== 'NATIONAL') {
+      if (!q.id) throw Errors.badRequest('id is required below NATIONAL level');
+      return q.id;
+    }
+    if (isNational(user)) return COUNTRY_UNIT_ID;
+    return (user.adminUnitId !== undefined ? user.adminUnitId : scopeUnitId(user.role, user)) ?? COUNTRY_UNIT_ID;
+  }
+
   async drilldown(user: AuthUser, q: DrilldownQueryDto, farmerPageSize?: number): Promise<DrilldownDto> {
-    const national = !q.level || q.level === 'NATIONAL';
-    if (!national && !q.id) throw Errors.badRequest('id is required below NATIONAL level');
-    const unit = await this.adminUnits.byId(national ? COUNTRY_UNIT_ID : q.id!);
+    const unit = await this.adminUnits.byId(this.startUnit(user, q));
     const ref = await this.adminUnits.unitRef(unit);
     if (unit.type === 'KEBELE') assertInScope(user, ref, 'kebele');
     else if (unit.id !== COUNTRY_UNIT_ID) assertUnitVisible(user, ref);

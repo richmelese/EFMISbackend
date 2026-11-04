@@ -66,7 +66,7 @@ export const ACTIVE_REVIEW_STATUSES: PackageStatus[] = ['OPEN', 'HELD', 'DISPUTE
 const PACKAGE_WORKFLOWS = new Set(PACKAGE_REVIEW_WORKFLOWS.map(w => w.name));
 
 /** Farmer approval level (registry status, regional submission) once their request's package reaches a level. */
-const KEBELE_APPROVED_LEVEL = 'Kebele Approved • Forwarded to Woreda';
+const KEBELE_APPROVED_LEVEL = 'Kebele Approved';
 const WOREDA_APPROVED_LEVEL = 'Woreda Approved';
 const ZONE_APPROVED_LEVEL = 'Zone Approved';
 

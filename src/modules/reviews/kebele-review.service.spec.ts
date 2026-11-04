@@ -222,7 +222,7 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
     it('moves the farmer on with the decision on the current season\'s request', async () => {
       mockSubmissionsRepo.findOne.mockResolvedValue({ ...mockSubmission, season: { ...testSeason, isCurrent: true } });
       await service.review(testUser, 'SUB-2026-001', { action: 'APPROVE', pin: '1234' });
-      expect(mockFarmersRepo.update).toHaveBeenCalledWith({ id: 'FARM-001' }, { approvalLevel: 'Kebele Approved • Forwarded to Woreda' });
+      expect(mockFarmersRepo.update).toHaveBeenCalledWith({ id: 'FARM-001' }, { approvalLevel: 'Kebele Approved' });
 
       mockFarmersRepo.update.mockClear();
       mockSubmissionsRepo.findOne.mockResolvedValue({ ...mockSubmission, season: { ...testSeason, isCurrent: true } });

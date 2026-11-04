@@ -127,7 +127,7 @@ describe('EFMIS API (e2e)', () => {
     const ok = await review({ action: 'APPROVE', pin: PIN });
     expect(ok.status).toBe(200);
     expect(ok.body.status).toBe('KEBELE_APPROVED');
-    expect((await api('get', `/farmers/${newFarmerId}`, t.KEBELE)).body.approvalLevel).toBe('Kebele Approved • Forwarded to Woreda');
+    expect((await api('get', `/farmers/${newFarmerId}`, t.KEBELE)).body.approvalLevel).toBe('Kebele Approved');
     // the flagged request (registered with NPSB far above the recommendation) goes back to the DA in a batch
     const flagged = queue.filter((s: any) => s.status === 'SUBMITTED' && s.adminUnitId === 'KEB-01' && s.qualityFlags.length > 0);
     expect(flagged.length).toBeGreaterThan(0);
