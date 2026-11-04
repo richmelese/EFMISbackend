@@ -9,7 +9,6 @@ import { NotificationsService } from '../notifications/notifications.service';
 
 export const COMMENT_SCOPES = ['WOREDA', 'ZONE', 'REGION', 'KEBELE', 'FTWG', 'ALERT', 'QUOTA_REQUEST', 'DOCUMENT'] as const;
 
-/** Collaboration threads with @mentions (mentioned users are notified). */
 @Injectable()
 export class CommentsService {
   constructor(
@@ -18,7 +17,6 @@ export class CommentsService {
     private readonly notifications: NotificationsService
   ) {}
 
-  /** Frontend shape used by the WoredaZoneReview notes: { author, text, time } */
   toFrontend(c: Comment) {
     const created = stamp(c.createdAt)!;
     return { id: c.id, author: c.authorName, text: c.text, time: created.slice(11, 16), createdAt: created, parentId: c.parentId, mentions: c.mentions || [] };
@@ -29,7 +27,6 @@ export class CommentsService {
     return rows.map(r => this.toFrontend(r));
   }
 
-  /** Same as `list`, batched for many scope ids in one query (avoids N+1 when listing many threads' comments). */
   async listByScopes(scopeType: string, scopeIds: string[]): Promise<Map<string, ReturnType<CommentsService['toFrontend']>[]>> {
     const map = new Map<string, ReturnType<CommentsService['toFrontend']>[]>();
     if (!scopeIds.length) return map;

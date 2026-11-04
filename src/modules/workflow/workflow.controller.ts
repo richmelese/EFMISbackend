@@ -5,10 +5,6 @@ import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { AvailableActionDto, WorkflowActDto, WorkflowCaseDetailDto, WorkflowCaseDto, WorkflowEntityQueryDto, WorkflowHistoryEntryDto } from './dto/workflow.dto';
 import { WorkflowService } from './workflow.service';
 
-/**
- * Shared approval API used by the frontend's ApprovalActions / HistoryTimeline. Permissions are per action (from the
- * workflow definition), so routes only require a signed-in user; scope is checked on every case.
- */
 @ApiTags('Workflow')
 @ApiBearerAuth()
 @Controller('workflow')

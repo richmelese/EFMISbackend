@@ -1,13 +1,11 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 
-/** FTWG collaborative review session (REQ-1.3-003). status: OPEN | CLOSED */
 @Entity('ftwg_sessions')
 export class FtwgSession {
   @PrimaryColumn({ type: 'varchar', length: 60 }) id: string;
   @Column({ type: 'varchar', length: 240 }) title: string;
   @Column({ type: 'text', nullable: true }) agenda: string | null;
   @Column({ type: 'varchar', length: 10, default: 'OPEN' }) status: string;
-  /** Votes cast before EFMIS (carried in from the seeded session) */
   @Column({ type: 'int', default: 0 }) baseInFavor: number;
   @Column({ type: 'int', default: 0 }) baseOpposed: number;
   @Column({ type: 'int', default: 0 }) baseAbstain: number;
@@ -16,7 +14,6 @@ export class FtwgSession {
   @Column({ type: 'timestamptz', nullable: true }) closedAt: Date | null;
 }
 
-/** One vote per member per session. vote: FAVOR | OPPOSE | ABSTAIN */
 @Entity('ftwg_votes')
 export class FtwgVote {
   @PrimaryColumn({ type: 'varchar', length: 60 }) sessionId: string;
@@ -26,7 +23,6 @@ export class FtwgVote {
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }
 
-/** status: OPEN | IN_PROGRESS | DONE */
 @Entity('ftwg_action_items')
 @Index(['sessionId'])
 export class FtwgActionItem {

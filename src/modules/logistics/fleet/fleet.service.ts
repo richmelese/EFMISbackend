@@ -19,11 +19,6 @@ export type Connectivity = 'ONLINE' | 'STALE' | 'OFFLINE' | 'NEVER_SEEN';
 const iso = (d: Date | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
 const isUniqueViolation = (e: any) => e?.code === '23505' || e?.driverError?.code === '23505';
 
-/**
- * Fleet: vehicle types, trucks, truck eligibility & availability (Logistics doc §8, §8.1).
- * Operational status (ACTIVE/MAINTENANCE/OUT_OF_SERVICE), availability (AVAILABLE/RESERVED/ON_TRIP) and GPS connectivity are
- * three independent dimensions — GPS_OFFLINE is telemetry and never changes the operational status (§5.4).
- */
 @Injectable()
 export class FleetService {
   private readonly logger = new Logger('Fleet');
@@ -41,11 +36,7 @@ export class FleetService {
     private readonly audit: AuditService
   ) {}
 
-  // =====================================================================================================
-  // Thresholds & connectivity
-  // =====================================================================================================
 
-  /** Runtime thresholds (settings 'logisticsThresholds'), cached for 30 s. Also refreshes the cache used by connectivityOf(). */
   async thresholds(force = false): Promise<LogisticsThresholds> {
     if (!force && this.thresholdCache && Date.now() - this.thresholdCache.at < 30_000) return this.thresholdCache.value;
     try {
@@ -58,7 +49,6 @@ export class FleetService {
     }
   }
 
-  /** Telemetry connectivity derived from lastSeenAt (thresholds from settings 'logisticsThresholds', cached). */
   connectivityOf(lastSeenAt: Date | null): Connectivity {
     if (!lastSeenAt) return 'NEVER_SEEN';
     const th = this.thresholdCache?.value ?? DEFAULT_LOGISTICS_THRESHOLDS;
@@ -68,10 +58,6 @@ export class FleetService {
     return 'OFFLINE';
   }
 
-  /**
-   * Effective device connectivity: the worse of the value derived from lastSeenAt and the stored value (set by the
-   * stale/offline job or by a GPS-platform "deviceOffline" event). A new accepted position resets the stored value to ONLINE.
-   */
   deviceConnectivity(d: GpsDevice): Connectivity {
     const derived = this.connectivityOf(d.lastSeenAt);
     if (derived === 'NEVER_SEEN') return derived;
@@ -79,7 +65,6 @@ export class FleetService {
     return (rank[d.connectivity] ?? 0) > rank[derived] ? (d.connectivity as Connectivity) : derived;
   }
 
-  /** SQL fragment equivalent to deviceConnectivity() for device alias `a` (requires fresh thresholds). */
   connectivitySql(a: string, value: string, th: LogisticsThresholds): { sql: string; params: Record<string, unknown> } {
     const params = { staleBefore: new Date(Date.now() - th.gpsStaleMinutes * 60_000), offlineBefore: new Date(Date.now() - th.gpsOfflineMinutes * 60_000) };
     switch (value) {
@@ -94,9 +79,6 @@ export class FleetService {
     }
   }
 
-  // =====================================================================================================
-  // Frontend shapes
-  // =====================================================================================================
 
   vehicleTypeToFrontend(v: VehicleType) {
     return {
@@ -105,7 +87,6 @@ export class FleetService {
     };
   }
 
-  /** Device summary embedded in truck payloads — never includes IMEI/SIM. */
   private deviceSummary(d: GpsDevice) {
     return {
       id: d.id, provider: d.provider, providerDeviceId: d.providerDeviceId, model: d.model, deviceStatus: d.deviceStatus,
@@ -131,10 +112,6 @@ export class FleetService {
     };
   }
 
-  /**
-   * Contract (LOGISTICS.md). opts.device / opts.vehicleType are embedded when given (undefined = not loaded → null).
-   * opts.currentTrip (extension) embeds the active trip summary.
-   */
   truckToFrontend(t: Truck, opts: { device?: GpsDevice | null; vehicleType?: VehicleType | null; currentTrip?: Trip | null } = {}): any {
     const device = opts.device ?? null;
     return {
@@ -160,7 +137,6 @@ export class FleetService {
     };
   }
 
-  /** Contract (LOGISTICS.md). IMEI / SIM masked (last 4 digits) unless sensitive (devices:manage). */
   deviceToFrontend(d: GpsDevice, opts: { sensitive?: boolean; truck?: Truck | null } = {}): any {
     const mask = (v: string | null) => (v ? (opts.sensitive ? v : `${'*'.repeat(Math.max(v.length - 4, 0))}${v.slice(-4)}`) : null);
     return {
@@ -181,7 +157,6 @@ export class FleetService {
     };
   }
 
-  /** Batch-loads devices, vehicle types and active trips for a set of trucks. */
   async decorateTrucks(list: Truck[]): Promise<any[]> {
     if (!list.length) return [];
     await this.thresholds();
@@ -198,11 +173,7 @@ export class FleetService {
     return list.map(t => this.truckToFrontend(t, { device: devBy.get(t.id) ?? null, vehicleType: typeBy.get(t.vehicleTypeId) ?? null, currentTrip: tripBy.get(t.id) ?? null }));
   }
 
-  // =====================================================================================================
-  // Scoping (DRIVER → own active trip truck; WAREHOUSE_OPERATOR → trucks on trips to/from their warehouse)
-  // =====================================================================================================
 
-  /** Truck ids the user may see; null = all (fleet-wide roles). */
   async visibleTruckIds(user: AuthUser): Promise<string[] | null> {
     if (FLEET_WIDE_ROLES.includes(user.role)) return null;
     if (user.role === Role.DRIVER) {
@@ -230,9 +201,6 @@ export class FleetService {
     if (visible !== null && !visible.includes(truckId)) throw Errors.forbidden('This truck is outside your logistics scope');
   }
 
-  // =====================================================================================================
-  // Vehicle types
-  // =====================================================================================================
 
   async listVehicleTypes(q: VehicleTypeListQuery): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
@@ -279,9 +247,6 @@ export class FleetService {
     return this.vehicleTypeToFrontend(saved);
   }
 
-  // =====================================================================================================
-  // Trucks
-  // =====================================================================================================
 
   async listTrucks(q: TruckListQuery): Promise<Paged<any>> {
     const th = await this.thresholds();
@@ -381,7 +346,6 @@ export class FleetService {
     }
   }
 
-  /** Operational status (ACTIVE | MAINTENANCE | OUT_OF_SERVICE). Not allowed to leave service while the truck is on a trip. */
   async setOperationalStatus(user: AuthUser, id: string, dto: TruckStatusDto, ctx: RequestContext) {
     const saved = await this.ds.transaction(async m => {
       const repo = m.getRepository(Truck);
@@ -403,7 +367,6 @@ export class FleetService {
     return (await this.decorateTrucks([saved]))[0];
   }
 
-  /** Location history: newest first, keyset cursor (nextCursor) or page/pageSize (max 1000). */
   async locationHistory(truckId: string, q: LocationHistoryQuery) {
     if (!(await this.trucks.exist({ where: { id: truckId } }))) throw Errors.notFound('Truck');
     const pageSize = Math.min(Math.max(q.pageSize || 200, 1), 1000);
@@ -445,9 +408,6 @@ export class FleetService {
     };
   }
 
-  // =====================================================================================================
-  // Cross-module contract
-  // =====================================================================================================
 
   async checkTruckEligibility(
     truckId: string,
@@ -460,7 +420,6 @@ export class FleetService {
     if (!t) return { eligible: false, reasons: ['Truck not found'] };
     const reasons: string[] = [];
     if (t.operationalStatus !== 'ACTIVE') reasons.push(`Truck operational status is ${t.operationalStatus} (must be ACTIVE)`);
-    // When re-validating a trip (reassignment), the truck being RESERVED/ON_TRIP for that same trip is not a conflict.
     const heldByExcluded = !!ctx.excludeTripId && ['RESERVED', 'ON_TRIP'].includes(t.availabilityStatus) &&
       await m.getRepository(Trip).exist({ where: { id: ctx.excludeTripId, truckId, status: In(ACTIVE_TRIP_STATES) } });
     if (t.availabilityStatus !== 'AVAILABLE' && !heldByExcluded) reasons.push(`Truck availability is ${t.availabilityStatus} (must be AVAILABLE)`);
@@ -489,7 +448,6 @@ export class FleetService {
     return { eligible: reasons.length === 0, reasons };
   }
 
-  /** Assignment modal: every non-retired truck split into eligible / ineligible (with reasons) for the given load. */
   async eligibleTrucks(q: { quantity: number; cargoType?: string; requiresTracking?: string; excludeTripId?: string }) {
     const requiresTracking = q.requiresTracking !== 'false';
     const { items } = await this.listTrucks({ pageSize: 200 } as TruckListQuery);
@@ -500,12 +458,10 @@ export class FleetService {
       if (res.eligible) eligible.push(t);
       else ineligible.push({ truck: t, reasons: res.reasons });
     }
-    // Smallest sufficient truck first: keeps big trucks free for big loads.
     eligible.sort((a, b) => a.capacityValue - b.capacityValue);
     return { quantity: Number(q.quantity), cargoType: q.cargoType ?? null, requiresTracking, eligible, ineligible };
   }
 
-  /** Availability (AVAILABLE | RESERVED | ON_TRIP). Publishes nothing — callers publish trip events. */
   async setAvailability(truckId: string, status: 'AVAILABLE' | 'RESERVED' | 'ON_TRIP', manager?: EntityManager): Promise<void> {
     if (!(TRUCK_AVAILABILITY as readonly string[]).includes(status)) throw Errors.badRequest(`Invalid truck availability ${status}`);
     const res = await (manager ?? this.ds.manager).getRepository(Truck).update({ id: truckId }, { availabilityStatus: status });

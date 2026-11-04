@@ -12,18 +12,9 @@ import { OutboxMessage } from './entities/outbox-message.entity';
 import { backoffMs, ChannelAdapter, DEFAULT_MAX_ATTEMPTS, OutboxChannel, OutboxMessageInput, OutboxProblem } from './outbox.types';
 
 const QUEUE = 'outbox';
-/** A claimed message is invisible to other relays for this long (crash safety: it is retried afterwards). */
 const LEASE_MS = 5 * 60_000;
 const BATCH = 100;
 
-/**
- * Transactional outbox (architecture rule 4). Producers call `enqueue(msg, m)` inside their business transaction, so
- * a message exists exactly when the change commits. A relay claims due rows and delivers them through the channel's
- * adapter with exponential back-off, then DEAD after maxAttempts (OutboxProblem event → alert, per channel per day).
- *  - REDIS_URL set   → the relay hands claimed ids to a BullMQ worker (concurrency, multiple API instances).
- *  - REDIS_URL empty → the relay delivers inline (dev, tests).
- * The relay polls every OUTBOX_POLL_MS (default 5000; 0 disables; off under NODE_ENV=test — tests call drain()).
- */
 @Injectable()
 export class OutboxService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Outbox');
@@ -64,7 +55,6 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
     this.connection?.disconnect();
   }
 
-  /** Replace a channel's provider (the EMAIL / SMS / PUSH stubs, or add WEBHOOK / EXTERNAL_API). */
   registerAdapter(adapter: ChannelAdapter): void {
     this.adapters.set(adapter.channel, adapter);
   }
@@ -73,9 +63,7 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
     return this.adapters.get(channel);
   }
 
-  // ------------------------------------------------------------------ produce
 
-  /** Call inside the business transaction. A message with an already used dedupeKey is ignored (returns null). */
   async enqueue(msg: OutboxMessageInput, m: EntityManager): Promise<string | null> {
     const id = shortId('OBX');
     const res = await m.createQueryBuilder().insert().into(OutboxMessage).values({
@@ -85,15 +73,12 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
     return res.raw?.length ? id : null;
   }
 
-  /** The receiving system confirmed a sent message (webhook callback, API acknowledgement, delivery report). */
   async ack(id: string, m?: EntityManager): Promise<void> {
     const r = await (m ? m.getRepository(OutboxMessage) : this.repo).update({ id, status: 'SENT' }, { status: 'ACKED', ackedAt: new Date() });
     if (!r.affected) throw Errors.conflict(`Outbox message ${id} is not awaiting acknowledgement`);
   }
 
-  // ------------------------------------------------------------------ relay
 
-  /** Claims due messages and delivers them (inline) or hands them to the worker (BullMQ). Returns how many were claimed. */
   async drain(): Promise<number> {
     if (this.draining) return 0;
     this.draining = true;
@@ -115,7 +100,6 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** One delivery attempt for a claimed message. */
   async deliver(id: string): Promise<void> {
     const msg = await this.repo.findOne({ where: { id } });
     if (!msg || !['PENDING', 'FAILED'].includes(msg.status)) return;
@@ -144,7 +128,6 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Sent messages whose acknowledgement is overdue: one alert per channel per day. Called by the scheduler. */
   async checkAckOverdue(now = new Date()): Promise<number> {
     const overdue = await this.repo.find({ where: { status: 'SENT', ackDueAt: LessThan(now) }, take: 1000 });
     const byChannel = new Map<OutboxChannel, OutboxMessage[]>();

@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { Server } from 'socket.io';
 
-/** WebSocket event contract (Logistics doc §16). */
 export type RealtimeEventType =
   | 'truck.location.updated'
   | 'truck.device.status_changed'
@@ -22,7 +21,6 @@ export interface RealtimeEntities {
   tripId?: string | null;
   shipmentIds?: string[];
   driverId?: string | null;
-  /** Warehouses involved (origin/destination) — lets WAREHOUSE_OPERATOR sockets receive their events */
   warehouseIds?: string[];
   deviceId?: string | null;
   geofenceId?: string | null;
@@ -38,7 +36,6 @@ export interface RealtimeEnvelope<T = unknown> {
   payload: T;
 }
 
-/** Room naming. Fleet-wide roles join FLEET_ROOM; everyone else only gets entity rooms they are authorised for. */
 export const FLEET_ROOM = 'fleet:all';
 export const rooms = {
   truck: (id: string) => `truck:${id}`,
@@ -48,15 +45,10 @@ export const rooms = {
   warehouse: (id: string) => `warehouse:${id}`
 };
 
-/**
- * Publishes logistics events to authorised WebSocket rooms only (never broadcast to every client).
- * Works without a server attached (e.g. in scripts) — events are then dropped after logging at debug level.
- */
 @Injectable()
 export class RealtimeService {
   private readonly logger = new Logger('Realtime');
   private server: Server | null = null;
-  /** Recent events kept for tests/diagnostics */
   readonly recent: RealtimeEnvelope[] = [];
 
   attach(server: Server) {
@@ -74,7 +66,6 @@ export class RealtimeService {
     if (entities.driverId) target.add(rooms.driver(entities.driverId));
     for (const s of entities.shipmentIds || []) target.add(rooms.shipment(s));
     for (const w of entities.warehouseIds || []) target.add(rooms.warehouse(w));
-    // socket.io de-duplicates delivery to a socket that is in several of the target rooms
     this.server.to([...target]).emit(eventType, envelope);
     return envelope;
   }

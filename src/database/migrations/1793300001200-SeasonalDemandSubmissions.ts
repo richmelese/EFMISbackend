@@ -1,14 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 3 Stage A (REQ-1.1-001, REQ-1.1-006, REQ-1.2-001): Seasonal Demand Capture schema & migration.
- *
- * - Decouples seasonal demand from the farmer's permanent identity.
- * - Creates `demand_submissions` (one per farmer per season) and `demand_lines` (per fertilizer type).
- * - Migrates existing rows from `farmer_demands` and `farmers.season`.
- * - Drops flat `season` column from `farmers` after verifying backfill row counts.
- *   (`approval_level` stays on `farmers` until Phase 4-6 migrates each review tier to workflow).
- */
 export class SeasonalDemandSubmissions1793300001200 implements MigrationInterface {
   name = 'SeasonalDemandSubmissions1793300001200';
 
@@ -61,7 +52,6 @@ export class SeasonalDemandSubmissions1793300001200 implements MigrationInterfac
     await q.query(`CREATE INDEX "idx_demand_lines_submission_id" ON "demand_lines" ("submission_id")`);
     await q.query(`CREATE UNIQUE INDEX "uq_demand_lines_submission_type" ON "demand_lines" ("submission_id", "fertilizer_type")`);
 
-    // Backfill existing demand lines from farmer_demands + farmers
     await q.query(`
       INSERT INTO "demand_submissions" (
         "id", "farmer_id", "season_id", "admin_unit_id", "status", "quality_flags", "notes",
@@ -133,7 +123,6 @@ export class SeasonalDemandSubmissions1793300001200 implements MigrationInterfac
       throw new Error(`Demand backfill mismatch: ${JSON.stringify(counts)}`);
     }
 
-    // Drop legacy flat season column from farmers
     await q.query(`ALTER TABLE "farmers" DROP COLUMN "season"`);
   }
 

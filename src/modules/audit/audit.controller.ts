@@ -16,16 +16,11 @@ import {
   ChainVerificationDto
 } from './dto/audit.dto';
 
-/** Labels of the filters written into an export file. */
 const FILTER_LABELS: Array<[keyof AuditFilterDto, string]> = [
   ['userId', 'User id'], ['user', 'User'], ['action', 'Action'], ['target', 'Target'], ['role', 'Role'], ['unitId', 'Unit'],
   ['includeSubunits', 'Include sub-units'], ['source', 'Source'], ['from', 'From'], ['to', 'To'], ['q', 'Search']
 ];
 
-/**
- * The audit trail for auditors (REQ-1.7-002): search, export, dashboard and chain verification. Entries are limited
- * to the reader's area: national roles see everything, others their unit's subtree.
- */
 @ApiTags('Audit Trail (REQ-1.7-002)')
 @ApiBearerAuth()
 @Controller('audit')

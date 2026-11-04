@@ -40,10 +40,7 @@ export class LotsCustodyIncidentsDecimals1791982843897 implements MigrationInter
         await queryRunner.query(`ALTER TABLE "trucks" ALTER COLUMN "capacity_value" TYPE numeric(14,3) USING round("capacity_value"::numeric, 3)`);
         await queryRunner.query(`CREATE INDEX "IDX_15d35401837a9343c5910605e3" ON "inventory_transactions" ("lot_id") `);
         await queryRunner.query(`CREATE UNIQUE INDEX "IDX_aafa92b6c823d62ba9f8280780" ON "shipments" ("waybill_number") WHERE waybill_number IS NOT NULL`);
-        // Waybill numbers issued at dispatch: WB-<year>-<n>
         await queryRunner.query(`CREATE SEQUENCE IF NOT EXISTS "waybill_number_seq" START 1`);
-        // Existing stock becomes one PASSED opening lot per warehouse × product, with open reservations and in-transit
-        // loads attached, so every later movement is lot-tracked (same SQL as src/modules/logistics/warehouses/lot-backfill.ts).
         await queryRunner.query(`INSERT INTO inventory_lots (warehouse_id, product_id, lot_number, qc_status, on_hand_quantity, reserved_quantity)
           SELECT b.warehouse_id, b.product_id, 'OPENING-' || w.code || '-' || p.sku, 'PASSED', b.on_hand_quantity, b.reserved_quantity
             FROM inventory_balances b JOIN warehouses w ON w.id = b.warehouse_id JOIN products p ON p.id = b.product_id

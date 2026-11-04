@@ -6,9 +6,7 @@ import { RequestContext } from '../../common/types/auth-user';
 import { AppError } from '../../common/utils/errors';
 import { UserSession } from './entities/user-session.entity';
 
-/** Only one activity write per session per this many milliseconds (the idle check needs minutes, not seconds). */
 const TOUCH_EVERY_MS = 30_000;
-/** Ended sessions are kept this long for "my sessions" / support, then purged (the audit log keeps sign-ins for good). */
 const KEEP_ENDED_DAYS = 90;
 
 export interface SessionView {
@@ -22,10 +20,6 @@ export interface SessionView {
   current: boolean;
 }
 
-/**
- * Server-side sessions (REQ-1.7-001): every token belongs to a session row, so sessions can be listed, limited per
- * user, ended one by one and timed out after inactivity. Owner of `user_sessions`.
- */
 @Injectable()
 export class SessionsService {
   constructor(
@@ -37,12 +31,10 @@ export class SessionsService {
     return this.config.get<number>('sessionIdleMinutes', 15) * 60_000;
   }
 
-  /** Active = not revoked, not expired and used within the idle window. */
   private activeWhere(userId: string) {
     return { userId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()), lastActivityAt: MoreThan(new Date(Date.now() - this.idleMs)) };
   }
 
-  /** Opens a session; when the user is at the limit, their least recently used sessions end (SESSION_LIMIT). */
   async create(id: string, userId: string, method: string, expiresAt: Date, ctx: RequestContext): Promise<{ ended: string[] }> {
     const max = Math.max(1, this.config.get<number>('sessionMaxPerUser', 3));
     const active = await this.repo.find({ where: this.activeWhere(userId), order: { lastActivityAt: 'ASC' } });
@@ -56,10 +48,6 @@ export class SessionsService {
     return { ended };
   }
 
-  /**
-   * Request-time check: 401 when the session is unknown, ended or idle too long (an idle session is ended on the spot).
-   * `activity` = the request is a user action (state change or activity ping) and extends the idle window.
-   */
   async check(id: string, activity: boolean): Promise<void> {
     const s = await this.repo.findOne({ where: { id } });
     if (!s || s.revokedAt) throw new AppError(401, 'TOKEN_REVOKED', 'Session has been signed out');
@@ -74,7 +62,6 @@ export class SessionsService {
     }
   }
 
-  /** Socket check: the session behind a realtime ticket must still be active (no activity recorded). */
   async isActive(id: string | undefined): Promise<boolean> {
     if (!id) return false;
     const s = await this.repo.findOne({ where: { id } });
@@ -95,7 +82,6 @@ export class SessionsService {
     }));
   }
 
-  /** Ends one of the user's own sessions; false when it is not theirs or already ended. */
   async revokeOwn(userId: string, id: string, reason = 'REVOKED_BY_USER'): Promise<boolean> {
     const r = await this.repo.update({ id, userId, revokedAt: IsNull() }, { revokedAt: new Date(), revokedReason: reason });
     return !!r.affected;
@@ -105,7 +91,6 @@ export class SessionsService {
     for (const id of ids) await this.repo.update({ id, revokedAt: IsNull() }, { revokedAt: new Date(), revokedReason: reason });
   }
 
-  /** Ends every session of a user (optionally keeping one); returns how many ended. */
   async revokeAllForUser(userId: string, reason: string, exceptId?: string, m?: EntityManager): Promise<number> {
     const qb = (m ?? this.repo.manager).createQueryBuilder().update(UserSession).set({ revokedAt: () => 'now()', revokedReason: reason })
       .where('user_id = :userId AND revoked_at IS NULL', { userId });
@@ -113,7 +98,6 @@ export class SessionsService {
     return (await qb.execute()).affected ?? 0;
   }
 
-  /** Housekeeping: drop sessions ended or expired long ago. */
   async purge(): Promise<void> {
     await this.repo.delete({ expiresAt: LessThan(new Date(Date.now() - KEEP_ENDED_DAYS * 864e5)) });
   }

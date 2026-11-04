@@ -1,5 +1,3 @@
-// Copies files from the retired local storage folders into MinIO (MINIO_STORAGE_PLAN.md §4). Run once per
-// environment after the MinioStorage migration; idempotent. The only place in src/ that still reads local files.
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -9,9 +7,7 @@ import { StorageBucket } from '../modules/storage/storage.types';
 import { sha256 } from '../common/utils/helpers';
 
 export interface ImportOptions {
-  /** old UPLOAD_DIR (farmer documents: <dir>/<farmerId>/<file>) */
   uploadDir: string;
-  /** old PROOF_STORAGE_DIR (driver-documents/<file>, proof-of-delivery/<file>) */
   privateDir: string;
   dryRun: boolean;
 }
@@ -31,10 +27,6 @@ interface Row {
   sha256: string;
   mimeType: string;
   oldPath: string;
-  /**
-   * How the stored hash was computed: delivery proofs hash the base64 text; farmer documents did too until Phase 2
-   * Stage C, and hash the bytes since (documents:rehash), so both are accepted for them.
-   */
   hash: (buf: Buffer) => string | string[];
 }
 

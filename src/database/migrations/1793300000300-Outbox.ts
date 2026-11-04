@@ -1,6 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Stage B5: transactional outbox for outgoing messages (sent with retries by the outbox relay / BullMQ worker). */
 export class Outbox1793300000300 implements MigrationInterface {
   name = 'Outbox1793300000300';
 

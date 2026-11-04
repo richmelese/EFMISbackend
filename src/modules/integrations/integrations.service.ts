@@ -23,10 +23,6 @@ import { EcxPriceDto, QualityInspectionDto, TenderFeedDto, TruckPingDto, VesselF
 
 const defined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
-/**
- * Integration framework (Section 3): read-only partner dashboards (REQ-INT-001..004) and the inbound feed endpoints
- * used by the source institutions (EABC, ECAE, ESLSE, GPS platforms, ECX). Feeds that cross a threshold raise alerts.
- */
 @Injectable()
 export class IntegrationsService {
   constructor(
@@ -51,7 +47,6 @@ export class IntegrationsService {
     private readonly realtime: RealtimeService
   ) {}
 
-  // ---------------- Mappers (frontend EFMIS_DATA shapes; withMeta adds updatedAt) ----------------
   tenderOut(t: Tender, withMeta = true) {
     return {
       tenderNo: t.tenderNo, description: t.description, stage: t.stage, deadline: t.deadline, budgetAllocatedETB: t.budgetAllocatedEtb,
@@ -68,7 +63,6 @@ export class IntegrationsService {
     };
   }
 
-  /** gpsFleet item from LogisticsViewService (+ updatedAt "YYYY-MM-DD HH:mm:ss" for the unversioned EFMIS API). */
   private fleetItemOut(item: any) {
     return { ...item, updatedAt: item.lastUpdate ? stamp(new Date(item.lastUpdate)) : null };
   }
@@ -85,7 +79,6 @@ export class IntegrationsService {
     return (await this.inspections.find({ order: { inspectionDate: 'DESC' } })).map(r => r.data);
   }
 
-  // ---------------- REQ-INT-001 Procurement ----------------
   async procurement() {
     const pos = await this.purchaseOrders.find({ order: { createdAt: 'DESC' } });
     const tenders = await this.tenders.find({ order: { deadline: 'ASC' } });
@@ -145,7 +138,6 @@ export class IntegrationsService {
     });
   }
 
-  // ---------------- REQ-INT-002 Quality ----------------
   async quality() {
     const inspections = await this.inspectionsData();
     const summary = await this.settings.get<any>('qualitySummary', {});
@@ -160,14 +152,12 @@ export class IntegrationsService {
     };
   }
 
-  /** Returns null when no certificate matches (controller answers 404 { valid:false, message }). */
   async verifyCoc(code: string) {
     const row = (await this.inspections.find()).map(r => r.data).find((i: any) => i.cocNumber === code || i.qrVerificationCode === code);
     if (!row) return null;
     return { valid: row.verdict === 'PASSED_CONFORMITY', verdict: row.verdict, cocNumber: row.cocNumber, product: row.product, supplier: row.supplier, inspectionDate: row.inspectionDate, labLocation: row.labLocation };
   }
 
-  /** ECAE lab result feed; a REJECTED_IMPOUNDED verdict raises a CRITICAL alert (PMO 4-hour SLA). `data` is the full payload incl. extra lab fields. */
   async recordInspection(user: AuthUser, data: QualityInspectionDto & Record<string, unknown>, ctx: RequestContext) {
     return this.ds.transaction(async m => {
       const repo = m.getRepository(QualityInspection);
@@ -193,8 +183,6 @@ export class IntegrationsService {
     });
   }
 
-  // ---------------- REQ-INT-003 Logistics ----------------
-  /** EFMIS gpsFleet items built from the logistics tables (trucks, active trips, drivers, shipments). */
   async fleet() {
     return (await this.logisticsView.gpsFleet()).map(i => this.fleetItemOut(i));
   }
@@ -203,7 +191,6 @@ export class IntegrationsService {
     return (await this.logisticsView.warehouseUtilization()).map(w => this.warehouseItemOut(w));
   }
 
-  /** Regional readers see warehouses of their own region plus national hubs (no region). */
   async logistics(user: AuthUser, paginateFleet: <T>(items: T[]) => T[]) {
     const summary = await this.settings.get<any>('logisticsSummary', {});
     const fleet = await this.fleet();
@@ -219,10 +206,6 @@ export class IntegrationsService {
     };
   }
 
-  /**
-   * Partner GPS platform ping (~every 5 minutes). The truck is resolved by fleet code and the position goes through the
-   * logistics tracking pipeline (source PARTNER_FEED). stationaryHours >= 3 raises a theft/diversion alert (once per truck per hour).
-   */
   async truckPing(truckId: string, b: TruckPingDto) {
     const truck = await this.trucks.findOneBy({ fleetCode: truckId });
     if (!truck) throw Errors.notFound(`Truck ${truckId}`);
@@ -250,7 +233,6 @@ export class IntegrationsService {
     return this.fleetItemOut({ ...item, ingest: result ?? null });
   }
 
-  /** Product used to reconcile a partner stock figure: explicit SKU, else the largest balance in the warehouse, else NPSB. */
   private async feedProduct(m: EntityManager, warehouseId: string, sku?: string): Promise<Product> {
     const products = m.getRepository(Product);
     if (sku) {
@@ -264,11 +246,6 @@ export class IntegrationsService {
     return p;
   }
 
-  /**
-   * Partner warehouse stock feed for a registered logistics warehouse (resolved by name): updates capacity, reconciles
-   * currentStockMT through an ADJUSTMENT on the inventory ledger, audited; utilisation >= 80% raises a HIGH alert
-   * (once per warehouse per day).
-   */
   async warehouseFeed(user: AuthUser, name: string, b: WarehouseFeedDto, ctx: RequestContext) {
     if (b.capacityMT === undefined && b.currentStockMT === undefined) throw Errors.unprocessable('capacityMT or currentStockMT is required');
     const warehouseId = await this.ds.transaction(async m => {
@@ -286,7 +263,6 @@ export class IntegrationsService {
         const diff = round(b.currentStockMT - before.onHand, 3);
         if (Math.abs(diff) >= 0.001) {
           const product = await this.feedProduct(m, w.id, b.productSku);
-          // lot-tracked: increases go to the feed's lot, decreases come out first-expiry-first-out
           const ref = { type: 'FEED', id: w.code };
           const notes = 'Partner warehouse feed reconciliation';
           const moved = diff > 0
@@ -307,8 +283,6 @@ export class IntegrationsService {
     return this.warehouseItemOut(item);
   }
 
-  // ---------------- REQ-INT-004 Financials ----------------
-  /** National sales / repayment figures for every reader; arrears by region and farmer counts limited to the reader's area. */
   async financials(user: AuthUser) {
     const s = await this.settings.get<any>('financialSummary', {});
     const regions = visibleRows(user, await this.regions.find({ order: { creditArrearsEtb: 'DESC' } }), r => ({ regionId: r.id }));

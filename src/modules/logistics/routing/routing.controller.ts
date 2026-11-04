@@ -10,7 +10,6 @@ import {
 } from './dto/routing.dto';
 import { RoutingService } from './routing.service';
 
-/** Routes, checkpoints/milestones and road-based estimates (Logistics doc §12, §15). */
 @ApiTags('Logistics · Routes & Milestones')
 @ApiBearerAuth()
 @Controller({ path: 'routes', version: '1' })
@@ -79,7 +78,6 @@ export class RoutesController {
   }
 }
 
-/** Geofences: warehouse/depot/checkpoint/border/port/restricted zones (Logistics doc §12). */
 @ApiTags('Logistics · Geofences')
 @ApiBearerAuth()
 @Controller({ path: 'geofences', version: '1' })
@@ -122,10 +120,6 @@ export class GeofencesController {
   }
 }
 
-/**
- * Trip milestone progress and ETA. Only these two GET sub-routes of /trips belong to the routing module;
- * every other /api/v1/trips route is owned by the shipments module.
- */
 @ApiTags('Logistics · Routes & Milestones')
 @ApiBearerAuth()
 @Controller({ path: 'trips', version: '1' })

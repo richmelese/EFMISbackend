@@ -6,7 +6,6 @@ import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { CommentQueryDto, CreateCommentDto } from './dto/reviews.dto';
 import { ReviewsService } from './reviews.service';
 
-/** Comment threads on units and records; the woreda / zone review is under /reviews/packages (DemandPackagesController). */
 @ApiTags('Review comments (REQ-1.2-003)')
 @ApiBearerAuth()
 @Controller('reviews')

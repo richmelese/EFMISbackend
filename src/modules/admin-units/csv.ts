@@ -1,7 +1,3 @@
-/**
- * Minimal RFC 4180 CSV reader: comma separated, double-quoted fields may contain commas, quotes ("") and line breaks.
- * Accepts CRLF or LF and a UTF-8 byte-order mark (Excel exports).
- */
 export function parseCsv(text: string): string[][] {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const rows: string[][] = [];

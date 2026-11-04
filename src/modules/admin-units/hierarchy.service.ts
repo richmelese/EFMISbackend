@@ -19,10 +19,6 @@ export interface KebeleChain {
 
 export type UnitLevel = 'REGION' | 'ZONE' | 'WOREDA' | 'KEBELE';
 
-/**
- * Facade over the four legacy hierarchy tables (which still hold names, DA names, statuses and planning figures) and
- * `admin-units` (the unit tree used for scope). Existing callers keep working; new code uses AdminUnitsService.
- */
 @Injectable()
 export class HierarchyService {
   constructor(
@@ -42,7 +38,6 @@ export class HierarchyService {
     return { kebele, woreda, zone, region: zone.region };
   }
 
-  /** Parent chain (and admin_units path) for a unit of the given level; null when no such unit (used for scope checks). */
   async unitRef(level: UnitLevel, id: string): Promise<UnitRef | null> {
     const unit = await this.adminUnits.findById(id);
     return unit?.type === level ? this.adminUnits.unitRef(unit) : null;
@@ -68,7 +63,6 @@ export class HierarchyService {
     return out;
   }
 
-  /** Nested regions -> zones -> woredas -> kebeles exactly like EFMIS_DATA.regions */
   async nestedRegions(regionId?: string | null) {
     const regions = await this.regions.find({ where: regionId ? { id: regionId } : {}, order: { sort: 'ASC' } });
     const zones = await this.zones.find({ relations: { woredas: { kebeles: true } }, order: { sort: 'ASC' } });

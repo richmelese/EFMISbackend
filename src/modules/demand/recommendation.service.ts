@@ -12,11 +12,11 @@ import {
 } from './dto/recommendation-response.dto';
 
 export const DEFAULT_FERTILIZER_RATES_QTL_HA: Record<string, number> = {
-  NPS_B: 1.0,  // 100 kg/ha = 1.00 qtl/ha
-  UREA: 1.2,   // 120 kg/ha = 1.20 qtl/ha
-  DAP: 1.0,    // 100 kg/ha = 1.00 qtl/ha
-  NPS: 1.0,    // 100 kg/ha = 1.00 qtl/ha
-  NPK_ZN: 1.0  // 100 kg/ha = 1.00 qtl/ha
+  NPS_B: 1.0,
+  UREA: 1.2,
+  DAP: 1.0,
+  NPS: 1.0,
+  NPK_ZN: 1.0
 };
 
 @Injectable()
@@ -27,9 +27,6 @@ export class RecommendationService {
     @InjectRepository(NsisSoilProfile) private readonly soilRepo: Repository<NsisSoilProfile>
   ) {}
 
-  /**
-   * Derive fertilizer application rates per hectare (qtl/ha) for a given region and soil profile.
-   */
   resolveRates(regionId?: string | null, soilProfile?: NsisSoilProfile | null): Record<string, number> {
     const rates: Record<string, number> = { ...DEFAULT_FERTILIZER_RATES_QTL_HA };
 
@@ -45,21 +42,16 @@ export class RecommendationService {
     return rates;
   }
 
-  /** Rates (qtl/ha) for a region: its NSIS soil profile, or the defaults when the region has none. */
   async ratesForRegion(regionId?: string | null): Promise<Record<string, number>> {
     const soilProfile = regionId ? await this.soilRepo.findOne({ where: { regionId } }) : null;
     return this.resolveRates(regionId, soilProfile);
   }
 
-  /** Recommended quintals of one fertilizer for an area; accepts the farmer registry's names too (NPSB = NPS_B). */
   recommendedQtl(rates: Record<string, number>, fertilizerType: string, farmSizeHa: number): number {
     const key = fertilizerType === 'NPSB' ? 'NPS_B' : fertilizerType;
     return roundTo(Math.max(0, farmSizeHa) * (rates[key] ?? DEFAULT_FERTILIZER_RATES_QTL_HA[key] ?? 1), 2);
   }
 
-  /**
-   * Compute recommended quintals for a given farm size in hectares.
-   */
   calculateForSize(farmSizeHa: number, rates: Record<string, number>): FertilizerRecommendationItemDto[] {
     const normalizedSize = Math.max(0, farmSizeHa);
     return Object.entries(rates).map(([fertilizerType, ratePerHaQtl]) => ({
@@ -69,10 +61,6 @@ export class RecommendationService {
     }));
   }
 
-  /**
-   * Calculate personalized agronomic recommendations for a farmer based on active land holdings
-   * and regional soil deficiency rates.
-   */
   async calculateForFarmer(farmerId: string): Promise<AgronomicRecommendationDto> {
     const farmer = await this.farmersRepo.findOne({
       where: { id: farmerId, deleted: false }

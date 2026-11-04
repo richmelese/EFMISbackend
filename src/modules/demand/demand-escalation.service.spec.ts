@@ -74,7 +74,7 @@ describe('DemandEscalationService', () => {
         adminUnitId: 'KEB-001',
         farmer: { firstName: 'Abebe', lastName: 'Bikila' },
         adminUnit: { name: 'Gimbichu Central' },
-        submittedAt: new Date('2026-06-09T12:00:00Z'), // 1 day old
+        submittedAt: new Date('2026-06-09T12:00:00Z'),
         qualityFlags: []
       }
     ]);
@@ -98,7 +98,7 @@ describe('DemandEscalationService', () => {
         adminUnitId: 'KEB-001',
         farmer: { firstName: 'Hirut', lastName: 'Ayana' },
         adminUnit: { name: 'Gimbichu Central' },
-        submittedAt: new Date('2026-06-06T12:00:00Z'), // 4 days old
+        submittedAt: new Date('2026-06-06T12:00:00Z'),
         qualityFlags: []
       }
     ]);
@@ -125,7 +125,7 @@ describe('DemandEscalationService', () => {
       adminUnitId: 'KEB-001',
       farmer: { firstName: 'Dawit', lastName: 'Kebede' },
       adminUnit: { name: 'Gimbichu Central' },
-      submittedAt: new Date('2026-06-07T12:00:00Z'), // 8 days old
+      submittedAt: new Date('2026-06-07T12:00:00Z'),
       qualityFlags: []
     };
     mockSubmissionsRepo.find.mockResolvedValue([submission]);
@@ -136,7 +136,6 @@ describe('DemandEscalationService', () => {
     expect(summary.woredaEscalations).toBe(1);
     expect(summary.slaBreachedCount).toBe(1);
 
-    // Verified SLA_BREACHED flag added
     expect(mockSubmissionsRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({
         qualityFlags: expect.arrayContaining([
@@ -145,7 +144,6 @@ describe('DemandEscalationService', () => {
       })
     );
 
-    // Verified Woreda alert raised
     expect(mockAlerts.raise).toHaveBeenCalledWith(
       expect.objectContaining({
         severity: 'HIGH_ORANGE',
@@ -156,7 +154,6 @@ describe('DemandEscalationService', () => {
       })
     );
 
-    // Verified Woreda notified
     expect(mockNotifications.notify).toHaveBeenCalledWith(
       expect.objectContaining({
         role: Role.WOREDA,
@@ -174,7 +171,7 @@ describe('DemandEscalationService', () => {
         adminUnitId: 'KEB-001',
         farmer: { firstName: 'Chala', lastName: 'Geda' },
         adminUnit: { name: 'Gimbichu Central' },
-        submittedAt: new Date('2026-06-09T12:00:00Z'), // 11 days old
+        submittedAt: new Date('2026-06-09T12:00:00Z'),
         qualityFlags: [{ code: 'SLA_BREACHED', severity: 'WARNING' }]
       }
     ]);
@@ -208,7 +205,7 @@ describe('DemandEscalationService', () => {
         adminUnitId: 'KEB-001',
         farmer: { firstName: 'Fatuma', lastName: 'Robba' },
         adminUnit: { name: 'Gimbichu Central' },
-        submittedAt: new Date('2026-06-10T12:00:00Z'), // 15 days old
+        submittedAt: new Date('2026-06-10T12:00:00Z'),
         qualityFlags: [{ code: 'SLA_BREACHED', severity: 'WARNING' }]
       }
     ]);
@@ -236,7 +233,7 @@ describe('DemandEscalationService', () => {
 
   it('should not duplicate notifications if alert was already created (dedupe test)', async () => {
     const now = new Date('2026-06-18T12:00:00Z');
-    mockAlerts.raise.mockResolvedValue({ id: 'ALT-2026-0001', created: false }); // existing alert
+    mockAlerts.raise.mockResolvedValue({ id: 'ALT-2026-0001', created: false });
 
     mockSubmissionsRepo.find.mockResolvedValue([
       {
@@ -245,13 +242,13 @@ describe('DemandEscalationService', () => {
         adminUnitId: 'KEB-001',
         farmer: { firstName: 'Almaz', lastName: 'Ayana' },
         adminUnit: { name: 'Gimbichu Central' },
-        submittedAt: new Date('2026-06-10T12:00:00Z'), // 8 days old
+        submittedAt: new Date('2026-06-10T12:00:00Z'),
         qualityFlags: [{ code: 'SLA_BREACHED', severity: 'WARNING' }]
       }
     ]);
 
     const summary = await service.processEscalations(now);
-    expect(summary.woredaEscalations).toBe(0); // not incremented because created: false
+    expect(summary.woredaEscalations).toBe(0);
   });
 });
 

@@ -1,9 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/**
- * Audience of short-lived tickets for the realtime socket (/realtime). A ticket lets the browser open the socket
- * without holding the session token (which the portal keeps in an httpOnly cookie). The REST API rejects tickets.
- */
 export const REALTIME_TICKET_AUDIENCE = 'efmis-realtime';
 export const REALTIME_TICKET_TTL_SECONDS = 60;
 

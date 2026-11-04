@@ -11,28 +11,10 @@ import {
   NrlaisConnector,
 } from "./types";
 
-/**
- * Simulated national registries, used until the real API addresses are configured (MoA decision 6). Answers are
- * deterministic, so a demo or a test gets the same result every time. Besides a whole-service outage switch
- * (FAYDA_ / NRLAIS_ / ATI_SIMULATE_OUTAGE), these inputs give a fixed answer:
- *
- *   Fayda ID ending 0000            not found
- *   Fayda ID ending 5030            Fayda unavailable
- *   Fayda ID ending 9999            partial record (no date of birth, gender or national ID number)
- *   Fayda ID ending 7777            ATI: registered in another kebele
- *   Fayda ID ending 5555            ATI: registered in the kebele being registered in (pre-fills, links)
- *   Fayda ID ending 5031            ATI unavailable
- *   land certificate not NRLAIS-RR-WW-NNNNN-YYYY   not found in NRLAIS
- *   land certificate serial 50300   NRLAIS unavailable
- *
- * Every other well-formed ID is found, with a name derived from the ID. The seeded demo farmers have their own
- * records so that their Fayda data matches what was registered, and a few extra demo IDs have fixed people too.
- */
 
 const hash = (s: string) => crypto.createHash("sha256").update(s).digest();
 const pick = <T>(h: Buffer, arr: T[], i: number) => arr[h[i] % arr.length];
 
-/** The seeded demo farmers as Fayda knows them (same values as database/seeds/data/efmis-data.ts). */
 const KNOWN_CITIZENS: Record<string, Partial<FaydaRecord>> = {
   "FAN-9482-1049-3821": {
     firstName: "Girma",

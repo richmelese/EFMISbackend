@@ -22,7 +22,6 @@ export const DISCREPANCY_TYPES = ['LOADING_DISCREPANCY', 'DAMAGE', 'ADJUSTMENT']
 
 const isUniqueViolation = (e: unknown) => e instanceof QueryFailedError && (e as any).driverError?.code === '23505';
 
-/** Warehouses, products and the inventory ledger endpoints (Logistics doc §13, §15). */
 @Injectable()
 export class WarehousesService {
   constructor(
@@ -35,8 +34,6 @@ export class WarehousesService {
     private readonly audit: AuditService
   ) {}
 
-  // ---------------- scoping ----------------
-  /** WAREHOUSE_OPERATOR may only act on / read the inventory of user.warehouseId. */
   assertWarehouseAccess(user: AuthUser, warehouseId: string) {
     if (user.role === Role.WAREHOUSE_OPERATOR && user.warehouseId !== warehouseId) {
       throw Errors.forbidden('Warehouse operators can only access the inventory of their own warehouse');
@@ -47,7 +44,6 @@ export class WarehousesService {
     return FLEET_WIDE_ROLES.includes(user.role);
   }
 
-  // ---------------- mappers ----------------
   async warehouseToFrontend(w: Warehouse): Promise<any> {
     const t = await this.inventory.totals(w.id);
     return this.warehouseOut(w, t.onHand, t.reserved);
@@ -89,7 +85,6 @@ export class WarehousesService {
     return rows.map(r => this.txOut(r, { warehouses, products, lots }));
   }
 
-  // ---------------- warehouses ----------------
   async list(q: WarehouseQueryDto): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
     const qb = this.warehouses.createQueryBuilder('w');
@@ -189,7 +184,6 @@ export class WarehousesService {
     }
   }
 
-  /** Balances per product with onHand / reserved / available and the share of the warehouse capacity. */
   async inventoryOf(user: AuthUser, id: string) {
     this.assertWarehouseAccess(user, id);
     const w = await this.findOne(id);
@@ -202,7 +196,6 @@ export class WarehousesService {
         return {
           productId: b.productId, sku: p?.sku ?? null, productName: p?.name ?? null, unit: p?.unit ?? 'MT',
           onHand: round(b.onHandQuantity, 3), reserved: round(b.reservedQuantity, 3),
-          // usable = PASSED, unexpired lots; stock on quality hold / pending QC / expired is on hand but not available
           available: lotSummary.get(b.productId)?.available ?? 0, qualityBlocked: lotSummary.get(b.productId)?.qualityBlocked ?? 0,
           lots: lotSummary.get(b.productId)?.lots ?? 0,
           utilPercent: w.capacityMt > 0 ? round((b.onHandQuantity / w.capacityMt) * 100, 1) : 0, updatedAt: iso(b.updatedAt)
@@ -250,7 +243,6 @@ export class WarehousesService {
     return this.listTransactions(user, { ...q, warehouseId: id, type: DISCREPANCY_TYPES.join(',') });
   }
 
-  // ---------------- products ----------------
   async listProducts(q: ProductQueryDto): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
     const [rows, total] = await this.products.findAndCount({
@@ -277,7 +269,6 @@ export class WarehousesService {
     }
   }
 
-  // ---------------- ledger ----------------
   async listTransactions(user: AuthUser, q: InventoryTxQueryDto): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
     const qb = this.transactions.createQueryBuilder('t');
@@ -301,10 +292,6 @@ export class WarehousesService {
     return { items: await this.txPage(rows), total, page, pageSize };
   }
 
-  /**
-   * Manual ledger movement (receipt, adjustment, return, damage, transfer) — one DB transaction, row-locked balances, audited.
-   * TRANSFER locks both balances in a stable (warehouse id) order to avoid deadlocks with a concurrent reverse transfer.
-   */
   async postTransaction(user: AuthUser, dto: CreateInventoryTransactionDto, ctx: RequestContext) {
     this.assertWarehouseAccess(user, dto.warehouseId);
     if ((dto.type === 'ADJUSTMENT' || dto.type === 'DAMAGE') && !(dto.notes && dto.notes.trim().length >= 3)) {
@@ -345,7 +332,6 @@ export class WarehousesService {
           const dest = await m.getRepository(Warehouse).findOneBy({ id: dto.toWarehouseId! });
           if (!dest) throw Errors.notFound('Destination warehouse');
           const transferRef = { type: refType, id: dto.referenceId || `TRF-${Date.now().toString(36).toUpperCase()}` };
-          // Lock both product balances in a stable order (deadlock-free against a concurrent reverse transfer)
           for (const id of [source.id, dest.id].sort()) {
             await m.query('SELECT 1 FROM inventory_balances WHERE warehouse_id = $1 AND product_id = $2 FOR UPDATE', [id, product.id]);
           }
@@ -359,7 +345,6 @@ export class WarehousesService {
         default:
           throw Errors.unprocessable(`Unsupported manual transaction type ${dto.type}`);
       }
-      // The ledger rows this command wrote, for the response and the audit entry
       const txIds = moved.map(x => x.txId).filter((x): x is string => !!x);
       const out = await m.getRepository(InventoryTransaction).findBy({ id: In(txIds) });
       out.sort((a, b) => (a.type === 'TRANSFER_OUT' ? -1 : b.type === 'TRANSFER_OUT' ? 1 : 0));

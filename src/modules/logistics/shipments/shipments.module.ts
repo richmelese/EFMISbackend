@@ -20,11 +20,6 @@ import { ShipmentsService } from './shipments.service';
 import { TripsController } from './trips.controller';
 import { TripsService } from './trips.service';
 
-/**
- * Shipments, trips and deliveries (Logistics doc §5, §9, §10, §13).
- * Exports ShipmentsService, TripsService (systemTransition / activeTripForTruck / tripToFrontend) and DeliveriesService.
- * RoutingModule resolves TripsService lazily (ModuleRef) for systemTransition, so there is no module cycle.
- */
 @Module({
   imports: [
     TypeOrmModule.forFeature([Shipment, Trip, TripShipment, TripChecklist, TripEvent, Delivery, IdempotencyKey, ShipmentScanEvent, SecurityIncident]),
@@ -32,7 +27,6 @@ import { TripsService } from './trips.service';
     FleetModule,
     WarehousesModule,
     RoutingModule,
-    // proof-of-delivery uploads: memory storage, size limit from config, JPEG/PNG/PDF only
     MulterModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

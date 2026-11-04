@@ -15,7 +15,6 @@ class UpdateSettingDto {
   @IsString() @MinLength(5) justification: string;
 }
 
-/** Settings whose values are "configurable" per the spec. */
 const EDITABLE = ['anomalyThresholdPct', 'kebeleEscalationDays', 'quotaRequestDeadline', 'systemMetadata'];
 
 @ApiTags('Settings')
@@ -44,7 +43,6 @@ export class SettingsController {
     const old = await this.settings.get(key);
     const value = key === 'systemMetadata' ? { ...(old || {}), ...dto.value } : dto.value;
     await this.ds.transaction(async m => {
-      // The current season lives in `seasons`; systemMetadata.currentSeason is kept as its mirror.
       if (key === 'systemMetadata' && value.currentSeason && value.currentSeason !== old?.currentSeason) {
         await this.seasons.makeCurrent(value.currentSeason, m);
       }

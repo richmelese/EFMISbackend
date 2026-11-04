@@ -1,10 +1,5 @@
 import { Permission } from "./permissions";
 
-/**
- * Human-readable catalogue of every permission the code checks. Synced into the `permissions` table at startup
- * (RbacService); administrators grant these to roles in the database. Adding a permission = add it to PERMISSIONS
- * (default grants) and describe it here.
- */
 export const PERMISSION_CATALOG: Record<
   Permission,
   { group: string; description: string; sensitive?: boolean }
@@ -301,7 +296,6 @@ export const PERMISSION_CATALOG: Record<
   },
 };
 
-/** Names for the built-in roles (inserted when missing so a migrations-only production database is self-sufficient). */
 export const SYSTEM_ROLE_META: Record<
   string,
   { name: string; level: string; description: string }
@@ -415,10 +409,6 @@ export const SYSTEM_ROLE_META: Record<
   },
 };
 
-/**
- * Special approvers (custom roles on a system base role). Inserted once when missing; after that administrators own
- * them like any custom role. Their approve/sign permissions are extended by the phases that add the approvals (6–8).
- */
 export const DEFAULT_CUSTOM_ROLES: Array<{
   id: string;
   name: string;
@@ -485,16 +475,11 @@ export const DEFAULT_CUSTOM_ROLES: Array<{
   },
 ];
 
-/** Permissions the built-in ADMIN role can never lose (prevents locking every administrator out). */
 export const ADMIN_LOCKED_PERMISSIONS: Permission[] = [
   "users:manage",
   "roles:manage",
 ];
 
-/**
- * Unit types a user of each base role is assigned to (users.admin_unit_id). 'ANY' = any unit; [] = no unit (national,
- * enterprise and warehouse roles; warehouse operators are scoped by warehouse instead).
- */
 export const ROLE_UNIT_TYPES: Record<string, readonly string[] | "ANY"> = {
   DA: ["KEBELE"],
   KEBELE: ["KEBELE"],
@@ -506,6 +491,5 @@ export const ROLE_UNIT_TYPES: Record<string, readonly string[] | "ANY"> = {
   VIEWER: "ANY",
 };
 
-/** Allowed unit types for a base role ([] when the role has no unit). */
 export const unitTypesFor = (baseRole: string): readonly string[] | "ANY" =>
   ROLE_UNIT_TYPES[baseRole] ?? [];

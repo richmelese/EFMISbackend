@@ -1,9 +1,7 @@
 import { Errors } from './errors';
 
-/** Allowed transitions: from-state -> list of to-states. */
 export type TransitionMap = Record<string, readonly string[]>;
 
-/** Throws 409 INVALID_TRANSITION when `to` is not reachable from `from`. */
 export function assertTransition(entity: string, map: TransitionMap, from: string, to: string): void {
   if (!(map[from] || []).includes(to)) {
     throw Errors.conflict(`Invalid ${entity} status transition ${from} → ${to}`, { from, to, allowed: map[from] || [] });
@@ -12,7 +10,6 @@ export function assertTransition(entity: string, map: TransitionMap, from: strin
 
 export const canTransition = (map: TransitionMap, from: string, to: string) => (map[from] || []).includes(to);
 
-// ---- Logistics lifecycles (Logistics doc §5) ----
 
 export const SHIPMENT_TRANSITIONS: TransitionMap = {
   DRAFT: ['PLANNED', 'CANCELLED', 'ON_HOLD'],
@@ -44,9 +41,7 @@ export const TRIP_TRANSITIONS: TransitionMap = {
   ABORTED: []
 };
 
-/** Trip states during which the truck and driver are committed. */
 export const ACTIVE_TRIP_STATES = ['PLANNED', 'DRIVER_ACCEPTED', 'VEHICLE_CHECKED', 'LOADING', 'READY', 'DISPATCHED', 'IN_PROGRESS', 'INCIDENT', 'RETURNING', 'ARRIVED', 'UNLOADING'];
-/** Trip states during which the truck is physically moving / tracked. */
 export const MOVING_TRIP_STATES = ['DISPATCHED', 'IN_PROGRESS', 'INCIDENT', 'RETURNING'];
 
 export const DRIVER_AVAILABILITY = ['AVAILABLE', 'ASSIGNED', 'ON_TRIP', 'UNAVAILABLE', 'DOCUMENT_EXPIRED'] as const;

@@ -2,41 +2,30 @@ import { nowStamp } from '../../../common/utils/helpers';
 import { VehicleType } from '../fleet/entities/fleet.entities';
 import { Driver, DriverAvailability, DriverDocument, DriverTripAssignment } from './entities/driver.entities';
 
-/** Local calendar date "YYYY-MM-DD" (driver licence / document dates are calendar dates). */
 export const ymd = (d: Date = new Date()): string => nowStamp(d).slice(0, 10);
 
-/** Add days to a "YYYY-MM-DD" date. */
 export const addDaysYmd = (date: string, days: number): string => {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
 
-/** Whole days from `from` to `to` (both "YYYY-MM-DD"); negative when `to` is in the past. */
 export const daysBetween = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
 
 export const iso = (d?: Date | null): string | null => (d ? new Date(d).toISOString() : null);
 
-/** Licence number masking for callers without drivers:sensitive. */
 export const maskLicence = (v: string | null | undefined): string | null => {
   if (!v) return null;
   return v.length <= 4 ? '****' : `****${v.slice(-4)}`;
 };
 
-/** Availability window types that block assignment (SHIFT is a positive window). */
 export const BLOCKING_WINDOW_TYPES = ['LEAVE', 'UNAVAILABLE', 'TRAINING'];
-/** Document types required for assignment */
 export const REQUIRED_DOCUMENT_TYPES = ['LICENCE'];
 
-/** A document counts as valid through `onDate` when VERIFIED and not expired by then. */
 export const docValidThrough = (doc: DriverDocument, onDate: string): boolean =>
   doc.verificationStatus === 'VERIFIED' && (!doc.expiresAt || doc.expiresAt >= onDate);
 
-/**
- * Resting availability when a driver is not committed to a trip: employment, licence and verification decide.
- * Used when an assignment is released (setAvailability('AVAILABLE')) or employment is restored.
- */
 export function restingAvailability(d: Driver, hasValidLicenceDoc: boolean): 'AVAILABLE' | 'UNAVAILABLE' | 'DOCUMENT_EXPIRED' {
   if (d.employmentStatus !== 'ACTIVE') return 'UNAVAILABLE';
   if (!d.licenceExpiryDate || d.licenceExpiryDate < ymd()) return 'DOCUMENT_EXPIRED';
@@ -45,7 +34,6 @@ export function restingAvailability(d: Driver, hasValidLicenceDoc: boolean): 'AV
   return 'AVAILABLE';
 }
 
-/** Document metadata for the API (never the storage key or the file contents). */
 export function docToFrontend(x: DriverDocument, warningDays: number) {
   const today = ymd();
   const horizon = addDaysYmd(today, warningDays);
@@ -73,11 +61,8 @@ export function docToFrontend(x: DriverDocument, warningDays: number) {
 
 export interface EligibilityData {
   docs: DriverDocument[];
-  /** Availability windows of this driver (any range; filtered here) */
   windows: DriverAvailability[];
-  /** ACTIVE assignments of this driver */
   activeAssignments: DriverTripAssignment[];
-  /** undefined = no vehicle type requested; null = requested but unknown */
   vehicleType?: VehicleType | null;
 }
 
@@ -87,10 +72,6 @@ export interface EligibilityCtx {
   excludeTripId?: string;
 }
 
-/**
- * Pure eligibility evaluation (Logistics doc §6 step 7). Returns the list of reasons why the driver cannot be
- * assigned for [from, to]; an empty list means eligible.
- */
 export function evaluateEligibility(d: Driver, data: EligibilityData, ctx: EligibilityCtx): string[] {
   const reasons: string[] = [];
   const toDate = ymd(ctx.to);
@@ -139,7 +120,6 @@ export function evaluateEligibility(d: Driver, data: EligibilityData, ctx: Eligi
   return [...new Set(reasons)];
 }
 
-/** Map a Postgres unique violation to a readable conflict message (null when not a unique violation). */
 export function uniqueViolation(err: any): string | null {
   if (err?.code !== '23505') return null;
   const c = String(err?.constraint || err?.detail || '');

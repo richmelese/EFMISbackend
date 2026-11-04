@@ -14,11 +14,6 @@ export interface RouteEstimate {
 
 const PROVIDER_TIMEOUT_MS = 5000;
 
-/**
- * Road distance / duration / geometry (Logistics doc §12: "Use a road-routing provider for road-based ETA where possible").
- *  - logistics.routingProviderUrl set → OSRM-compatible `/route/v1/driving/{lng},{lat};{lng},{lat}` (5 s timeout)
- *  - otherwise, or on any provider error → straight line × roadFactor at averageSpeedKmh (settings 'logisticsThresholds')
- */
 @Injectable()
 export class RouteEstimatorService {
   private readonly logger = new Logger('RouteEstimator');
@@ -40,7 +35,6 @@ export class RouteEstimatorService {
   async straightLine(origin: LatLng, destination: LatLng, viaGeometry?: LatLng[]): Promise<RouteEstimate> {
     const t = await logisticsThresholds(this.settings);
     const geometry: LatLng[] = viaGeometry && viaGeometry.length >= 2 ? viaGeometry : [origin, destination];
-    // A supplied corridor is already road-like; a 2-point straight line is inflated by the road factor.
     const raw = viaGeometry && viaGeometry.length >= 2 ? polylineLengthKm(viaGeometry) : haversineKm(origin, destination) * (t.roadFactor || 1);
     const distanceKm = round(raw, 2);
     const durationMin = round((distanceKm / Math.max(t.averageSpeedKmh || 45, 1)) * 60, 1);
@@ -48,7 +42,6 @@ export class RouteEstimatorService {
   }
 
   private async fromProvider(url: string, origin: LatLng, destination: LatLng, via?: LatLng[]): Promise<RouteEstimate> {
-    // OSRM coordinate order is lng,lat. Intermediate vertices of a supplied corridor are not sent (URL length); only endpoints.
     void via;
     const coords = `${origin[1]},${origin[0]};${destination[1]},${destination[0]}`;
     const ctrl = new AbortController();

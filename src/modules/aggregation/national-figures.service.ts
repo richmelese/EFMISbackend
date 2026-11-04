@@ -15,11 +15,6 @@ export interface CarryOverUpdate {
   justification?: string;
 }
 
-/**
- * Carry-over stock and net import requirement (REQ-1.3-004):
- *   Net Import Requirement = Gross National Demand – Usable Carry-Over Stock
- * Usable = not expired and QC-passed; damaged/substandard stock is excluded.
- */
 @Injectable()
 export class NationalFiguresService {
   constructor(
@@ -28,7 +23,6 @@ export class NationalFiguresService {
     private readonly aggregation: AggregationService
   ) {}
 
-  /** EFMIS_DATA.carryOverStocks shape */
   async carryOver() {
     const facilities = await this.facilities.find({ order: { sort: 'ASC' } });
     const fert = await this.stocks.find({ order: { sort: 'ASC' } });
@@ -45,7 +39,6 @@ export class NationalFiguresService {
     const co = await this.carryOver();
     const gross = summary.grossNationalDemandMT;
     const usable = Object.fromEntries(co.byFertilizer.map(f => [f.type, f.usableMT])) as Record<string, number>;
-    // Stock types mapped onto the demand basket used in the UI (NPS/NPSB -> NPSB, UREA, others)
     const usableNpsb = (usable.NPSB || 0) + (usable.NPS || 0);
     const usableUrea = usable.UREA || 0;
     const usableOther = co.totalUsableMT - usableNpsb - usableUrea;
@@ -72,7 +65,6 @@ export class NationalFiguresService {
     };
   }
 
-  /** Adjust a carry-over line. >10% change of usable stock requires justification. Returns before/after for auditing. */
   async updateCarryOver(user: AuthUser, type: string, changes: CarryOverUpdate, manager?: EntityManager) {
     const repo = manager ? manager.getRepository(CarryOverStock) : this.stocks;
     const before = await repo.findOneBy({ type });

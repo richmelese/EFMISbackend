@@ -1,4 +1,3 @@
-// Backend architecture Stage B: platform modules (seasons, admin-units, workflow, outbox).
 import { DataSource } from 'typeorm';
 import { SettingsService } from '../src/modules/settings/settings.service';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
@@ -38,7 +37,6 @@ describe('Architecture Stage B (e2e)', () => {
       expect(list.body.map((s: any) => [s.id, s.status])).toEqual([
         ['IRRIGATION-2026', 'PLANNING'], ['MEHER-2026', 'OPEN'], ['BELG-2026', 'CLOSED']
       ]);
-      // demand is collected until the season's last day (Phase 5 calendar)
       expect((await t.call('get', '/v1/seasons/BELG-2026', token)).body.collectionDeadline).toBe('2026-05-31');
       expect((await t.call('get', '/v1/seasons/NOPE', token)).status).toBe(404);
       expect((await t.call('get', '/v1/seasons')).status).toBe(401);
@@ -160,7 +158,6 @@ describe('Architecture Stage B (e2e)', () => {
       expect(c.dueAt).toBeTruthy();
       await expect(wf.open('TEST_PACKAGE_REVIEW', { id: 'WOR-OR-ADAMA' }, 'WOR-OR-ADAMA', 'MEHER-2026')).rejects.toMatchObject({ code: 'CONFLICT' });
       await expect(wf.open('TEST_PACKAGE_REVIEW', { id: 'WOR-OR-ADAMA' }, 'WOR-OR-ADAMA', null)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-      // another season is another case
       expect((await wf.open('TEST_PACKAGE_REVIEW', { id: 'WOR-OR-ADAMA' }, 'WOR-OR-ADAMA', 'BELG-2026')).id).not.toBe(caseId);
     });
 
@@ -169,7 +166,6 @@ describe('Architecture Stage B (e2e)', () => {
       expect(adama.status).toBe(200);
       expect(adama.body.available).toEqual([{ action: 'FORWARD', toStatus: 'PENDING_ZONE', signatureRequired: true, commentsRequired: false }]);
       expect(adama.body.history.map((h: any) => h.action)).toContain('OPEN');
-      // the zone above can read it but has nothing to do yet; another woreda cannot read it
       expect((await get('ZONE', caseId)).body.available).toEqual([]);
       expect((await get('LUME', caseId)).body.error.code).toBe('OUT_OF_SCOPE');
       expect((await t.call('get', `/v1/workflow/cases/${caseId}/available`, tok.ADAMA)).body.map((a: any) => a.action)).toEqual(['FORWARD']);
@@ -185,10 +181,9 @@ describe('Architecture Stage B (e2e)', () => {
       const fwd = await act('ADAMA', caseId, { action: 'FORWARD', pin: PIN, expectedVersion: 1, comments: 'Package complete' });
       expect(fwd.status).toBe(200);
       expect(fwd.body).toMatchObject({ status: 'PENDING_ZONE', level: 'ZONE', assigneeUnitId: 'ZONE-OR-ESHEWA', originUnitId: 'WOR-OR-ADAMA', version: 2, closed: false });
-      // now the woreda may only watch; the zone acts
       expect((await get('ADAMA', caseId)).body.available).toEqual([]);
       expect((await get('ZONE', caseId)).body.available.map((a: any) => a.action)).toEqual(['RETURN', 'APPROVE']);
-      expect((await act('ADAMA', caseId, { action: 'RETURN', comments: 'x' })).body.error.code).toBe('FORBIDDEN'); // lacks zone:review
+      expect((await act('ADAMA', caseId, { action: 'RETURN', comments: 'x' })).body.error.code).toBe('FORBIDDEN');
     });
 
     it('notifies the roles that act next, in the new assignee unit', async () => {
@@ -196,7 +191,6 @@ describe('Architecture Stage B (e2e)', () => {
       expect(zone.body.some((n: any) => n.title === 'TEST_PACKAGE_REVIEW: PENDING_ZONE')).toBe(true);
       const lume = await t.call('get', '/notifications', tok.LUME);
       expect(lume.body.some((n: any) => n.title === 'TEST_PACKAGE_REVIEW: PENDING_ZONE')).toBe(false);
-      // …and through the outbox (EMAIL by default) to the zone's officers
       const [mail] = await t.app.get(DataSource).query(
         `SELECT payload FROM outbox_messages WHERE channel = 'EMAIL' AND payload->>'title' = 'TEST_PACKAGE_REVIEW: PENDING_ZONE'`
       );
@@ -237,7 +231,7 @@ describe('Architecture Stage B (e2e)', () => {
       expect((await act('ZONE', caseId, { action: 'RETURN', comments: 'too late' })).status).toBe(409);
       const ds = t.app.get(DataSource);
       const [audit] = await ds.query(`SELECT count(*)::int AS n FROM audit_log WHERE target = 'WOREDA:WOR-OR-ADAMA' AND action LIKE 'WORKFLOW_%'`);
-      expect(audit.n).toBe(4); // FORWARD, RETURN, FORWARD, APPROVE (the rolled-back FORWARD left nothing)
+      expect(audit.n).toBe(4);
       const [sig] = await ds.query(`SELECT count(*)::int AS n FROM signatures WHERE target_type = 'WORKFLOW:TEST_PACKAGE_REVIEW' AND target_id = $1`, [caseId]);
       expect(sig.n).toBe(3);
     });
@@ -257,7 +251,6 @@ describe('Architecture Stage B (e2e)', () => {
       expect(h.body.find((e: any) => e.source === 'LEGACY' && e.action === 'HOLD').comments).toBe('legacy decision');
       expect(h.body.map((e: any) => e.at)).toEqual([...h.body.map((e: any) => e.at)].sort());
       expect((await t.call('get', '/v1/workflow/history?entityType=WOREDA&entityId=WOR-OR-ADAMA', tok.LUME)).body.error.code).toBe('OUT_OF_SCOPE');
-      // a unit without cases: legacy history, scope by unit
       expect((await t.call('get', '/v1/workflow/history?entityType=ZONE&entityId=ZONE-OR-ESHEWA', tok.ADAMA)).status).toBe(200);
       expect((await t.call('get', '/v1/workflow/history?entityType=FARMER&entityId=NOPE', tok.ADAMA)).status).toBe(404);
       const cases = await t.call('get', '/v1/workflow/cases?entityType=WOREDA&entityId=WOR-OR-ADAMA', tok.ADAMA);
@@ -286,13 +279,13 @@ describe('Architecture Stage B (e2e)', () => {
       expect(await level()).toBe(1);
       const zone = await t.call('get', '/notifications', tok.ZONE);
       expect(zone.body.some((n: any) => n.title === 'Escalation: TEST_PACKAGE_REVIEW overdue')).toBe(true);
-      expect(await wf.processDeadlines()).toEqual({ reminders: 0, escalations: 0 }); // not due again yet
+      expect(await wf.processDeadlines()).toEqual({ reminders: 0, escalations: 0 });
 
       await overdue();
       await wf.processDeadlines();
-      expect(await level()).toBe(2); // region
+      expect(await level()).toBe(2);
       await overdue();
-      expect(await wf.processDeadlines()).toEqual({ reminders: 2, escalations: 0 }); // max level reached: reminders
+      expect(await wf.processDeadlines()).toEqual({ reminders: 2, escalations: 0 });
       const esc = await ds.query(`SELECT details FROM workflow_actions WHERE case_id = $1 AND action = 'ESCALATE' ORDER BY id`, [c.id]);
       expect(esc.map((a: any) => a.details.notifiedUnitId)).toEqual(['ZONE-OR-ESHEWA', 'REG-OROMIA']);
     });
@@ -336,7 +329,6 @@ describe('Architecture Stage B (e2e)', () => {
       expect(email.payload.to).toEqual(expect.arrayContaining([SEED_USERS.ADAMA_WOREDA]));
       expect(email.payload.to).not.toContain(SEED_USERS.LUME_WOREDA);
       expect(msgs.find(m => m.channel === 'SMS')!.payload.to).toContain('0911000012');
-      // no recipient → nothing to send
       await t.app.get(NotificationsService).notify({ role: 'WOREDA', unitId: 'KEB-99-NOWHERE', title: 'nobody', message: 'x', channels: ['EMAIL'] });
       expect(await ds.getRepository(OutboxMessage).count()).toBe(before + 2);
 
@@ -356,7 +348,7 @@ describe('Architecture Stage B (e2e)', () => {
       const failed = await row(ids[0]!);
       expect(failed).toMatchObject({ status: 'FAILED', attempts: 1, lastError: 'receiver down' });
       expect(failed.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 20_000);
-      expect(await outbox.drain()).toBe(0); // backing off
+      expect(await outbox.drain()).toBe(0);
 
       for (const id of ids) await makeDue(id!);
       await outbox.drain();

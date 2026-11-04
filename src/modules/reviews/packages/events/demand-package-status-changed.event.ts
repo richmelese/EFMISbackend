@@ -1,4 +1,3 @@
-/** Published (in the acting transaction) after a package's status followed its review case. */
 export class DemandPackageStatusChanged {
   constructor(
     readonly packageId: string,

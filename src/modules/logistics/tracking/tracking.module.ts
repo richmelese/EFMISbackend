@@ -10,10 +10,6 @@ import { TraccarController } from './traccar/traccar.controller';
 import { TrackingController } from './tracking.controller';
 import { TrackingService } from './tracking.service';
 
-/**
- * GPS tracking (Logistics doc §11): ingestion pipeline, live positions, stale/offline detection and the Traccar adapter
- * (provider-specific mapping lives only in ./traccar).
- */
 @Module({
   imports: [
     FleetModule,

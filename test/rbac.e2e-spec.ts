@@ -1,5 +1,3 @@
-// User, role and permission management (REQ-1.7-001): database-backed RBAC, custom roles, scope validation,
-// temporary passwords, forced password change, session revocation, lockout protection and audit.
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -45,7 +43,6 @@ describe('RBAC: users, roles and permissions (e2e)', () => {
     expect(disp.permissions).toEqual(expect.arrayContaining(['shipments:manage', 'trips:dispatch']));
     const me = await api('get', '/auth/me', t.DISPATCHER).expect(200);
     expect(me.body.permissions).toEqual(expect.arrayContaining(['trips:dispatch']));
-    // only administrators manage users/roles
     await api('get', '/roles', t.DISPATCHER).expect(403);
     await api('get', '/users', t.DISPATCHER).expect(403);
   });
@@ -85,9 +82,9 @@ describe('RBAC: users, roles and permissions (e2e)', () => {
     const blocked = await api('get', '/v1/shipments', tmp).expect(403);
     expect(blocked.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
     await api('get', '/auth/me', tmp).expect(200);
-    await new Promise(r => setTimeout(r, 1100)); // iat has 1 s resolution
+    await new Promise(r => setTimeout(r, 1100));
     await api('post', '/auth/me/password', tmp).send({ currentPassword: t.ALMAZ_TEMP_PW, newPassword: 'Oromia-Logistics-2026' }).expect(200);
-    await api('get', '/auth/me', tmp).expect(401); // that session is now invalid
+    await api('get', '/auth/me', tmp).expect(401);
     await new Promise(r => setTimeout(r, 1100));
     t.ALMAZ = (await login('almaz.t@efmis.test', 'Oromia-Logistics-2026').expect(200)).body.token;
   });
@@ -99,9 +96,7 @@ describe('RBAC: users, roles and permissions (e2e)', () => {
     expect(denied.body.error.message).toContain('Regional Logistics Officer');
     const upd = await api('patch', '/roles/REGIONAL_LOGISTICS_OFFICER', t.ADMIN).send({ permissions: ['shipments:read', 'tracking:read', 'shipments:manage'] }).expect(200);
     expect(upd.body.permissions).toContain('shipments:manage');
-    // now authorised (body validation fails instead → 422, not 403)
     expect((await api('post', '/v1/shipments', t.ALMAZ).send({})).status).toBe(422);
-    // data scope follows the base role: fleet-wide like a dispatcher
     expect((await api('get', '/v1/trips?active=true', t.ALMAZ)).status).toBe(200);
   });
 
@@ -137,7 +132,6 @@ describe('RBAC: users, roles and permissions (e2e)', () => {
     expect(da.body.user.kebeleId).toBe(withKebele.kebeles[0].id);
     const moved = await api('patch', `/users/${da.body.user.id}`, t.ADMIN).send({ role: 'WOREDA', woredaId: other.id }).expect(200);
     expect(moved.body).toMatchObject({ role: 'WOREDA', woredaId: other.id, kebeleId: null });
-    // role change alone keeps the scope
     const kept = await api('patch', `/users/${da.body.user.id}`, t.ADMIN).send({ title: 'Woreda crop officer' });
     expect(kept.status).toBe(200);
     expect(kept.body.woredaId).toBe(other.id);

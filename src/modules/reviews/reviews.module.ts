@@ -22,14 +22,6 @@ import {
   DemandPackage, DemandPackageAdjustment, DemandPackageLine, DemandPackageMember, DemandPackageVersion
 } from './packages/entities/demand-package.entity';
 
-/**
- * Demand review at every level below the region:
- *  - kebele: seasonal demand review, partial line-level approval, bulk review (REQ-1.1-007), routes /api/reviews/kebele/*
- *  - kebele demand packages: submission to the woreda, manual or at the collection deadline (REQ-1.2-001/003),
- *    routes /api/reviews/packages/*
- *  - woreda & zone review of the packages (REQ-1.2-002/003/004), routes /api/reviews/packages/*
- *  - comment threads on units and records, routes /api/reviews/comments
- */
 @Module({
   imports: [
     TypeOrmModule.forFeature([

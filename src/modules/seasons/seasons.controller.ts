@@ -4,7 +4,6 @@ import { Errors } from '../../common/utils/errors';
 import { SeasonDto } from './dto/season.dto';
 import { SeasonsService } from './seasons.service';
 
-/** Read-only for every signed-in user (season switcher, defaults for new records). Editing seasons is Phase 1. */
 @ApiTags('Seasons')
 @ApiBearerAuth()
 @Controller('seasons')

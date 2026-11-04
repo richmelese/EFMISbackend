@@ -15,7 +15,6 @@ import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
 import { SeasonsService } from '../seasons/seasons.service';
 import { DrilldownChildDto, DrilldownDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
 
-/** What an export's figures mean (written into every file). */
 export const DEMAND_DEFINITIONS: Array<[string, string]> = [
   ['Quantities', 'Quintals (qtl) and metric tonnes (MT); 1 MT = 10 qtl'],
   ['KEBELE_APPROVED', 'Requests the kebele approved (approved lines); pending, partially approved, returned and rejected requests and deleted farmers are left out'],
@@ -29,13 +28,6 @@ import { ALL_TYPES, DemandTotal, DemandTotalsCheck, TOTAL_STAGES, TotalStage } f
 const mt = (qtl: number) => roundTo(qtl / 10, 3);
 const levelOf = (u: AdminUnit) => (u.type === 'COUNTRY' ? 'NATIONAL' : u.type);
 
-/**
- * Drill-down National → Region → Zone → Woreda → Kebele → Farmer (REQ-INT-006, REQ-1.2-002) read from demand_totals
- * only (the child units from admin_units); the farmer level reads the season's demand lines. A unit is visible when it
- * is inside the user's area or contains it (roll-up view); the farmer level needs the kebele inside the user's area.
- * Children outside the user's branch are left out, and a field role opens on its own unit rather than the national
- * total (decision #4: other regions' totals are for national roles). Quantities in quintals and MT (decision P4).
- */
 @Injectable()
 export class DrilldownService {
   constructor(
@@ -44,7 +36,6 @@ export class DrilldownService {
     private readonly seasons: SeasonsService
   ) {}
 
-  /** A drill-down level as a file (REQ-1.2-002 export): the unit's totals and every child (all farmers of a kebele). */
   async exportLevel(user: AuthUser, q: DrilldownQueryDto, format: TableExportFormat) {
     const limit = TABLE_EXPORT_LIMITS[format];
     const d = await this.drilldown(user, { ...q, page: 1 }, limit + 1);
@@ -86,10 +77,6 @@ export class DrilldownService {
     };
   }
 
-  /**
-   * The unit a drill-down opens on. National: the country for national roles; a field role opens on its own unit
-   * instead (decision #4: the national total would include other regions' figures).
-   */
   private startUnit(user: AuthUser, q: DrilldownQueryDto): string {
     if (q.level && q.level !== 'NATIONAL') {
       if (!q.id) throw Errors.badRequest('id is required below NATIONAL level');
@@ -161,7 +148,6 @@ export class DrilldownService {
     });
   }
 
-  /** The kebele's farmers with their request for the season (every status; only kebele-approved ones are counted). */
   private async farmers(kebeleId: string, seasonId: string, type: string | null, page: number, pageSize: number) {
     const params = [kebeleId, seasonId];
     const [{ n }] = await this.ds.query(
@@ -197,9 +183,7 @@ export class DrilldownService {
     return { childLevel: 'FARMER', children, totalChildren: n, page: safePage, pageSize };
   }
 
-  // ------------------------------------------------------------------ reconciliation
 
-  /** What the totals include (kebele-approved requests) and leave out, inside a unit, and the latest nightly check. */
   async reconciliation(user: AuthUser, q: { unitId?: string; seasonId?: string }): Promise<DemandReconciliationDto> {
     const unitId = q.unitId || (isNational(user) ? COUNTRY_UNIT_ID : user.adminUnitId || user.kebeleId || user.woredaId || user.zoneId || user.regionId);
     if (!unitId) throw Errors.badRequest('unitId is required');

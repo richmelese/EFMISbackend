@@ -3,7 +3,6 @@ import { DataSourceOptions } from 'typeorm';
 import { SnakeNamingStrategy } from './snake-naming.strategy';
 import { AppConfig } from '../config/configuration';
 
-/** Single source of TypeORM options for the Nest app, the CLI data-source and the tests. */
 export function buildTypeOrmOptions(db: AppConfig['db']): DataSourceOptions {
   return {
     type: 'postgres',

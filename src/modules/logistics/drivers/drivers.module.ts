@@ -15,13 +15,11 @@ import { DriversController } from './drivers.controller';
 import { DriversService } from './drivers.service';
 import { Driver, DriverAvailability, DriverDocument, DriverTripAssignment } from './entities/driver.entities';
 
-/** Driver management (Logistics doc §6/§7). Exports DriversService (contract: toFrontend, driverForUser, checkEligibility, setAvailability). */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       Driver, DriverDocument, DriverAvailability, DriverTripAssignment, VehicleType, Trip, TripShipment, Shipment, Delivery, TripEvent, User
     ]),
-    // Document uploads: memory storage (written to private storage by the service), size limit from config, JPEG/PNG/PDF only
     MulterModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

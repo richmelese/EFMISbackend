@@ -1,15 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 5 Stage B (REQ-1.2-003, REQ-1.2-004): woreda and zone review of demand packages.
- *  - demand_package_members.released_at: a returned package gives its members back (the farmers' requests to the
- *    kebele's next revision, the kebele packages to the woreda's re-review); a request / child package is in one
- *    unreleased membership only
- *  - demand_packages.decided_at / decided_by: when the reviewer approved or returned the package
- *  - one active (OPEN, HELD or DISPUTED) woreda / zone package per unit and season
- *  - demand_package_adjustments: every adjustment of a member's quantity, with its mandatory justification
- *  - demand_package_versions: a package's lines before and after each change (version history)
- */
 export class PackageReview1793300001800 implements MigrationInterface {
   name = 'PackageReview1793300001800';
 
@@ -79,7 +69,6 @@ export class PackageReview1793300001800 implements MigrationInterface {
     await q.query(`ALTER TABLE "demand_packages" DROP CONSTRAINT "FK_demand_packages_decided_by"`);
     await q.query(`ALTER TABLE "demand_packages" DROP COLUMN "decided_by"`);
     await q.query(`ALTER TABLE "demand_packages" DROP COLUMN "decided_at"`);
-    // released memberships cannot all come back under the stricter indexes: drop them first
     await q.query(`DELETE FROM "demand_package_members" WHERE released_at IS NOT NULL`);
     await q.query(`DROP INDEX "uq_demand_package_members_submission"`);
     await q.query(`DROP INDEX "uq_demand_package_members_child"`);

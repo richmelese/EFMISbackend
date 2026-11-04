@@ -1,7 +1,3 @@
-// First System Administrator for a fresh (migrations-only) production database.
-//   npm run create-admin -- --email admin@moa.gov.et --name "System Administrator" [--phone 0911000000]
-//   (in the container: node dist/database/create-admin.js --email … --name …)
-// Prints a temporary password ONCE; it must be changed at first sign-in. Refuses if the email already exists.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';

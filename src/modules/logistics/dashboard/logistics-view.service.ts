@@ -17,7 +17,6 @@ export type FleetStatus = 'NORMAL_MOVING' | 'UNLOADING' | 'STOPPED' | 'STOPPED_A
 const TERMINAL_TRIP = ['COMPLETED', 'ABORTED'];
 const MOVING_SPEED_KMH = 3;
 
-/** "16h 20m" */
 export function formatDuration(ms: number): string {
   const totalMin = Math.max(0, Math.round(ms / 60000));
   return `${Math.floor(totalMin / 60)}h ${String(totalMin % 60).padStart(2, '0')}m`;
@@ -31,10 +30,6 @@ export function connectivityOf(lastSeenAt: Date | null | undefined, t: Logistics
   return 'OFFLINE';
 }
 
-/**
- * Read models that feed the EFMIS frontend (EFMIS_DATA.logistics.gpsFleet / warehouseUtilization) from the logistics
- * tables. Shapes are the frontend contract (LOGISTICS.md); extra fields are additive.
- */
 @Injectable()
 export class LogisticsViewService {
   constructor(
@@ -54,11 +49,6 @@ export class LogisticsViewService {
     return logisticsThresholds(this.settings);
   }
 
-  /**
-   * gpsFleet items (EXACT frontend shape) ordered by fleetCode:
-   * { truckId, driver, vehicleNo, cargo, lat, lng, speedKmH, route, eta, status, qrLot, alertReason? } + extras.
-   * `filter.truckIds` (UUIDs) restricts the list (used by the partner GPS feed response).
-   */
   async gpsFleet(filter: { truckIds?: string[] } = {}): Promise<any[]> {
     const where = filter.truckIds ? { id: In(filter.truckIds.length ? filter.truckIds : ['00000000-0000-0000-0000-000000000000']) } : {};
     const trucks = await this.trucks.find({ where, order: { fleetCode: 'ASC' } });
@@ -99,7 +89,6 @@ export class LogisticsViewService {
       const last = tripShipments[tripShipments.length - 1]?.s;
       const driver = trip ? driverById.get(trip.primaryDriverId) : undefined;
 
-      // cargo: "40 MT NPSB"
       let cargo = '-';
       if (tripShipments.length) {
         const qty = round(tripShipments.reduce((sum, x) => sum + (x.link.loadedQuantity ?? x.s.loadedQuantity ?? x.s.plannedQuantity), 0), 1);
@@ -151,7 +140,6 @@ export class LogisticsViewService {
         status,
         qrLot: first?.qrLot ?? tripShipments.find(x => x.s.qrLot)?.s.qrLot ?? null,
         ...(alertReason ? { alertReason } : {}),
-        // extras
         id: t.id,
         tripId: trip?.id ?? null,
         tripNumber: trip?.tripNumber ?? null,
@@ -167,10 +155,6 @@ export class LogisticsViewService {
     });
   }
 
-  /**
-   * warehouseUtilization items (EXACT frontend shape) ordered by sort:
-   * { name, capacityMT, currentStockMT (= Σ onHand), utilPercent, status: 'CAPACITY_ALERT_80' | 'OPTIMAL' } + extras.
-   */
   async warehouseUtilization(filter: { warehouseIds?: string[] } = {}): Promise<any[]> {
     const where = filter.warehouseIds ? { id: In(filter.warehouseIds.length ? filter.warehouseIds : ['00000000-0000-0000-0000-000000000000']) } : {};
     const whs = await this.warehouses.find({ where, order: { sort: 'ASC', name: 'ASC' } });
@@ -197,7 +181,6 @@ export class LogisticsViewService {
         currentStockMT: onHand,
         utilPercent: util,
         status: util >= RULES.warehouseCapacityAlertPct ? 'CAPACITY_ALERT_80' : 'OPTIMAL',
-        // extras
         id: w.id,
         code: w.code,
         kind: w.kind,

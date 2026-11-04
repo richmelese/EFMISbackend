@@ -1,7 +1,5 @@
-// Traccar → NormalizedPosition mapping. Provider-specific JSON is handled ONLY here (Logistics doc §14).
 import { NormalizedPosition } from '../tracking.types';
 
-/** Subset of Traccar's Position model (https://www.traccar.org/api-reference/#tag/Positions). Speed is in KNOTS. */
 export interface TraccarPosition {
   id?: number | string;
   deviceId?: number | string;
@@ -20,7 +18,6 @@ export interface TraccarPosition {
   attributes?: Record<string, unknown>;
 }
 
-/** Subset of Traccar's Device model. uniqueId is the IMEI / identifier configured on the tracker. */
 export interface TraccarDevice {
   id?: number | string;
   uniqueId?: string;
@@ -29,7 +26,6 @@ export interface TraccarDevice {
   lastUpdate?: string;
 }
 
-/** Traccar event (event forwarding) */
 export interface TraccarEvent {
   id?: number | string;
   type?: string;
@@ -44,7 +40,6 @@ export const KNOTS_TO_KMH = 1.852;
 
 const num = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
 
-/** Attributes kept on the location row (telemetry useful for diagnostics; nothing secret). */
 const KEPT_ATTRIBUTES = ['ignition', 'motion', 'sat', 'hdop', 'odometer', 'totalDistance', 'distance', 'power', 'battery', 'batteryLevel', 'rssi', 'event', 'alarm', 'fuel', 'io239', 'io240'];
 
 export class TraccarMapper {
@@ -53,7 +48,6 @@ export class TraccarMapper {
     return Number.isFinite(k) && k >= 0 ? Math.round(k * KNOTS_TO_KMH * 100) / 100 : null;
   }
 
-  /** providerDeviceId = device.uniqueId when available, else String(position.deviceId). */
   static providerDeviceId(position: TraccarPosition | null | undefined, device?: TraccarDevice | null): string | null {
     if (device?.uniqueId !== undefined && device.uniqueId !== null && String(device.uniqueId).trim() !== '') return String(device.uniqueId).trim();
     if (position?.deviceId !== undefined && position.deviceId !== null) return String(position.deviceId);
@@ -61,10 +55,6 @@ export class TraccarMapper {
     return null;
   }
 
-  /**
-   * Map one Traccar position (+ optional device) to the internal model. Never throws: invalid values are passed through
-   * as NaN / Invalid Date so TrackingService.ingest rejects and records them (INVALID_COORDINATES / INVALID_TIMESTAMP).
-   */
   static toNormalized(position: TraccarPosition, device?: TraccarDevice | null): NormalizedPosition {
     const time = position.fixTime || position.deviceTime || position.serverTime;
     const attrs: Record<string, unknown> = {};
@@ -79,7 +69,6 @@ export class TraccarMapper {
     return {
       provider: TRACCAR_PROVIDER,
       providerDeviceId: TraccarMapper.providerDeviceId(position, device),
-      // Forwarded positions are pushed before Traccar persists them, so they carry id 0: not an identity.
       providerPositionId: position.id !== undefined && position.id !== null && Number(position.id) !== 0 ? String(position.id) : null,
       latitude: num(position.latitude),
       longitude: num(position.longitude),
@@ -90,7 +79,6 @@ export class TraccarMapper {
     };
   }
 
-  /** Normalise the Traccar forward body: { position, device } | [{ position, device }] | position | position[] */
   static unwrapForward(body: unknown): Array<{ position: TraccarPosition; device: TraccarDevice | null }> {
     const list = Array.isArray(body) ? body : body && typeof body === 'object' ? [body] : [];
     const out: Array<{ position: TraccarPosition; device: TraccarDevice | null }> = [];
@@ -103,7 +91,6 @@ export class TraccarMapper {
     return out;
   }
 
-  /** Traccar event type → internal TrackingEvent type (null = ignored). */
   static eventType(type: string | undefined): 'DEVICE_OFFLINE' | 'DEVICE_ONLINE' | 'DEVICE_STALE' | null {
     switch (type) {
       case 'deviceOffline': return 'DEVICE_OFFLINE';

@@ -31,16 +31,6 @@ export interface SchedulerSummary {
 
 const age = (d: Date | string) => daysSince(typeof d === 'string' ? parseStamp(d) : d);
 
-/**
- * Periodic workflow job: reminders, escalations and SLA tracking.
- *  - REQ-1.1-007: kebele records pending > N days escalate woreda -> zone -> region; daily reminders from day 3
- *  - REQ-1.3-005: signature reminders after 2 days, escalation after 5 days
- *  - REQ-1.4-006: quota letter acknowledgement reminders / escalation
- *  - REQ-1.4-010: escalate if EABC has not acknowledged a procurement request within 48 h
- *  - REQ-INT-005: unacknowledged Critical/High alerts past SLA escalate to PMO; snoozed alerts re-open
- *  - workflow cases past due_at: escalation / reminders as their definition says (WorkflowService.processDeadlines)
- * Reminder/escalation notifications go out once per day; alerts are de-duplicated by dedupeKey.
- */
 @Injectable()
 export class SchedulerService {
   private readonly logger = new Logger(SchedulerService.name);
@@ -89,7 +79,6 @@ export class SchedulerService {
     const lastRun = await this.settings.get<any>('schedulerLastRun', null);
     const daily = !lastRun || lastRun.date !== today;
 
-    // ---- Kebele pending approvals (REQ-1.1-007)
     const pendingByKebele: Array<{ kebeleId: string; kebele: string; woredaId: string; zoneId: string; regionId: string; oldest: Date; n: string }> =
       await this.farmers.createQueryBuilder('f')
         .select('f.kebeleId', 'kebeleId').addSelect('MIN(f.kebele)', 'kebele').addSelect('MIN(f.woredaId)', 'woredaId')
@@ -116,7 +105,6 @@ export class SchedulerService {
       }
     }
 
-    // ---- Demand document signatures (REQ-1.3-005)
     const signing = await this.documents.find({ where: { status: 'SIGNING' } });
     for (const d of signing) {
       const sigs = await this.docSignatures.find({ where: { documentId: d.id }, order: { step: 'ASC' } });
@@ -137,7 +125,6 @@ export class SchedulerService {
       }
     }
 
-    // ---- Quota letters not acknowledged (REQ-1.4-006)
     const letters = await this.letters.createQueryBuilder('l').where(`l.status != 'ACKNOWLEDGED'`).getMany();
     for (const l of letters) {
       const days = age(l.createdAt);
@@ -150,7 +137,6 @@ export class SchedulerService {
       }
     }
 
-    // ---- Procurement requests without EABC acknowledgement within 48 h (REQ-1.4-010)
     for (const p of await this.purchaseOrders.find({ where: { status: In(['SENT', 'RECEIVED']) } })) {
       if (age(p.createdAt) >= 2) {
         await this.alerts.raise({
@@ -162,7 +148,6 @@ export class SchedulerService {
       }
     }
 
-    // ---- Alert SLA escalation & snooze expiry (REQ-INT-005)
     const now = new Date();
     for (const a of await this.alerts.repo.find({ where: { resolved: false } })) {
       const remaining = this.alerts.hoursRemaining(a.slaDeadline);
@@ -177,18 +162,14 @@ export class SchedulerService {
       }
     }
 
-    // ---- Workflow cases past their deadline: escalation up the unit chain, or daily reminders
     const wf = await this.workflow.processDeadlines(now);
     summary.workflowReminders = wf.reminders;
     summary.workflowEscalations = wf.escalations;
 
-    // ---- Outgoing messages whose receiver has not acknowledged in time
     summary.outboxAckOverdue = await this.outbox.checkAckOverdue(now);
 
-    // ---- Write-once retention for uploads whose immediate attempt failed
     summary.storageRetentionApplied = (await this.storage.applyPendingRetention()).applied;
 
-    // ---- Housekeeping: expired revoked tokens and OTP codes
     await this.auth.purgeExpired();
     await this.settings.set('schedulerLastRun', { at: nowStamp(), date: today, summary }, 'scheduler');
     return summary;

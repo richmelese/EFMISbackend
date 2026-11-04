@@ -1,10 +1,5 @@
 import { EntityManager } from 'typeorm';
 
-/**
- * Opening lots for stock that exists without lots (seed data, or balances written before lots existed): one PASSED lot
- * `OPENING-<warehouse>-<sku>` per warehouse × product holding the whole balance, with the open shipment reservations
- * and in-transit loads attached as allocations. Idempotent. (The RBAC/lot migration runs the same SQL.)
- */
 export const OPENING_LOTS_SQL = [
   `INSERT INTO inventory_lots (warehouse_id, product_id, lot_number, qc_status, on_hand_quantity, reserved_quantity)
    SELECT b.warehouse_id, b.product_id, 'OPENING-' || w.code || '-' || p.sku, 'PASSED', b.on_hand_quantity, b.reserved_quantity

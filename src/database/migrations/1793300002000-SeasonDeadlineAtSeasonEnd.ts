@@ -1,10 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 5 decision: farmer demand is collected until the season's last day (the kebele submits its package by then;
- * open packages are submitted automatically after it). Seasons still on the earlier default deadlines — Meher 31 March,
- * Belg 30 November of the year before, Irrigation 31 August — move to their end date; a deadline changed by hand stays.
- */
 export class SeasonDeadlineAtSeasonEnd1793300002000 implements MigrationInterface {
   name = 'SeasonDeadlineAtSeasonEnd1793300002000';
 

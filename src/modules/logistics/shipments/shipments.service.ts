@@ -35,10 +35,6 @@ export interface ShipmentChange {
   previousStatus: string | null;
 }
 
-/**
- * Shipments = cargo movement requests (Logistics doc §9.1, §10 steps 27–31): creation with transactional stock reservation,
- * planning, hold / release, cancellation. Also hosts the visibility scope shared with trips and deliveries.
- */
 @Injectable()
 export class ShipmentsService {
   constructor(
@@ -50,9 +46,7 @@ export class ShipmentsService {
     private readonly inventory: InventoryService
   ) {}
 
-  // ------------------------------------------------------------------ scope
 
-  /** Visibility scope of a user (FLEET_WIDE → all; DRIVER → own trips; WAREHOUSE_OPERATOR → own warehouse; REGION → region warehouses). */
   async scopeFor(user: AuthUser): Promise<LogisticsScope> {
     if (isFleetWide(user)) return { kind: 'ALL' };
     if (isDriver(user)) {
@@ -63,7 +57,6 @@ export class ShipmentsService {
     return { kind: 'REGION', regionId: user.regionId ?? null };
   }
 
-  /** Restrict a Shipment query builder (alias) to the scope. */
   applyScope(qb: SelectQueryBuilder<any>, alias: string, scope: LogisticsScope) {
     switch (scope.kind) {
       case 'ALL':
@@ -88,7 +81,6 @@ export class ShipmentsService {
     }
   }
 
-  /** 403 unless the shipment is visible to the user. */
   async assertVisible(user: AuthUser, s: Shipment, scope?: LogisticsScope): Promise<void> {
     const sc = scope ?? (await this.scopeFor(user));
     if (sc.kind === 'ALL') return;
@@ -109,9 +101,7 @@ export class ShipmentsService {
     throw Errors.forbidden('This shipment is outside your logistics scope');
   }
 
-  // ------------------------------------------------------------------ frontend shape
 
-  /** Current (latest non-aborted) trip of each shipment. */
   async currentTrips(shipmentIds: string[], manager?: EntityManager) {
     const out = new Map<string, { id: string; tripNumber: string; status: string; truckId: string; primaryDriverId: string } | null>();
     if (!shipmentIds.length) return out;
@@ -139,7 +129,6 @@ export class ShipmentsService {
     return { warehouses: new Map(whs.map(w => [w.id, w])), products: new Map(prods.map(p => [p.id, p])), trips };
   }
 
-  /** API shape of a shipment (ISO timestamps). */
   async shipmentToFrontend(s: Shipment, cache?: FrontendCache): Promise<any> {
     const c = cache ?? (await this.buildCache([s]));
     const wh = (id: string) => {
@@ -176,7 +165,6 @@ export class ShipmentsService {
       reservedQuantity: s.reservedQuantity,
       loadedQuantity: loaded,
       deliveredQuantity: delivered,
-      /** received − loaded once something was received (negative = shortage) */
       discrepancyQuantity: loaded !== null && loaded !== undefined && delivered > 0 ? r3(delivered - loaded) : null,
       holdReason: s.holdReason,
       cancelReason: s.cancelReason,
@@ -193,7 +181,6 @@ export class ShipmentsService {
     return Promise.all(list.map(s => this.shipmentToFrontend(s, cache)));
   }
 
-  // ------------------------------------------------------------------ queries
 
   async list(user: AuthUser, q: ListShipmentsQueryDto): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
@@ -233,7 +220,6 @@ export class ShipmentsService {
     return s;
   }
 
-  /** Shipment detail: trips, deliveries and a timeline from the audit trail + trip events. */
   async detail(user: AuthUser, id: string) {
     const s = await this.getVisible(user, id);
     const out = await this.shipmentToFrontend(s);
@@ -272,7 +258,6 @@ export class ShipmentsService {
     };
   }
 
-  // ------------------------------------------------------------------ validation helpers
 
   private async activeWarehouse(id: string, label: string, m: EntityManager): Promise<Warehouse> {
     const w = await m.getRepository(Warehouse).findOne({ where: { id } });
@@ -299,7 +284,6 @@ export class ShipmentsService {
     if (checkPast && pickup.getTime() < Date.now() - PICKUP_SKEW_MS) throw Errors.unprocessable('plannedPickupAt cannot be in the past');
   }
 
-  /** Normalised waybill number, 409 when another shipment already carries it. */
   private async assertWaybillFree(m: EntityManager, waybill: string | null | undefined, exceptId?: string): Promise<string | null> {
     const v = waybill?.trim().toUpperCase() || null;
     if (!v) return null;
@@ -310,7 +294,6 @@ export class ShipmentsService {
     return v;
   }
 
-  /** WB-<year>-<6 digits> from a database sequence (gap-tolerant, concurrency-safe). */
   async issueWaybill(m: EntityManager): Promise<string> {
     const [row] = await m.query("SELECT nextval('waybill_number_seq') AS n");
     return `WB-${new Date().getUTCFullYear()}-${String(row.n).padStart(6, '0')}`;
@@ -324,7 +307,6 @@ export class ShipmentsService {
     return `SH-${Number(row?.n ?? 1000) + 1}`;
   }
 
-  // ------------------------------------------------------------------ commands
 
   async create(user: AuthUser, dto: CreateShipmentDto, ctx: RequestContext) {
     if (dto.originWarehouseId === dto.destinationWarehouseId) throw Errors.unprocessable('Origin and destination warehouse must differ');
@@ -407,7 +389,6 @@ export class ShipmentsService {
       }
       const qty = dto.plannedQuantity !== undefined ? r3(dto.plannedQuantity) : s.plannedQuantity;
 
-      // Re-reserve when quantity / origin / product changed (release the old reservation, reserve the new quantity)
       const stockKeyChanged = qty !== s.plannedQuantity || origin !== s.originWarehouseId || productId !== s.productId;
       let reserved = s.reservedQuantity;
       if (stockKeyChanged || (dto.reserveStock === true && reserved <= 0)) {
@@ -456,7 +437,6 @@ export class ShipmentsService {
     return this.shipmentToFrontend(fresh);
   }
 
-  /** Apply a validated status change inside a transaction and audit it. */
   async setStatus(m: EntityManager, user: any, s: Shipment, to: string, action: string, ctx: RequestContext, extra: Partial<Shipment> = {}, details: Record<string, unknown> = {}) {
     assertTransition('shipment', SHIPMENT_TRANSITIONS, s.status, to);
     const from = s.status;
@@ -505,7 +485,6 @@ export class ShipmentsService {
       if (!PRE_TRANSIT_SHIPMENT_STATES.includes(effective)) {
         throw Errors.conflict(`Shipment ${s.shipmentNumber} can only be cancelled before it is IN_TRANSIT (is ${s.status})`);
       }
-      // detach from trips that have not been dispatched yet
       const links = await m.getRepository(TripShipment).find({ where: { shipmentId: s.id } });
       for (const l of links) {
         const trip = await m.getRepository(Trip).createQueryBuilder('t').setLock('pessimistic_write').where('t.id = :id', { id: l.tripId }).getOne();
@@ -545,12 +524,7 @@ export class ShipmentsService {
     return this.shipmentToFrontend(change.shipment);
   }
 
-  // ------------------------------------------------------------------ shared trip helpers
 
-  /**
-   * Release the trip's ACTIVE driver assignment(s) and free truck / driver when they have no other active trip / assignment.
-   * Must run inside the transaction (manager) after the trip status was set to a terminal state.
-   */
   async releaseTripResources(m: EntityManager, trip: Trip, assignmentStatus: 'RELEASED' | 'REASSIGNED' = 'RELEASED') {
     const now = new Date();
     const active = await m.getRepository(DriverTripAssignment).find({ where: { tripId: trip.id, status: 'ACTIVE' } });
@@ -574,9 +548,7 @@ export class ShipmentsService {
     if (others === 0) await this.fleet.setAvailability(truckId, 'AVAILABLE', m);
   }
 
-  // ------------------------------------------------------------------ realtime
 
-  /** Publish shipment.status.updated for each change (after commit). */
   publishShipments(changes: ShipmentChange[], extra: { tripId?: string | null; truckId?: string | null; driverId?: string | null } = {}) {
     for (const c of changes) {
       const s = c.shipment;
@@ -595,7 +567,6 @@ export function safeJson(s: string): unknown {
   try { return JSON.parse(s); } catch { return s; }
 }
 
-/** API shape of a delivery confirmation (proof is referenced through the authorised download endpoint only). */
 export function deliveryToFrontend(d: Delivery) {
   return {
     id: d.id,

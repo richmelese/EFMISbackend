@@ -12,17 +12,11 @@ import { STORAGE_BUCKETS, StorageBucket, StoredObject } from './storage.types';
 const SHA_META = 'X-Amz-Meta-Sha256';
 const RETENTION_BATCH = 100;
 
-/**
- * The only file storage of EFMIS: MinIO (S3 API), one private, versioned bucket per kind of file
- * (MINIO_STORAGE_PLAN.md). There is no local filesystem fallback — the API refuses to start without MinIO.
- * Callers keep the upload guarantees: put → save the referencing row in a transaction → on failure remove().
- */
 @Injectable()
 export class StorageService implements OnModuleInit {
   private readonly logger = new Logger('Storage');
   private readonly cfg: AppConfig['storage'];
   readonly client: Client;
-  /** Buckets created with object lock (retention can only be applied there) */
   private readonly locked = new Set<StorageBucket>();
 
   constructor(
@@ -55,7 +49,6 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  /** Creates missing buckets (versioned; object lock when configured) and records which ones are locked. */
   private async ensureBuckets() {
     for (const bucket of STORAGE_BUCKETS) {
       const name = this.bucketName(bucket);
@@ -71,7 +64,6 @@ export class StorageService implements OnModuleInit {
 
   private async hasObjectLock(name: string): Promise<boolean> {
     try {
-      // the SDK's overloads make TypeScript pick the callback form; the promise form returns ObjectLockInfo
       const lock = await (this.client.getObjectLockConfig as (b: string) => Promise<ObjectLockInfo>).call(this.client, name);
       return lock?.objectLockEnabled === 'Enabled';
     } catch {
@@ -79,14 +71,12 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  // ------------------------------------------------------------------ objects
 
   async put(bucket: StorageBucket, key: string, body: Buffer, meta: { mimeType: string; sha256: string }): Promise<StoredObject> {
     const info = await this.client.putObject(this.bucketName(bucket), key, body, body.length, { 'Content-Type': meta.mimeType, [SHA_META]: meta.sha256 });
     return { bucket, key, versionId: info.versionId ?? null, sizeBytes: body.length, sha256: meta.sha256, mimeType: meta.mimeType };
   }
 
-  /** Streams an object; 404 NOT_FOUND when it does not exist. */
   async get(bucket: StorageBucket, key: string): Promise<{ stream: Readable; sizeBytes: number; mimeType: string; sha256: string | null }> {
     const name = this.bucketName(bucket);
     try {
@@ -110,10 +100,6 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  /**
-   * Rollback of an upload whose transaction failed: removes exactly the uploaded version (no delete marker left
-   * behind). Never throws — a failed cleanup is logged, it must not hide the original error.
-   */
   async remove(obj: Pick<StoredObject, 'bucket' | 'key' | 'versionId'>): Promise<void> {
     try {
       await this.client.removeObject(this.bucketName(obj.bucket), obj.key, obj.versionId ? { versionId: obj.versionId } : {});
@@ -122,10 +108,6 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  /**
-   * Deletes an object for good — every stored version of the key — once nothing may keep it (a withdrawn farmer
-   * document whose retention ended). Throws while a version is still under retention, so the caller retries later.
-   */
   async deleteAllVersions(bucket: StorageBucket, key: string): Promise<number> {
     const name = this.bucketName(bucket);
     const versions: Array<{ versionId?: string | null }> = await new Promise((resolve, reject) => {
@@ -139,15 +121,12 @@ export class StorageService implements OnModuleInit {
     return versions.length;
   }
 
-  // ------------------------------------------------------------------ retention (write-once)
 
-  /** Call inside the transaction that saves the referencing row; applied by applyPendingRetention() after commit. */
   async scheduleRetention(m: EntityManager, obj: StoredObject, retainUntil: Date): Promise<void> {
     if (!this.locked.has(obj.bucket)) return;
     await m.getRepository(StorageRetention).insert({ bucket: obj.bucket, objectKey: obj.key, versionId: obj.versionId, retainUntil, attempts: 0, lastError: null });
   }
 
-  /** Applies GOVERNANCE retention to committed uploads (right after an upload, and by the scheduler as a retry). */
   async applyPendingRetention(): Promise<{ applied: number; failed: number }> {
     const rows = await this.retention.find({ where: { attempts: LessThan(1000) }, order: { id: 'ASC' }, take: RETENTION_BATCH });
     let applied = 0;
@@ -168,12 +147,10 @@ export class StorageService implements OnModuleInit {
     return { applied, failed };
   }
 
-  /** Fire-and-forget variant for request handlers (after the commit). */
   applyPendingRetentionSoon(): void {
     void this.applyPendingRetention().catch(e => this.logger.error(`Retention run failed: ${(e as Error).message}`));
   }
 
-  // ------------------------------------------------------------------ health / tests
 
   async health(): Promise<{ status: 'UP' | 'DOWN'; buckets: Record<string, boolean> }> {
     const buckets: Record<string, boolean> = {};
@@ -185,7 +162,6 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  /** Test helper: deletes every version in the TEST buckets (names must start with "efmis-test-"). */
   async emptyTestBuckets(): Promise<void> {
     for (const bucket of STORAGE_BUCKETS) {
       const name = this.bucketName(bucket);

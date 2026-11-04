@@ -23,7 +23,6 @@ export class AggregationController {
     private readonly audit: AuditService
   ) {}
 
-  /** National views list regions; field officers see only their own (IMPLEMENTATION_ROADMAP §5, decision 4). */
   private async regionVisible(user: AuthUser): Promise<(regionId: string) => boolean> {
     if (isNational(user)) return () => true;
     const refs = new Map<string, boolean>();

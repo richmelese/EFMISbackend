@@ -16,7 +16,6 @@ const MENU = {
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
-/** *804# USSD menus for feature phones (REQ-1.4-008). Replies start with CON (continue) or END (session over). */
 @Injectable()
 export class UssdService {
   constructor(
@@ -30,7 +29,6 @@ export class UssdService {
     private readonly audit: AuditService
   ) {}
 
-  /** First Primary Cooperative quota line (the cooperative the demo phone belongs to). */
   private async pcAllocation() {
     const a = await this.allocations.findOne({ where: { level: 'PC' }, order: { sort: 'ASC' } });
     if (!a) return null;
@@ -65,7 +63,6 @@ export class UssdService {
       const recQ = a ? Math.round(a.receivedMT * 10) : 0;
       let hub = '';
       if (w) {
-        // Utilisation = Σ on-hand stock across products / design capacity (logistics inventory ledger balances)
         const r = await this.balances.createQueryBuilder('b').select('COALESCE(SUM(b.onHandQuantity), 0)', 'onHand')
           .where('b.warehouseId = :id', { id: w.id }).getRawOne<{ onHand: string }>();
         const util = w.capacityMt > 0 ? (Number(r?.onHand) || 0) / w.capacityMt : 0;
@@ -89,13 +86,11 @@ export class UssdService {
     return `CON ${am ? `የተሳሳተ ምርጫ [${last}]።\n0. ዋና ማውጫ` : `Invalid option [${last}].\n0. Main Menu`}`;
   }
 
-  /** Gateway mode: the full input history arrives on every request. */
   gateway(text: string | undefined, phone: string | undefined, lang: string) {
     const steps = String(text || '').split('*').filter(s => s !== '');
     return this.reply(steps, phone, lang);
   }
 
-  /** Simulator mode: one entry per request, session state kept server-side. */
   async simulator(input: string, sessionId: string | undefined, phone: string | undefined, lang: string) {
     const sid = `sim:${sessionId || 'simulator'}`;
     const s = await this.sessions.findOneBy({ sessionId: sid });
@@ -106,8 +101,8 @@ export class UssdService {
     const value = String(input).trim();
     let steps: string[];
     if (value === '0' || value === '*804#' || value === '') steps = [];
-    else if (prev.length === 1 && prev[0] === '4') steps = ['4', value]; // free-text delay description
-    else steps = [value]; // menus 1-3 are leaf screens; a new key starts from the main menu
+    else if (prev.length === 1 && prev[0] === '4') steps = ['4', value];
+    else steps = [value];
     const reply = await this.reply(steps, phone, lang);
     if (reply.startsWith('END')) await this.sessions.delete({ sessionId: sid });
     else await this.sessions.save({ sessionId: sid, phone: phone || null, state: steps.length ? JSON.stringify(steps) : 'MAIN' });

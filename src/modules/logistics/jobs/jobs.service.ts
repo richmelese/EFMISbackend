@@ -8,11 +8,8 @@ import { JobFailure } from './entities/job-failure.entity';
 
 export type JobHandler = (data: any) => Promise<void>;
 
-/** Queues used by the platform. */
 export const QUEUES = {
-  /** GPS position post-processing: geofences, milestones, route deviation, ETA, delay detection */
   TRACKING: 'tracking-events',
-  /** Heavy/batch work (reports, KPI recomputation) */
   BACKGROUND: 'background'
 } as const;
 
@@ -25,14 +22,6 @@ const DEFAULT_OPTS: JobsOptions = {
   removeOnFail: false
 };
 
-/**
- * Queue abstraction (Logistics doc §2/§11: "Queue workers for heavy processing"; outbound notifications go through the
- * platform outbox).
- *  - REDIS_URL set   → BullMQ queues + workers, retries with exponential backoff; exhausted jobs go to the job_failures
- *                      dead-letter table.
- *  - REDIS_URL empty → handlers run inline (same retry count, synchronous) so dev and tests need no Redis.
- * Modules register handlers once (`register(queue, jobName, handler)`) and call `dispatch(queue, jobName, data)`.
- */
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Jobs');
@@ -89,10 +78,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     await this.failures.insert({ queue, jobName, data: data as any, attempts, error: String((err as Error)?.stack || err) });
   }
 
-  /**
-   * Enqueue a job. `opts.jobId` makes it idempotent in BullMQ mode (same id is not enqueued twice).
-   * Inline mode runs the handler immediately (errors are dead-lettered, never thrown to the caller).
-   */
   async dispatch(queue: QueueName, jobName: string, data: unknown, opts: JobsOptions = {}): Promise<void> {
     if (this.mode === 'bullmq') {
       await this.queues.get(queue)!.add(jobName, data, { ...DEFAULT_OPTS, ...opts });
@@ -106,7 +91,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Dead-letter queue inspection & manual retry (admin). */
   async listFailures(status = 'DEAD') {
     return this.failures.find({ where: { status }, order: { failedAt: 'DESC' }, take: 200 });
   }

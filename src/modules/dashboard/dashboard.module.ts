@@ -10,7 +10,6 @@ import { LogisticsDashboardModule } from '../logistics/dashboard/dashboard.modul
 import { DashboardService } from './dashboard.service';
 import { DashboardController } from './dashboard.controller';
 
-/** /meta, /bootstrap, /dashboard, /dashboard/overview, /copilot/ask */
 @Module({
   imports: [
     TypeOrmModule.forFeature([Farmer, Region, DemandDocument, QuotaAllocation, QuotaLetter, QuotaAdjustmentRequest, PurchaseOrder]),

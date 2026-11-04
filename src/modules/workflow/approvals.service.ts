@@ -14,11 +14,6 @@ export interface ApprovalInput {
   signatureId?: string | null;
 }
 
-/**
- * Legacy approval log (approval_actions, write-once). The screens that predate the workflow engine still record their
- * decisions here; history is read through WorkflowService.history(), which merges it with workflow_actions.
- * New approval flows use a WorkflowDefinition instead (roadmap Phase 4+ move these screens onto it).
- */
 @Injectable()
 export class ApprovalsService {
   constructor(@InjectRepository(ApprovalAction) private readonly repo: Repository<ApprovalAction>) {}

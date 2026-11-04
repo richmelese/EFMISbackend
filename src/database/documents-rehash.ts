@@ -8,11 +8,6 @@ export interface RehashReport {
   missing: string[];
 }
 
-/**
- * Phase 2 Stage C: farmer document hashes become the SHA-256 of the file's bytes (they were taken over the base64
- * text). Reads every stored farmer document from MinIO and writes the byte hash where it differs. Rerunnable: a second
- * run changes nothing. Deleted documents (no file) are skipped.
- */
 export async function rehashFarmerDocuments(ds: DataSource, storage: StorageService): Promise<RehashReport> {
   const rows: Array<{ id: string; key: string; sha256: string }> = await ds.query(
     `SELECT id, storage_key AS key, sha256 FROM farmer_documents WHERE status <> 'DELETED' ORDER BY id`

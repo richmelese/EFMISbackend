@@ -9,13 +9,8 @@ import { AuditService } from '../audit/audit.service';
 import { CommentsService } from '../comments/comments.service';
 import { CreateCommentDto } from './dto/reviews.dto';
 
-/** Comment scopes that are administrative units (others — FTWG, ALERT, … — are scoped by their own module). */
 const UNIT_THREADS = ['REGION', 'ZONE', 'WOREDA', 'KEBELE'] as const;
 
-/**
- * Comment threads on administrative units and records (REQ-1.2-003 collaboration). The woreda / zone review itself is
- * on demand packages (packages/area-review.service.ts); the unit-row review it replaced was removed in Phase 5 Stage E.
- */
 @Injectable()
 export class ReviewsService {
   constructor(
@@ -25,7 +20,6 @@ export class ReviewsService {
     private readonly comments: CommentsService
   ) {}
 
-  /** Comment threads on a unit are shared by the unit and the levels above and below it. */
   private async assertThreadVisible(user: AuthUser, scopeType: string, scopeId: string) {
     const level = UNIT_THREADS.find(t => t === scopeType);
     if (!level) return;

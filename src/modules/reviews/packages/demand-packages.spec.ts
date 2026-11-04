@@ -47,7 +47,6 @@ describe('demand packages', () => {
   it('each review level acts with its own permission only', () => {
     expect(LEVEL_CONFIG.WOREDA.workflow.transitions.filter(t => t.action !== 'REOPEN').every(t => t.permission === 'woreda:review')).toBe(true);
     expect(LEVEL_CONFIG.ZONE.workflow.transitions.every(t => t.permission === 'zone:review')).toBe(true);
-    // the zone only reopens kebele packages of a woreda package it returned
     expect(LEVEL_CONFIG.WOREDA.workflow.transitions.find(t => t.action === 'REOPEN')).toMatchObject({ from: ['APPROVED'], permission: 'zone:review' });
   });
 

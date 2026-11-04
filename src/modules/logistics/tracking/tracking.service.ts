@@ -21,9 +21,7 @@ import { IngestResult, NormalizedPosition, PositionProcessedEvent, PositionSourc
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUniqueViolation = (e: any) => e?.code === '23505' || e?.driverError?.code === '23505';
 const iso = (d: Date | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
-/** Below this speed the truck is considered stationary (stationarySince) */
 const STATIONARY_KMH = 3;
-/** Realtime throttle: at most one truck.location.updated per truck per second */
 const REALTIME_THROTTLE_SECONDS = 1;
 const FLEET_GPS = 'Fleet & GPS';
 
@@ -47,10 +45,6 @@ interface OneResult {
   connectivityChanged?: { device: GpsDevice; from: string };
 }
 
-/**
- * GPS tracking ingestion (Logistics doc §11): normalised positions from the Traccar adapter, partner feeds, the simulator
- * or manual pushes → validation → idempotent persistence (history + current state) → hot cache → realtime → TRACKING queue.
- */
 @Injectable()
 export class TrackingService {
   private readonly logger = new Logger('Tracking');
@@ -75,14 +69,7 @@ export class TrackingService {
     private readonly config: ConfigService
   ) {}
 
-  // =====================================================================================================
-  // Ingestion (contract)
-  // =====================================================================================================
 
-  /**
-   * Ingest a batch of normalised positions. Processed in recordedAt order; results are returned in INPUT order.
-   * Every valid point is persisted; realtime publishes are throttled per truck (≤ 1/s, latest point of the batch).
-   */
   async ingest(positions: NormalizedPosition[], source: PositionSource): Promise<IngestResult[]> {
     if (!Array.isArray(positions) || !positions.length) return [];
     const th = await this.fleet.thresholds();
@@ -119,7 +106,6 @@ export class TrackingService {
         try {
           await this.jobs.dispatch(QUEUES.TRACKING, TRACKING_POSITION_JOB, event, { jobId: `pos-${a.locationId}` });
         } catch (e) {
-          // the position is persisted; processing can be replayed from history
           this.logger.error(`Could not enqueue position ${a.locationId}: ${(e as Error)?.message}`);
         }
       }
@@ -166,7 +152,6 @@ export class TrackingService {
     const provider = (p.provider || 'TRACCAR').toUpperCase();
     const providerDeviceId = p.providerDeviceId !== undefined && p.providerDeviceId !== null && String(p.providerDeviceId).trim() !== '' ? String(p.providerDeviceId).trim() : null;
 
-    // 1. Resolve device → truck (or truck directly)
     let device: GpsDevice | null = null;
     let truckId: string;
     if (providerDeviceId) {
@@ -187,7 +172,6 @@ export class TrackingService {
       return this.reject(source, p, 'UNKNOWN_DEVICE');
     }
 
-    // 2. Validate coordinates & timestamp
     if (!isValidCoordinate(p.latitude, p.longitude)) return this.reject(source, p, 'INVALID_COORDINATES', truckId);
     const recordedAt = p.recordedAt instanceof Date ? p.recordedAt : new Date(p.recordedAt as unknown as string);
     const now = new Date();
@@ -200,15 +184,12 @@ export class TrackingService {
     const heading = typeof p.heading === 'number' && Number.isFinite(p.heading) ? ((p.heading % 360) + 360) % 360 : null;
     const providerPositionId = p.providerPositionId !== undefined && p.providerPositionId !== null && String(p.providerPositionId) !== '' ? String(p.providerPositionId).slice(0, 60) : null;
 
-    // 3. Idempotency (cheap pre-check; the partial unique indexes are the final guard)
-    // Same truck + same fix time is the same fix whatever the channel (webhook push without id, poller pull with id).
     const dupWhere = providerPositionId
       ? [device ? { deviceId: device.id, providerPositionId } : { truckId, deviceId: IsNull(), providerPositionId }, { truckId, recordedAt }]
       : { truckId, recordedAt };
     const dup = await this.locations.findOne({ where: dupWhere, select: { id: true } });
     if (dup) return { result: { status: 'DUPLICATE', truckId, locationId: dup.id } };
 
-    // 4. Persist (device and truck rows locked → per-truck serialisation; same lock order as device pairing)
     const trip = await this.activeTrip(truckId, tripCache);
     try {
       return await this.ds.transaction(async m => {
@@ -216,7 +197,6 @@ export class TrackingService {
         const truck = await m.getRepository(Truck).findOne({ where: { id: truckId }, lock: { mode: 'pessimistic_write' } });
         if (!truck) throw Errors.notFound('Truck');
         if (lockedDevice && lockedDevice.truckId !== truckId && providerDeviceId) {
-          // device re-paired between lookup and lock
           throw Object.assign(new Error('DEVICE_REASSIGNED'), { code: 'DEVICE_REASSIGNED' });
         }
         const lastTimes = [lockedDevice?.lastPositionRecordedAt, truck.lastPositionAt].filter((d): d is Date => !!d).map(d => new Date(d).getTime());
@@ -270,7 +250,6 @@ export class TrackingService {
     }
   }
 
-  /** LOW_BLUE alert for an unregistered device (deduplicated per provider device per day). */
   private async unknownDeviceAlert(provider: string, providerDeviceId: string) {
     const day = new Date().toISOString().slice(0, 10);
     const dedupeKey = `gps-unknown-device:${provider}:${providerDeviceId}:${day}`.slice(0, 160);
@@ -294,7 +273,6 @@ export class TrackingService {
     }
   }
 
-  /** Entities for realtime routing: trip, shipments, driver, origin/destination warehouses. */
   private async tripEntities(tripId: string | null): Promise<{ trip: Trip | null; shipmentIds: string[]; warehouseIds: string[]; driverId: string | null }> {
     if (!tripId) return { trip: null, shipmentIds: [], warehouseIds: [], driverId: null };
     const trip = await this.trips.findOne({ where: { id: tripId } });
@@ -327,11 +305,7 @@ export class TrackingService {
     }
   }
 
-  // =====================================================================================================
-  // Current positions (contract) & views
-  // =====================================================================================================
 
-  /** Latest known position per truck (trucks that have reported at least once), with connectivity, active trip, shipments, driver. */
   async currentPositions(filter?: { truckIds?: string[] }): Promise<any[]> {
     const th = await this.fleet.thresholds();
     if (filter?.truckIds && !filter.truckIds.length) return [];
@@ -388,7 +362,6 @@ export class TrackingService {
     });
   }
 
-  /** Current state + last 50 points of one truck. */
   async truckTracking(truckId: string) {
     const truck = await this.fleet.getTruck(truckId);
     const [current] = await this.currentPositions({ truckIds: [truckId] });
@@ -405,9 +378,6 @@ export class TrackingService {
     return t;
   }
 
-  // =====================================================================================================
-  // GPS platform device events (Traccar event forwarding)
-  // =====================================================================================================
 
   async providerDeviceEvent(input: {
     provider: string; providerDeviceId: string | null; type: 'DEVICE_OFFLINE' | 'DEVICE_ONLINE' | 'DEVICE_STALE'; occurredAt: Date; externalId?: string | null; raw?: Record<string, unknown>;
@@ -423,13 +393,9 @@ export class TrackingService {
       type: input.type, truckId: device.truckId, tripId: trip?.id ?? null, shipmentId: null, deviceId: device.id,
       payload: { source: input.provider, ...(input.raw ?? {}) }, dedupeKey, occurredAt
     }).orIgnore().execute();
-    // ON CONFLICT DO NOTHING → no RETURNING row when the dedupe key already exists
     if (Array.isArray(ins.raw) ? ins.raw.length === 0 : !ins.identifiers[0]?.id) return { status: 'DUPLICATE', deviceId: device.id };
 
     const target = input.type === 'DEVICE_OFFLINE' ? 'OFFLINE' : input.type === 'DEVICE_STALE' ? 'STALE' : null;
-    // Trackers close their TCP link between sends (Teltonika "open link timeout"), and the platform reports that as
-    // offline. While the device has reported within the stale threshold, the event is recorded but connectivity is
-    // left to the time-based scan, so a normal reconnect cycle never flaps the status or raises an offline alert.
     if (target && device.lastSeenAt) {
       const th = await this.fleet.thresholds();
       const silentMs = occurredAt.getTime() - new Date(device.lastSeenAt).getTime();
@@ -445,9 +411,6 @@ export class TrackingService {
     return { status: 'RECORDED', deviceId: device.id };
   }
 
-  // =====================================================================================================
-  // Stale / offline detection (telemetry only — the truck's operational status is never changed)
-  // =====================================================================================================
 
   @Interval('tracking-connectivity-scan', 60_000)
   async scheduledConnectivityScan() {
@@ -463,7 +426,6 @@ export class TrackingService {
     }
   }
 
-  /** ONLINE → STALE after gpsStaleMinutes, → OFFLINE after gpsOfflineMinutes (TrackingEvent + realtime + alert for moving trips). */
   async runConnectivityScan(): Promise<{ checked: number; stale: number; offline: number }> {
     const th = await this.fleet.thresholds(true);
     const now = Date.now();
@@ -473,7 +435,6 @@ export class TrackingService {
       const ageMin = (now - d.lastSeenAt!.getTime()) / 60_000;
       const target = ageMin > th.gpsOfflineMinutes ? 'OFFLINE' : ageMin > th.gpsStaleMinutes ? 'STALE' : 'ONLINE';
       if (target === 'ONLINE' || target === d.connectivity) continue;
-      // conditional update: a position accepted meanwhile (new lastSeenAt) wins
       const res = await this.devices.createQueryBuilder().update(GpsDevice).set({ connectivity: target })
         .where('id = :id AND last_seen_at = :seen AND connectivity = :from', { id: d.id, seen: d.lastSeenAt, from: d.connectivity }).execute();
       if (!res.affected) continue;
@@ -492,7 +453,6 @@ export class TrackingService {
     return { checked: candidates.length, stale, offline };
   }
 
-  /** MEDIUM_YELLOW alert when an OFFLINE device belongs to a truck on a moving trip (deduplicated per trip/device/lastSeenAt). */
   private async offlineTripAlert(device: GpsDevice) {
     if (!device.truckId) return;
     try {

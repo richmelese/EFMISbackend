@@ -17,7 +17,6 @@ import { Driver, DriverDocument } from './entities/driver.entities';
 import { DriversService } from './drivers.service';
 import { docToFrontend, docValidThrough, uniqueViolation, ymd } from './drivers.util';
 
-/** Uploaded file (multer memory storage). */
 export interface UploadedDriverFile {
   originalname: string;
   mimetype: string;
@@ -27,7 +26,6 @@ export interface UploadedDriverFile {
 
 const MIME_EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf' };
 
-/** Magic-number check so a renamed executable cannot be stored as "image/png". */
 function contentMatchesMime(buf: Buffer, mime: string): boolean {
   if (mime === 'image/jpeg') return buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
   if (mime === 'image/png') return buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -35,7 +33,6 @@ function contentMatchesMime(buf: Buffer, mime: string): boolean {
   return false;
 }
 
-/** Secure driver document storage (Logistics doc §6 steps 4–5): private storage, audited access, verification. */
 @Injectable()
 export class DriverDocumentsService {
   constructor(
@@ -73,7 +70,6 @@ export class DriverDocumentsService {
 
     const id = crypto.randomUUID();
     const fileName = `${id}${MIME_EXT[file.mimetype]}`;
-    // object first (bucket efmis-driver-documents), then the row; removed again if the row cannot be saved
     const stored = await this.storage.put('DRIVER_DOCUMENTS', objectKey(driver.id, fileName), file.buffer, { mimeType: file.mimetype, sha256: hash });
 
     const originalName = path.basename(String(file.originalname || 'document')).replace(/[\u0000-\u001f"\\/]/g, '_').slice(0, 200) || 'document';
@@ -109,7 +105,6 @@ export class DriverDocumentsService {
     return { items: rows.map(x => docToFrontend(x, warn)), total: rows.length, page: 1, pageSize: rows.length };
   }
 
-  /** Resolve the private file for an authorised, audited download. */
   async file(user: AuthUser, documentId: string, ctx: RequestContext) {
     const doc = await this.documents.findOne({ where: { id: documentId } });
     if (!doc) throw Errors.notFound('Driver document');
@@ -141,7 +136,6 @@ export class DriverDocumentsService {
       const driver = await m.getRepository(Driver).findOne({ where: { id: doc.driverId } });
       const licenceDocs = await repo.find({ where: { driverId: doc.driverId, documentType: 'LICENCE' } });
       const hasValidLicence = licenceDocs.some(x => docValidThrough(x, today));
-      // renewal: a verified licence document restores a DOCUMENT_EXPIRED driver (licence date, verification and employment permitting)
       if (driver && dto.status === 'VERIFIED' && doc.documentType === 'LICENCE' && driver.availabilityStatus === 'DOCUMENT_EXPIRED') {
         await this.drivers.setAvailability(driver.id, 'AVAILABLE', m);
       }

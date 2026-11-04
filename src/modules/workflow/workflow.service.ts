@@ -23,21 +23,13 @@ export interface ActInput {
   password?: string;
   comments?: string | null;
   details?: Record<string, unknown> | null;
-  /** Reject with 409 when the case changed since the caller read it */
   expectedVersion?: number;
 }
 
 const SYSTEM = 'system';
-/** Reminder interval once a case without escalation is overdue. */
 const REMINDER_EVERY_HOURS = 24;
 const addHours = (from: Date, h: number) => new Date(from.getTime() + h * 3_600_000);
 
-/**
- * Generic workflow engine (Stage B4). Domain modules register definitions (WorkflowRegistry), open cases inside their
- * own transactions and react to WorkflowAdvanced. Every action checks transition + permission + scope, signs when
- * required, writes workflow_actions + audit, publishes the event and notifies the next assignee (in-app + outbox) —
- * atomically.
- */
 @Injectable()
 export class WorkflowService {
   private readonly logger = new Logger('Workflow');
@@ -70,12 +62,7 @@ export class WorkflowService {
     return h ? addHours(from, h) : null;
   }
 
-  // ------------------------------------------------------------------ open
 
-  /**
-   * Opens a case. RECORD: `entityId` is the record (entity type from the definition). UNIT_SEASON: the entity is the
-   * unit itself (entity type = unit type) and a season is required. 409 when the case already exists.
-   */
   async open(
     definition: string,
     entity: { id: string },
@@ -109,9 +96,6 @@ export class WorkflowService {
     });
   }
 
-  /**
-   * Convenience alias for opening workflow cases (REQ-1.1-006).
-   */
   async createCase(
     params: { caseType: string; targetId: string; unitId: string; seasonId: string | null },
     m?: EntityManager,
@@ -120,7 +104,6 @@ export class WorkflowService {
     return this.open(params.caseType, { id: params.targetId }, params.unitId, params.seasonId, m, actor);
   }
 
-  // ------------------------------------------------------------------ act
 
   async act(user: AuthUser, caseId: string, action: string, input: ActInput = {}, ctx: RequestContext = {}, m?: EntityManager): Promise<WorkflowCase> {
     return this.inTx(m, async tx => {
@@ -177,12 +160,7 @@ export class WorkflowService {
     });
   }
 
-  // ------------------------------------------------------------------ read
 
-  /**
-   * Close the open cases of records that no longer exist (e.g. the requests of a deleted farmer): status CANCELLED,
-   * no deadline, logged as a CANCEL action. Closed cases are left as they are.
-   */
   async cancelFor(entityType: string, entityIds: string[], actor: { id: string; name: string } | null, reason: string, m: EntityManager): Promise<string[]> {
     if (!entityIds.length) return [];
     const open = await m.getRepository(WorkflowCase).find({ where: { entityType, entityId: In(entityIds), closedAt: IsNull() } });
@@ -211,7 +189,6 @@ export class WorkflowService {
     return (await this.units.unitRef(unitId, m)) ?? { path: null };
   }
 
-  /** Readable when the record's unit is inside/above the user's unit, or the case currently sits inside it. */
   async canRead(user: AuthUser, c: WorkflowCase): Promise<boolean> {
     return unitVisible(user, await this.refOf(c.originUnitId)) || inScope(user, await this.refOf(c.assigneeUnitId));
   }
@@ -220,7 +197,6 @@ export class WorkflowService {
     if (!(await this.canRead(user, c))) throw Errors.outOfScope('case');
   }
 
-  /** Actions this user may take now (drives the frontend's approval buttons). */
   async available(user: AuthUser, c: WorkflowCase): Promise<AvailableActionDto[]> {
     if (c.closedAt) return [];
     const def = this.registry.get(c.definition);
@@ -230,7 +206,6 @@ export class WorkflowService {
       .map(t => ({ action: t.action, toStatus: t.to, signatureRequired: !!t.signature, commentsRequired: !!t.commentsRequired }));
   }
 
-  /** Legacy approval_actions and workflow_actions for one entity, oldest first. */
   async history(entityType: string, entityId: string): Promise<WorkflowHistoryEntryDto[]> {
     const legacy: WorkflowHistoryEntryDto[] = (await this.legacyApprovals.find({ where: { entityType, entityId }, order: { id: 'ASC' } })).map(a => ({
       source: 'LEGACY', caseId: null, definition: null, level: a.level, action: a.action, fromStatus: null, toStatus: null,
@@ -243,11 +218,9 @@ export class WorkflowService {
       source: 'WORKFLOW', caseId: a.caseId, definition: defOf.get(a.caseId) ?? null, level: a.level, action: a.action, fromStatus: a.fromStatus,
       toStatus: a.toStatus, comments: a.comments, details: a.details, by: a.actorName, at: stamp(a.at)!, signatureId: a.signatureId
     }));
-    // stable: legacy rows first on equal timestamps (they predate the engine)
     return [...legacy, ...current].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
   }
 
-  /** History through the API: the entity must have a readable case, or be a unit the user can see. */
   async historyFor(user: AuthUser, entityType: string, entityId: string): Promise<WorkflowHistoryEntryDto[]> {
     const cases = await this.forEntity(entityType, entityId);
     if (cases.length) {
@@ -268,12 +241,7 @@ export class WorkflowService {
     };
   }
 
-  // ------------------------------------------------------------------ deadlines (scheduler)
 
-  /**
-   * Overdue open cases: escalate one unit up (definitions with `escalation`) or remind the assignee daily.
-   * Each case is handled in its own transaction so one failure does not block the rest.
-   */
   async processDeadlines(now = new Date()): Promise<{ reminders: number; escalations: number }> {
     const out = { reminders: 0, escalations: 0 };
     const names = this.registry.names();
@@ -294,7 +262,6 @@ export class WorkflowService {
               caseId: c.id, action: 'ESCALATE', fromStatus: c.status, toStatus: c.status, level: c.level, actorId: null, actorName: SYSTEM,
               comments: null, details: { escalationLevel: level, notifiedUnitId: target }, signatureId: null
             });
-            // the supervising unit's officers (field roles share the unit type's name; the country level is MoA)
             const targetType = (await this.units.byId(target, tx)).type;
             await this.notifications.notify({
               role: targetType === 'COUNTRY' ? 'MOA' : targetType, unitId: targetType === 'COUNTRY' ? null : target,
@@ -319,7 +286,6 @@ export class WorkflowService {
     return out;
   }
 
-  /** The unit `levels` steps above `unitId` (stops at the country). */
   private async ancestorOf(unitId: string, levels: number, m: EntityManager): Promise<string> {
     let id = unitId;
     for (let i = 0; i < levels; i++) {
@@ -330,25 +296,18 @@ export class WorkflowService {
     return id;
   }
 
-  /** Appends to the write-once action log. */
   private async logAction(m: EntityManager, row: Omit<WorkflowAction, 'id' | 'at'>): Promise<void> {
     const repo = m.getRepository(WorkflowAction);
     await repo.insert(repo.create(row));
   }
 
-  // ------------------------------------------------------------------ notifications
 
-  /** Tell the roles that can act next (at the new assignee unit). */
   private async notifyAssignee(def: WorkflowDefinition, c: WorkflowCase, m: EntityManager) {
     await this.notifyRoles(def, c, c.assigneeUnitId, `${def.name}: ${c.status}`, `${c.entityType} ${c.entityId} is waiting for your action`, m);
   }
 
-  /**
-   * Notifications are addressed to (base role, unit). The roles are those granted a permission of the next possible
-   * actions; national roles are only addressed when the case sits at the country level.
-   */
   private async notifyRoles(def: WorkflowDefinition, c: WorkflowCase, unitId: string, title: string, message: string, m: EntityManager) {
-    if (def.notifyChannels && !def.notifyChannels.length) return; // the owning module notifies
+    if (def.notifyChannels && !def.notifyChannels.length) return;
     const perms = [...new Set(def.transitions.filter(t => t.from.includes(c.status)).map(t => t.permission))];
     if (!perms.length) return;
     const rows: Array<{ base: string }> = await m.query(

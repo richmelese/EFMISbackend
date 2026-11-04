@@ -50,7 +50,6 @@ import {
 } from "./registry-sync-rules";
 import { FarmerVerificationService } from "./verification.service";
 
-/** A verified farmer is compared with Fayda / ATI again after this many days. */
 const RESYNC_DAYS = 30;
 const PENDING_FAYDA = "FAYDA_VERIFICATION_PENDING";
 const FAILED_FAYDA = "FAYDA_VERIFICATION_FAILED";
@@ -68,7 +67,6 @@ const emptyRun = (): RegistryRunDto => ({
   proposals: 0,
 });
 
-/** Report columns and their titles in the exports. */
 const COUNTS: Array<[keyof ReconciliationCountsDto, string]> = [
   ["farmers", "Farmers"],
   ["faydaVerified", "Fayda verified"],
@@ -87,14 +85,6 @@ const COUNTS: Array<[keyof ReconciliationCountsDto, string]> = [
 ];
 const COUNT_KEYS = COUNTS.map(([k]) => k);
 
-/**
- * Keeps the registry in line with the national registries (REQ-1.1-003 "scheduled batch verification when the API
- * becomes available", REQ-1.1-004 "update mechanism", REQ-1.5-003 "scheduled batch", "reconciliation"):
- * - repeats the checks left pending (Fayda, NRLAIS, ATI) and records the outcome, notifying the DA and kebele officer;
- * - compares verified farmers with Fayda and ATI again every RESYNC_DAYS; a different value becomes a change proposal
- *   the kebele officer accepts or rejects — the record never changes by itself;
- * - reports the state per unit.
- */
 @Injectable()
 export class FarmerRegistrySyncService {
   private readonly logger = new Logger("FarmerRegistrySync");
@@ -114,7 +104,6 @@ export class FarmerRegistrySyncService {
     @Optional() private readonly demandService?: DemandService,
   ) {}
 
-  // ------------------------------------------------------------------ batch
 
   @Cron(CronExpression.EVERY_DAY_AT_2AM, { name: "efmis-farmer-registry-sync" })
   async nightly() {
@@ -127,7 +116,6 @@ export class FarmerRegistrySyncService {
     }
   }
 
-  /** The unit subtree a run, a list or the report covers: the one asked for (inside the user's area) or the user's area. */
   private async unitFilter(
     user: AuthUser | null,
     unitId?: string,
@@ -151,10 +139,6 @@ export class FarmerRegistrySyncService {
     return { sql: parts.length ? parts.join(" AND ") : "1=1", params };
   }
 
-  /**
-   * One pass: first the farmers with a check still pending (oldest comparison first), then verified farmers due for
-   * a comparison. Each farmer is handled in its own transaction, so one failure does not stop the run.
-   */
   async run(
     user: AuthUser | null,
     q: RegistryRunQueryDto = {},
@@ -222,7 +206,6 @@ export class FarmerRegistrySyncService {
     return sum;
   }
 
-  /** Compare one farmer with Fayda, NRLAIS and ATI; apply the outcomes and record proposals, in one transaction. */
   private async checkFarmer(
     f: Farmer,
     user: AuthUser | null,
@@ -234,7 +217,6 @@ export class FarmerRegistrySyncService {
     const verified: string[] = [];
     const failed: string[] = [];
 
-    // Fayda: a pending (or failed) ID is checked again; a verified one is compared for changes
     if (f.faydaId) {
       const { check } = await this.verification.fayda(f.faydaId, by);
       if (check.status === "VERIFIED") {
@@ -260,7 +242,6 @@ export class FarmerRegistrySyncService {
       } else sum.unavailable++;
     }
 
-    // NRLAIS: certificates still pending
     const farms = ((await this.farmers.farmsOf([f.id])).get(f.id) ?? []).filter(
       (p) => p.landCertStatus === "PENDING",
     );
@@ -281,7 +262,6 @@ export class FarmerRegistrySyncService {
       } else sum.unavailable++;
     }
 
-    // ATI: a pending or never-made check; a linked farmer is compared for a changed phone number
     if (["PENDING", "NOT_CHECKED", "LINKED"].includes(f.atiStatus)) {
       const { check } = await this.verification.ati(
         { faydaId: f.faydaId, fullName: f.name, kebeleId: f.adminUnitId },
@@ -402,10 +382,6 @@ export class FarmerRegistrySyncService {
     });
   }
 
-  /**
-   * Pending proposals follow the registry: a new value supersedes the pending one for the field, and a pending
-   * proposal the registry no longer supports (the record now agrees) is superseded. Returns the proposals created.
-   */
   private async recordProposals(
     farmerId: string,
     differences: Array<Difference & { source: ChangeSource }>,
@@ -436,7 +412,6 @@ export class FarmerRegistrySyncService {
     }
     const sources = new Set(differences.map((d) => d.source));
     for (const p of pending) {
-      // only sources compared in this run can declare a proposal stale
       if (
         !differences.some(
           (d) => d.field === p.field && d.source === p.source,
@@ -452,7 +427,6 @@ export class FarmerRegistrySyncService {
     return created;
   }
 
-  // ------------------------------------------------------------------ change proposals
 
   private view(
     p: FarmerChangeProposal,
@@ -495,7 +469,6 @@ export class FarmerRegistrySyncService {
     );
   }
 
-  /** A farmer's change proposals, newest first (profile). */
   async changesOf(
     user: AuthUser,
     farmerId: string,
@@ -509,10 +482,6 @@ export class FarmerRegistrySyncService {
     return rows.map((p) => this.view(p, f));
   }
 
-  /**
-   * The kebele officer's decision (REQ-1.1-004 "Notification of changes for review and verification"): accepting
-   * writes the registry's value to the record (audited with old and new value); rejecting keeps the record.
-   */
   async decide(
     user: AuthUser,
     farmerId: string,
@@ -547,7 +516,6 @@ export class FarmerRegistrySyncService {
           };
           set.name = nameOf(parts.firstName, parts.middleName, parts.lastName);
         }
-        // version auto-increments with the query builder
         await m
           .createQueryBuilder()
           .update(Farmer)
@@ -613,9 +581,7 @@ export class FarmerRegistrySyncService {
     });
   }
 
-  // ------------------------------------------------------------------ issues and report
 
-  /** Farmers in the area with a check pending or failed, or changes to review. */
   async issues(
     user: AuthUser,
     unitId?: string,
@@ -676,10 +642,6 @@ export class FarmerRegistrySyncService {
     return out;
   }
 
-  /**
-   * Reconciliation report (REQ-1.5-003 "Reconciliation (check data consistency)"): for each unit directly below the
-   * chosen one, how many farmers are verified, pending or in conflict in each registry, and changes to review.
-   */
   async report(user: AuthUser, unitId?: string): Promise<ReconciliationDto> {
     const units = this.hierarchy.adminUnits;
     const root = unitId
@@ -801,12 +763,6 @@ export class FarmerRegistrySyncService {
     };
   }
 
-  /**
-   * Offline bundle sync (REQ-1.1-006, Phase 3 Stage D):
-   * Accepts offline payload bundle: { deviceId, records?, farmers?, farms?, demandSubmissions?, demandLines? }.
-   * Processes submissions and lines with idempotent transaction, conflict detection, and last-write-wins.
-   * Returns sync confirmation with server IDs.
-   */
   async syncOfflineBundle(
     user: AuthUser,
     bundle: SyncFarmersDto,
@@ -820,7 +776,6 @@ export class FarmerRegistrySyncService {
     const results: any[] = [];
     const mobile: RequestContext = { ...ctx, source: "MOBILE" };
 
-    // 1. If standard offline records are included in the bundle, process them first
     if (bundle.records && bundle.records.length > 0) {
       const recordsRes = await this.farmers.sync(
         user,
@@ -833,7 +788,6 @@ export class FarmerRegistrySyncService {
       }
     }
 
-    // 2. Index demand lines by submissionId or submissionClientUuid if passed at root
     const linesBySub = new Map<string, any[]>();
     for (const line of bundle.demandLines || []) {
       const key = line.submissionId || line.submissionClientUuid;
@@ -843,7 +797,6 @@ export class FarmerRegistrySyncService {
       }
     }
 
-    // 3. Process demand submissions
     const submissions = bundle.demandSubmissions || [];
     for (const sub of submissions) {
       const clientUuid =
@@ -874,7 +827,6 @@ export class FarmerRegistrySyncService {
         );
         if (unitRef) assertInScope(user, unitRef, "farmer demand sync");
 
-        // Resolve season
         let season: Season | null = null;
         if (sub.seasonId) {
           season = await this.ds.getRepository(Season).findOne({
@@ -917,7 +869,6 @@ export class FarmerRegistrySyncService {
         });
 
         if (existing) {
-          // Conflict detection
           if (existing.status === "KEBELE_APPROVED") {
             await this.audit.record(
               user,
@@ -965,7 +916,6 @@ export class FarmerRegistrySyncService {
           }
         }
 
-        // Apply last-write-wins create or update via DemandService
         if (!this.demandService) {
           results.push({
             ...base,

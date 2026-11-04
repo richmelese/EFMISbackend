@@ -6,10 +6,6 @@ import { GeofencesController, RoutesController, RoutingTripsController } from '.
 import { RoutingService } from './routing.service';
 import { TrackingProcessorService } from './tracking-processor.service';
 
-/**
- * Routes, milestones, geofences, ETA and the tracking event processor (consumer of QUEUES.TRACKING).
- * TripsService (shipments module) is resolved lazily through ModuleRef to avoid a circular module import.
- */
 @Module({
   imports: [TypeOrmModule.forFeature([Route, RouteMilestone, TripMilestone, Geofence, GeofenceState, GeofenceEvent, TrackingEvent])],
   controllers: [RoutesController, GeofencesController, RoutingTripsController],

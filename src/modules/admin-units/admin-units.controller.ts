@@ -21,10 +21,6 @@ import { UnitManagementService } from './unit-management.service';
 
 const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 
-/**
- * The unit tree: read for every signed-in user (limited to their own area); create, edit, move, deactivate and import
- * with `units:manage`, inside the manager's own area (REQ-1.7-001).
- */
 @ApiTags('Admin units (REQ-1.7-001)')
 @ApiBearerAuth()
 @Controller('admin-units')

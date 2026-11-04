@@ -12,7 +12,6 @@ import { AddLotUnionDto, CreateLotDto, CreateReportDateDto, DailySummaryQuery, D
 export class ReportsController {
   constructor(private readonly svc: ReportsService) {}
 
-  // ===================== Daily Fertilizer Summary =====================
   @Get('daily-summary/dates')
   @RequirePermissions('reports:read')
   @ApiOperation({ summary: 'Report dates (Ethiopian calendar), latest flagged' })
@@ -57,7 +56,6 @@ export class ReportsController {
     return this.svc.openDate(user, dto, ctx);
   }
 
-  // ===================== Regional Vessel Dispatch & Union Loading =====================
   @Get('regional/regions')
   @RequirePermissions('reports:read')
   @ApiOperation({ summary: 'Report regions' })

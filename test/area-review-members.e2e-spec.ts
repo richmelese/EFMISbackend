@@ -1,5 +1,3 @@
-// Phase 5: a woreda decides on one kebele package at a time. Approving one kebele leaves the others waiting, and the
-// woreda package goes to the zone only when the last one is approved (memberIds on the decision).
 import { DEMO_PIN } from '../src/database/seeds/seed.service';
 import { submissionId } from '../src/modules/demand/entities/demand-submission.entity';
 import { packageId } from '../src/modules/reviews/packages/entities/demand-package.entity';
@@ -22,7 +20,6 @@ describe('Area review: one kebele at a time (e2e)', () => {
     for (const [k, email] of Object.entries({ WONJI: SEED_USERS.WONJI_KEBELE, ADMIN: SEED_USERS.ADMIN, ADAMA: SEED_USERS.ADAMA_WOREDA })) {
       tok[k] = await t.loginAsUser(email);
     }
-    // Boku Shenen (KEB-03, Adama) has no kebele officer: the administrator registers, approves and submits
     const r = await api('post', '/farmers', 'ADMIN').send({
       firstName: 'Boku', lastName: 'Farmer', phone: '0911223366', landCertNumber: `NRLAIS-OR-AD-${Date.now().toString().slice(-5)}-2026`,
       farmSizeHa: 2, landTenure: 'Owner', reqNpsb: 2, reqUrea: 2.4, consent: true, kebeleId: 'KEB-03'
@@ -44,7 +41,6 @@ describe('Area review: one kebele at a time (e2e)', () => {
     expect(r.body.package.status).toBe('OPEN');
     expect(r.body.package.childPackages.map((c: any) => [c.packageId, c.status]).sort()).toEqual([[K1, 'SUBMITTED'], [K3, 'APPROVED']]);
     expect(await status(K1)).toBe('SUBMITTED');
-    // the other kebele can still be adjusted and decided
     expect(r.body.package.availableActions).toEqual(expect.arrayContaining(['APPROVE', 'RETURN', 'ADJUST']));
   });
 
@@ -69,17 +65,16 @@ describe('Area review: one kebele at a time (e2e)', () => {
 
   it('holding one kebele pauses only it: the others are decided, and the woreda package waits for it', async () => {
     const decide = (body: object) => api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send(body);
-    expect((await decide({ action: 'HOLD', memberIds: [K1] })).status).toBe(400); // a reason is required
+    expect((await decide({ action: 'HOLD', memberIds: [K1] })).status).toBe(400);
     const held = await decide({ action: 'HOLD', comments: 'Checking the Urea figures in the field', memberIds: [K1] });
     expect(held.status).toBe(200);
     expect(held.body.package.status).toBe('OPEN');
     expect(await status(K1)).toBe('HELD');
     expect(held.body.package.availableActions).toEqual(expect.arrayContaining(['APPROVE', 'HOLD', 'RESUME']));
-    // the other kebele is approved; nothing goes to the zone while one is held
     const approved = await decide({ action: 'APPROVE', pin: DEMO_PIN, memberIds: [K3R2] });
     expect(approved.body).toMatchObject({ forwarded: false, package: { status: 'OPEN' } });
     expect(approved.body.package.availableActions).toEqual(['RESUME']);
-    expect((await decide({ action: 'RESUME', memberIds: [K3R2] })).status).toBe(400); // not on hold
+    expect((await decide({ action: 'RESUME', memberIds: [K3R2] })).status).toBe(400);
     const resumed = await decide({ action: 'RESUME', memberIds: [K1] });
     expect(resumed.status).toBe(200);
     expect(await status(K1)).toBe('SUBMITTED');

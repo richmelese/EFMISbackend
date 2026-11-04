@@ -9,7 +9,6 @@ import { round, stamp, toCsv } from '../../common/utils/helpers';
 import { AuditService } from '../audit/audit.service';
 import { AddLotUnionDto, CreateLotDto, CreateReportDateDto, DailySummaryQuery, DispatchEntryDto, LotDateDto, UnionLoadDto, UpdateDailyRecordDto } from './dto/reports.dto';
 
-/** API field (frontend) -> entity property */
 const NUM_FIELDS = {
   procuredMT: 'procuredMt', regionalStockMT: 'regionalStockMt', dispatchedMT: 'dispatchedMt', portCumulativeMT: 'portCumulativeMt',
   portDailyMT: 'portDailyMt', currentRegionStockMT: 'currentRegionStockMt', deliveredToRegionMT: 'deliveredToRegionMt', queueMT: 'queueMt',
@@ -20,11 +19,9 @@ const NUM_KEYS = Object.keys(NUM_FIELDS) as NumField[];
 
 export type RecordOut = { regionId: string; regionName: string; fertilizerType: string } & Record<NumField, number>;
 
-/** Frontend union ids ("u1") are unique per lot only; stored ids are "<lotId>:<shortId>". */
 const unionShortId = (id: string) => id.split(':').slice(1).join(':') || id;
 const resolveUnionId = (lotId: string, unionId: string) => (unionId.includes(':') ? unionId : `${lotId}:${unionId}`);
 
-/** Daily operational reports (frontend "Daily Reports Hub"). */
 @Injectable()
 export class ReportsService {
   constructor(
@@ -39,7 +36,6 @@ export class ReportsService {
     private readonly audit: AuditService
   ) {}
 
-  // ===================== Daily Fertilizer Summary =====================
   recordOut(r: DailySummaryRecord): RecordOut {
     const out: any = { regionId: r.regionId, regionName: r.regionName, fertilizerType: r.fertilizerType };
     for (const k of NUM_KEYS) out[k] = (r as any)[NUM_FIELDS[k]];
@@ -60,11 +56,6 @@ export class ReportsService {
     };
   }
 
-  // ===================== Data scope =====================
-  /**
-   * Report regions the user may read: all for national roles; for regional officers the report regions mapped to
-   * their own region (report_regions.admin_unit_id). Unmapped report regions are national-only.
-   */
   private async readableRegions(user: AuthUser): Promise<Set<string> | null> {
     if (isNational(user)) return null;
     const rows = await this.reportRegions.find();
@@ -138,7 +129,6 @@ export class ReportsService {
     });
   }
 
-  /** Open a new report date, carrying over the previous date's figures (daily port movement resets to 0). */
   async openDate(user: AuthUser, dto: CreateReportDateDto, ctx: RequestContext) {
     await this.ds.transaction(async m => {
       const dRepo = m.getRepository(DailySummaryDate);
@@ -173,7 +163,6 @@ export class ReportsService {
     return { filename: `Daily_Fertilizer_Summary_${d}.csv`, csv: toCsv(header, rows) };
   }
 
-  // ===================== Regional Vessel Dispatch & Union Loading =====================
   private async lotsOut(lots: VesselLot[]) {
     if (!lots.length) return [];
     const unions = await this.unions.find({ where: { lotId: In(lots.map(l => l.lotId)) }, order: { sort: 'ASC' } });
@@ -209,7 +198,6 @@ export class ReportsService {
       .map(r => ({ id: r.id, name: r.name, amharic: r.amharic, color: r.color }));
   }
 
-  /** { regionId: [lots] } or the lots of one region */
   async listLots(user: AuthUser, regionId?: string) {
     if (regionId) {
       await this.assertRegion(user, regionId);
@@ -242,7 +230,6 @@ export class ReportsService {
     if (!cols.includes(date)) await repo.update({ lotId: lot.lotId }, { dateColumns: [...cols, date] });
   }
 
-  /** Inline cell edit: set the loaded quantity for a union on a date. */
   async setUnionLoad(user: AuthUser, lotId: string, unionIdIn: string, dto: UnionLoadDto, ctx: RequestContext) {
     await this.ds.transaction(async m => {
       const lotRepo = m.getRepository(VesselLot);
@@ -258,7 +245,6 @@ export class ReportsService {
     return this.lotOut(lotId);
   }
 
-  /** Add Dispatch Loading Entry: adds to the day's total and records the waybill/truck. */
   async addDispatch(user: AuthUser, lotId: string, dto: DispatchEntryDto, ctx: RequestContext) {
     const { warning, unionName } = await this.ds.transaction(async m => {
       const lotRepo = m.getRepository(VesselLot);

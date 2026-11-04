@@ -7,11 +7,6 @@ import { TraccarDevice, TraccarMapper, TraccarPosition } from './traccar.mapper'
 const DEVICE_CACHE_MS = 10 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/**
- * Optional pull mode: when TRACCAR_URL is set, polls GET {url}/api/positions (latest position per device) every
- * TRACCAR_POLL_SECONDS with a least-privilege, read-only Traccar service account (Basic auth). Credentials stay server-side:
- * they are never logged, returned by an API or sent to the browser. Duplicates are absorbed by the ingest idempotency.
- */
 @Injectable()
 export class TraccarPollerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('TraccarPoller');
@@ -53,7 +48,6 @@ export class TraccarPollerService implements OnModuleInit, OnModuleDestroy {
     this.timer = null;
   }
 
-  /** Host only — never the full URL (it could embed credentials). */
   private safeHost(): string {
     try { return new URL(this.baseUrl).host; } catch { return 'invalid-url'; }
   }
@@ -73,7 +67,6 @@ export class TraccarPollerService implements OnModuleInit, OnModuleDestroy {
       return (await res.json()) as T;
     } catch (e) {
       const err = e as Error;
-      // never include URL credentials / auth headers in the message
       throw new Error(err.name === 'AbortError' ? `Traccar ${path} timed out` : err.message?.startsWith('Traccar ') ? err.message : `Traccar ${path} request failed (${err.name || 'Error'})`);
     } finally {
       clearTimeout(to);
@@ -88,7 +81,6 @@ export class TraccarPollerService implements OnModuleInit, OnModuleDestroy {
     return byId;
   }
 
-  /** One polling cycle (also callable from tests / admin tooling). */
   async pollOnce(): Promise<IngestResult[]> {
     if (!this.configured || this.running) return [];
     this.running = true;

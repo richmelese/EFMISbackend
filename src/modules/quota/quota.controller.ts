@@ -13,10 +13,6 @@ import {
   CreateLettersDto, CreateProcurementRequestDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
-/**
- * Quota allocation (REQ-1.4-001..010). Route order matters: static segments (runs/compare, allocations/downward,
- * my-allocation, adjustment-requests/stats) are declared before their ":id" siblings.
- */
 @ApiTags('Quota Allocation (REQ-1.4)')
 @ApiBearerAuth()
 @Controller('quota')
@@ -27,7 +23,6 @@ export class QuotaController {
     private readonly letters: QuotaLettersService
   ) {}
 
-  // ---------------- Provisional quotas (REQ-1.4-001) ----------------
   @Get('weights')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Saved quota factor weights' })
@@ -94,7 +89,6 @@ export class QuotaController {
     return this.runs.publishRun(user, id, dto, ctx);
   }
 
-  // ---------------- Adjustment requests (REQ-1.4-002) ----------------
   @Get('adjustment-requests')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Regional quota adjustment requests' })
@@ -148,7 +142,6 @@ export class QuotaController {
     return this.runs.appealDecision(user, id, dto, ctx);
   }
 
-  // ---------------- Allocations (REQ-1.4-004/005/007/008) ----------------
   @Get('allocations')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Allocation lines (filters: level, parentId, regionId, status; lang=en|am)' })
@@ -221,7 +214,6 @@ export class QuotaController {
     return this.quota.updateDelivery(user, id, dto, ctx);
   }
 
-  // ---------------- Amendments (REQ-1.4-009) ----------------
   @Get('amendments')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Quota amendments (filter: status)' })
@@ -244,7 +236,6 @@ export class QuotaController {
     return this.quota.decideAmendment(user, id, dto, ctx);
   }
 
-  // ---------------- Letters (REQ-1.4-006) ----------------
   @Post('letters')
   @RequirePermissions('quota:letter')
   @ApiOperation({ summary: 'Issue e-signed quota letters to regional bureaus' })
@@ -282,7 +273,6 @@ export class QuotaController {
     return this.letters.acknowledgeLetter(user, id, ctx);
   }
 
-  // ---------------- Procurement requests (REQ-1.4-010) ----------------
   @Post('procurement-requests')
   @RequirePermissions('po:transmit')
   @ApiOperation({ summary: 'Generate & transmit the automatic procurement request / PO to EABC (e-signed)' })

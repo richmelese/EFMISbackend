@@ -1,5 +1,3 @@
-// Phase 1 Stage A: unit management (create, edit, move, deactivate, CSV import), the new roles and users assigned to
-// one unit at any level (REQ-1.7-001). Wrong-unit cases for the same endpoints are in scope.e2e-spec.ts.
 import { DataSource } from 'typeorm';
 import { DEMO_PASSWORD } from '../src/database/seeds/seed.service';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
@@ -13,7 +11,6 @@ describe('Admin units & users at every level (e2e)', () => {
   const api = (method: 'get' | 'post' | 'patch', url: string, token = admin) => t.call(method, url, token);
   const csv = (text: string, dryRun: boolean) =>
     t.call('post', '/v1/admin-units/import', admin).field('dryRun', String(dryRun)).attach('file', Buffer.from(text, 'utf8'), { filename: 'units.csv', contentType: 'text/csv' });
-  /** Latest entry for a target: details, old / new values (parsed) and the unit it was recorded in. */
   const lastAudit = async (action: string, target: string) => {
     const [r] = await ds.query(`SELECT details, old_values, new_values, unit_id FROM audit_log WHERE action = $1 AND target = $2 ORDER BY seq DESC LIMIT 1`, [action, target]);
     const parse = (v: string | null) => (v ? JSON.parse(v) : null);

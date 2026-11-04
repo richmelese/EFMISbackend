@@ -2,10 +2,6 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { toCsv } from './helpers';
 
-/**
- * Tabular exports (CSV, Excel, PDF) that describe themselves: who made them, when, with which filters, and what the
- * figures mean. Used by the demand drill-down and package exports (Phase 5); the audit trail has its own layout.
- */
 export const TABLE_EXPORT_FORMATS = ['xlsx', 'csv', 'pdf'] as const;
 export type TableExportFormat = (typeof TABLE_EXPORT_FORMATS)[number];
 
@@ -15,7 +11,6 @@ export const TABLE_EXPORT_TYPES: Record<TableExportFormat, string> = {
   pdf: 'application/pdf'
 };
 
-/** Rows above these limits are refused (narrow the selection) rather than cut silently. */
 export const TABLE_EXPORT_LIMITS: Record<TableExportFormat, number> = { csv: 50_000, xlsx: 50_000, pdf: 5_000 };
 
 export type Cell = string | number | null | undefined;
@@ -30,9 +25,7 @@ export interface ExportDocument {
   title: string;
   generatedBy: string;
   generatedAt: string;
-  /** Filters in force, label → value */
   filters: Array<[string, string]>;
-  /** What the columns and figures mean, term → definition */
   definitions: Array<[string, string]>;
   tables: ExportTable[];
 }
@@ -41,10 +34,8 @@ export const exportRowCount = (doc: ExportDocument) => doc.tables.reduce((s, t) 
 
 const text = (v: Cell) => (v === null || v === undefined ? '' : String(v));
 
-/** toCsv without its byte-order mark (the file gets one, at the start). */
 const csvBlock = (headers: string[], rows: unknown[][]) => toCsv(headers, rows).replace(/^\uFEFF/, '');
 
-/** One CSV: each table under its name, a blank line between blocks, then the export details (who, when, filters, definitions). */
 export function tableCsv(doc: ExportDocument): Buffer {
   const parts = doc.tables.map(t => `${csvBlock([t.name], [])}\n${csvBlock(t.headers, t.rows.map(r => r.map(text)))}`);
   const meta = csvBlock(['Export'], [
@@ -55,7 +46,6 @@ export function tableCsv(doc: ExportDocument): Buffer {
   return Buffer.from(`\uFEFF${[...parts, meta].join('\n\n')}\n`, 'utf8');
 }
 
-/** One sheet per table (header row bold, frozen, filterable) and an "Export" sheet with the details. */
 export async function tableXlsx(doc: ExportDocument): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'EFMIS';
@@ -86,7 +76,6 @@ export async function tableXlsx(doc: ExportDocument): Promise<Buffer> {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-/** Landscape A4: title and details, each table with its header repeated on new pages, definitions, page numbers. */
 export function tablePdf(doc: ExportDocument): Promise<Buffer> {
   const pdf = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, bufferPages: true, info: { Title: doc.title, Author: doc.generatedBy } });
   const chunks: Buffer[] = [];
@@ -139,7 +128,7 @@ export function tablePdf(doc: ExportDocument): Promise<Buffer> {
   const range = pdf.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     pdf.switchToPage(i);
-    pdf.page.margins.bottom = 0; // writing inside the margin must not start a new page
+    pdf.page.margins.bottom = 0;
     pdf.fontSize(7).fillColor('#666').text(`${doc.title} · page ${i + 1} of ${range.count}`, left, pdf.page.height - 24, {
       width, align: 'right', lineBreak: false
     });

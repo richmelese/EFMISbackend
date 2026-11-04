@@ -12,10 +12,6 @@ export const NSIS_LAYERS: Record<string, keyof NsisSoilProfile> = {
   ZN_DEFICIENCY: 'znDeficiencyPct', K_DEFICIENCY: 'kDeficiencyPct', SOIL_PH: 'acidicAreaPct', DROUGHT_RISK: 'rainfallAnomalyPct'
 };
 
-/**
- * NSIS soil data (REQ-1.3-002 / REQ-1.5-001) from the cached profiles. The Fayda, NRLAIS and ATI registries are the
- * connectors in ./connectors (FAYDA_CONNECTOR, NRLAIS_CONNECTOR, ATI_CONNECTOR).
- */
 @Injectable()
 export class ExternalService {
   constructor(
@@ -23,7 +19,6 @@ export class ExternalService {
     @InjectRepository(NsisSoilProfile) private readonly soil: Repository<NsisSoilProfile>
   ) {}
 
-  // ---------------- NSIS (cached profile; falls back to cache with timestamp when API unavailable) ----------------
   async nsisRaw(regionId: string) {
     return this.soil.findOne({ where: { regionId } });
   }

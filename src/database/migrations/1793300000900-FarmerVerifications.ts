@@ -1,18 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 2 Stage B (REQ-1.1-003, REQ-1.1-004, REQ-1.5-003): identity and land checks against Fayda, NRLAIS and the ATI
- * farmer registry.
- *
- * - `farmer_verifications` logs every check (Fayda, NRLAIS, ATI): input, result, reason, source, user, and the farmer
- *   once known. It replaces `fayda_verifications`, whose rows are carried over (linked to the farmer holding the
- *   Fayda ID where there is one).
- * - `farms.land_cert_status` (VERIFIED / PENDING) replaces the `land_cert_verified` flag, so a certificate NRLAIS
- *   could not be asked about yet is "pending" rather than "not verified".
- * - `farmers.ati_farmer_id` links a farmer to their ATI registry record (one EFMIS farmer per ATI record);
- *   `farmers.ati_status` is LINKED, NOT_FOUND, PENDING (registry unavailable) or NOT_CHECKED (registered before
- *   this stage; checked by the batch in Stage D).
- */
 export class FarmerVerifications1793300000900 implements MigrationInterface {
   name = 'FarmerVerifications1793300000900';
 

@@ -11,7 +11,6 @@ import { UsersService } from '../users/users.service';
 export interface NotifyInput {
   userId?: string | null;
   role?: string | null;
-  /** Restrict a role notification to one administrative unit id */
   unitId?: string | null;
   title: string;
   message: string;
@@ -19,13 +18,8 @@ export interface NotifyInput {
   channels?: Array<'IN_APP' | 'EMAIL' | 'SMS' | 'PUSH'>;
 }
 
-/** Recipient address used by each outgoing channel. */
 const ADDRESS: Record<Exclude<NonNullable<NotifyInput['channels']>[number], 'IN_APP'>, 'email' | 'phone' | 'id'> = { EMAIL: 'email', SMS: 'phone', PUSH: 'id' };
 
-/**
- * Notification centre. Every notification keeps its notification rows (one per channel, as before; the in-app centre
- * reads the IN_APP row). EMAIL / SMS / PUSH are delivered through the outbox, enqueued in the caller's transaction.
- */
 @Injectable()
 export class NotificationsService {
   constructor(
@@ -54,7 +48,6 @@ export class NotificationsService {
     }
   }
 
-  /** In-app notifications visible to a user: addressed to them, or to their role (optionally limited to their unit). */
   async forUser(user: AuthUser, opts: { unreadOnly?: boolean; limit?: number } = {}) {
     const units = [user.regionId, user.zoneId, user.woredaId, user.kebeleId].filter(Boolean) as string[];
     const qb = this.repo.createQueryBuilder('n')

@@ -6,11 +6,6 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { applyRouting, buildOpenApiDocument } from './main';
 
-/**
- * Writes the API contract to backend/openapi.json without a database or Redis: Nest "preview" mode builds the module
- * graph (controllers, routes, DTO metadata) without instantiating providers. The frontend generates its typed client
- * from this file (`npm run api:generate` in frontend/). Runs after every build (`postbuild`).
- */
 async function exportOpenApi() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { preview: true, logger: ['error'], abortOnError: false });
   applyRouting(app);

@@ -39,16 +39,9 @@ const EXT: Record<FileKind, string> = {
   "application/pdf": ".pdf",
 };
 
-/** SHA-256 of the file's bytes (integrity of the stored file; REQ-1.1-002 "hash comparison"). */
 export const fileHash = (buf: Buffer): string =>
   createHash("sha256").update(buf).digest("hex");
 
-/**
- * Farmer documents (REQ-1.1-002, REQ-1.1-005): upload with consent and checks (type, resolution, quality),
- * replacement of a single document by a newer one, removal of one document, audited download, withdrawal of consent,
- * and deletion of withdrawn
- * documents once their write-once retention has ended.
- */
 @Injectable()
 export class FarmerDocumentsService {
   private readonly logger = new Logger("FarmerDocuments");
@@ -81,7 +74,6 @@ export class FarmerDocumentsService {
     };
   }
 
-  /** What is wrong with the file for this document type: 415 for a file type that is never accepted, 422 otherwise. */
   private async check(
     file: UploadedDoc,
     docType: DocumentType,
@@ -126,7 +118,6 @@ export class FarmerDocumentsService {
     return kind;
   }
 
-  /** The farm a land certificate belongs to: the one named, or the farmer's only farm. */
   private async farmOf(
     farmerId: string,
     farmId: string | undefined,
@@ -183,7 +174,6 @@ export class FarmerDocumentsService {
     const docId = shortId("DOC");
     const now = new Date();
     const retainUntil = retentionUntil("FARMER_DOCUMENTS", now);
-    // object first, then the row; if the row cannot be saved the object is removed again (rollback)
     const stored = await this.storage.put(
       "FARMER_DOCUMENTS",
       objectKey(f.id, docId + EXT[kind]),
@@ -267,7 +257,6 @@ export class FarmerDocumentsService {
     return this.view(await this.docs.findOneByOrFail({ id: docId }));
   }
 
-  /** Active documents and the ones they replaced (history); withdrawn and deleted documents are not listed. */
   async list(user: AuthUser, farmerId: string): Promise<FarmerDocumentDto[]> {
     const f = await this.farmers.scopedRow(user, farmerId);
     const rows = await this.docs.find({
@@ -277,7 +266,6 @@ export class FarmerDocumentsService {
     return rows.map((d) => this.view(d));
   }
 
-  /** Resolve a stored document for download; every access is audited (REQ-1.1-002 Privacy). */
   async file(
     user: AuthUser,
     farmerId: string,
@@ -305,11 +293,6 @@ export class FarmerDocumentsService {
     };
   }
 
-  /**
-   * The farmer withdraws consent (REQ-1.1-002 "Farmer consent required for image storage and use"): every active
-   * document is withdrawn at once — no longer listed or downloadable — and deleted when its retention ends. A later
-   * upload with new consent starts again.
-   */
   async withdrawConsent(
     user: AuthUser,
     farmerId: string,
@@ -354,10 +337,6 @@ export class FarmerDocumentsService {
     return { farmerId: f.id, withdrawn, withdrawnAt: stamp(now) };
   }
 
-  /**
-   * Remove one document (the DA took the wrong photo, or the farmer asked): it is withdrawn like a consent withdrawal
-   * (no longer listed or downloadable, deleted when its retention ends) and the farmer's other documents stay.
-   */
   async remove(
     user: AuthUser,
     farmerId: string,
@@ -396,7 +375,6 @@ export class FarmerDocumentsService {
     });
   }
 
-  /** Daily: delete the files of withdrawn documents whose retention has ended (scheduler switch respected). */
   @Cron(CronExpression.EVERY_DAY_AT_3AM, {
     name: "efmis-farmer-documents-purge",
   })

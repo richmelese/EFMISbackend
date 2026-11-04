@@ -3,7 +3,6 @@ import { QueryFailedError } from 'typeorm';
 import { MulterError } from 'multer';
 import type { Response } from 'express';
 
-/** Uniform error envelope: { error: { code, message, details? } } */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger('EFMIS');

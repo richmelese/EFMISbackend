@@ -7,7 +7,6 @@ import { GpsDevicesController, TrucksController, VehicleTypesController } from '
 import { FleetService } from './fleet.service';
 import { GpsDevicesService } from './gps-devices.service';
 
-/** Fleet & GPS device registry (Logistics doc §8): vehicle types, trucks, GPS devices, device ↔ truck pairing. */
 @Module({
   imports: [TypeOrmModule.forFeature([VehicleType, Truck, GpsDevice, GpsDeviceAssignment, GpsIngestRejection, TruckLocation, Trip, Driver, TripShipment, Shipment])],
   controllers: [VehicleTypesController, TrucksController, GpsDevicesController],

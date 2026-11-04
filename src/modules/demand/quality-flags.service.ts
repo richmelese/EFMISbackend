@@ -22,7 +22,7 @@ export interface EvaluateQualityFlagsInput {
 
 export interface EvaluatedQualityFlagsResult {
   submissionFlags: QualityFlag[];
-  lineFlags: Record<string, QualityFlag[]>; // keyed by fertilizerType
+  lineFlags: Record<string, QualityFlag[]>;
 }
 
 @Injectable()
@@ -32,9 +32,6 @@ export class QualityFlagsService {
     @InjectRepository(Farm) private readonly farmsRepo: Repository<Farm>
   ) {}
 
-  /**
-   * Calculate 3-year historical average uptake for a farmer from previous season submissions.
-   */
   async getHistoricalAverageUptake(farmerId: string, currentSeasonId?: string): Promise<number | null> {
     const qb = this.submissionsRepo
       .createQueryBuilder('ds')
@@ -61,9 +58,6 @@ export class QualityFlagsService {
     return roundTo(sum / values.length, 2);
   }
 
-  /**
-   * Run the quality flags rule engine over a seasonal demand submission.
-   */
   async evaluate(input: EvaluateQualityFlagsInput): Promise<EvaluatedQualityFlagsResult> {
     const { farmer, seasonId, lines } = input;
     const submissionFlags: QualityFlag[] = [];
@@ -73,7 +67,6 @@ export class QualityFlagsService {
     let totalRequested = 0;
     let totalRecommended = 0;
 
-    // 1. Evaluate Line-Level and OVER_CAPACITY Rules
     for (const line of lines) {
       const flags: QualityFlag[] = [];
       const req = Number(line.requestedQtl) || 0;
@@ -81,7 +74,6 @@ export class QualityFlagsService {
       totalRequested += req;
       totalRecommended += rec;
 
-      // Rule 1: OVER_CAPACITY (> 15% above recommended ceiling)
       if (rec > 0 && req > roundTo(rec * 1.15, 2)) {
         flags.push({
           code: 'OVER_CAPACITY',
@@ -105,7 +97,6 @@ export class QualityFlagsService {
       });
     }
 
-    // 2. Rule 2: EXCESS_DEMAND (> 30% above 3-year historical average uptake)
     let histAvg = input.historicalAverageQtl;
     if (histAvg === undefined) {
       histAvg = await this.getHistoricalAverageUptake(farmer.id, seasonId) ?? undefined;
@@ -119,7 +110,6 @@ export class QualityFlagsService {
       });
     }
 
-    // 3. Rule 3: CREDIT_ARREARS (farmer has unpaid loan arrears > 0)
     const arrears = Number(farmer.creditArrearsEtb) || 0;
     if (arrears > 0) {
       submissionFlags.push({
@@ -129,7 +119,6 @@ export class QualityFlagsService {
       });
     }
 
-    // 4. Rule 4: LAND_SIZE_UNVERIFIED (attached farm plots have pending or unverified land certs)
     let farms = input.farms;
     if (!farms) {
       farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });

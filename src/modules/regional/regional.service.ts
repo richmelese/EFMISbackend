@@ -29,7 +29,6 @@ export interface DataQualityIssue {
   message: string;
 }
 
-/** Region hierarchy, NSIS soil analysis (REQ-1.2-005, REQ-1.3-002) and final regional approval / MoA submission (REQ-1.2-007). */
 @Injectable()
 export class RegionalService {
   constructor(
@@ -47,7 +46,6 @@ export class RegionalService {
     private readonly settings: SettingsService
   ) {}
 
-  /** Reads: the region contains (or is inside) the user's unit. `act`: the region must be inside the user's unit. */
   private async regionRow(id: string, user: AuthUser, act = false): Promise<Region> {
     const r = await this.hierarchy.regions.findOne({ where: { id } });
     if (!r) throw Errors.notFound('Region');
@@ -57,7 +55,6 @@ export class RegionalService {
     return r;
   }
 
-  // ---------------- Hierarchy ----------------
   async list(user: AuthUser) {
     if (isNational(user)) return this.hierarchy.nestedRegions();
     if (!user.regionId) return [];
@@ -70,8 +67,6 @@ export class RegionalService {
     return nested ?? this.hierarchy.regionToFrontend(r, []);
   }
 
-  // ---------------- Soil analysis ----------------
-  /** HaFAS-style recommendation from the NSIS profile */
   private recommendation(profile: NsisProfile, region: Region) {
     const d = profile.deficiencies;
     const fortify = d.B >= 30 ? 'Boron-fortified NPSB' : 'NPS';
@@ -96,10 +91,9 @@ export class RegionalService {
     const raw = await this.external.nsisRaw(r.id);
     const layerValue = raw ? raw[NSIS_LAYERS[layer]] : null;
 
-    // Demand vs soil-need scientific validation (>30% discrepancy flagged)
     const farmers = r.registeredFarmers || 1;
     const demandPerFarmerQtl = (r.grossDemandMt * 10) / farmers;
-    const soilNeedQtl = ((profile.recommendedRatesKgHa.NPSB + profile.recommendedRatesKgHa.UREA) / 100) * 1.1; // avg 1.1 ha holding
+    const soilNeedQtl = ((profile.recommendedRatesKgHa.NPSB + profile.recommendedRatesKgHa.UREA) / 100) * 1.1;
     const discrepancyPct = round(((demandPerFarmerQtl - soilNeedQtl) / soilNeedQtl) * 100, 1);
     const flagged = Math.abs(discrepancyPct) > RULES.anomalyThresholdPct;
     return {
@@ -118,7 +112,6 @@ export class RegionalService {
     };
   }
 
-  /** Historical trends and zone-level hotspot analysis */
   async analysis(id: string, user: AuthUser) {
     const r = await this.regionRow(id, user);
     const growth = [0.86, 0.9, 0.93, 0.96, 1];
@@ -142,7 +135,6 @@ export class RegionalService {
     };
   }
 
-  // ---------------- Final regional approval & submission to MoA ----------------
   private async dataQuality(r: Region) {
     const drill = await this.aggregation.drilldown('REGION', r.id);
     const zoneSum = (drill.children as any[]).reduce((s, z) => s + (Number(z.demandMT) || 0), 0);
@@ -177,7 +169,6 @@ export class RegionalService {
     const history = await this.approvalHistory(r0.id);
 
     const out = await this.ds.transaction(async m => {
-      // Lock the region row so concurrent submissions get sequential version numbers
       const r = await m.getRepository(Region).findOne({ where: { id: r0.id }, lock: { mode: 'pessimistic_write' } });
       if (!r) throw Errors.notFound('Region');
       const subs = m.getRepository(RegionalSubmission);
@@ -225,7 +216,6 @@ export class RegionalService {
     }));
   }
 
-  /** Compare two submission versions (changes highlighted) */
   async compareSubmissions(id: string, from: number, to: number, user: AuthUser) {
     const r = await this.regionRow(id, user);
     if (!Number.isFinite(from) || !Number.isFinite(to)) throw Errors.notFound('Submission version');

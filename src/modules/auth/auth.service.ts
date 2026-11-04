@@ -24,20 +24,10 @@ const OTP_TTL_MIN = 5;
 const MAX_OTP_ATTEMPTS = 5;
 const LOCKOUT_FAILURES = 5;
 const LOCKOUT_MS = 15 * 60e3;
-/** Audience of the short-lived token that links the password step to the one-time-code step (never an API token). */
 export const MFA_AUDIENCE = 'efmis-mfa';
 const MFA_TTL_SECONDS = OTP_TTL_MIN * 60;
-/** Holding any of these makes a role privileged regardless of MFA_ROLES (administration of users, roles or units). */
 const ADMIN_PERMISSIONS = ['users:manage', 'roles:manage', 'units:manage'];
 
-/**
- * Authentication (REQ-1.7-001): credentials, Fayda ID + OTP, phone + OTP, demo persona login; privileged roles add a
- * one-time code after the password (MFA); every token belongs to a server-side session (SessionsService).
- *
- * Each way of proving identity verifies the user and then calls completeSignIn(), the single place where role checks,
- * MFA and session creation happen. A government identity provider (OAuth 2.0 / OpenID Connect, decision 7) is added
- * as one more such method, without touching sessions, MFA or the clients.
- */
 @Injectable()
 export class AuthService {
 
@@ -54,7 +44,6 @@ export class AuthService {
     @InjectDataSource() private readonly ds: DataSource
   ) {}
 
-  /** Brute-force guard per identifier, shared by every API instance through Redis (memory fallback without Redis). */
   private async guard(key: string) {
     const f = await this.hot.getJson<{ count: number; at: number }>(`auth:fail:${key}`);
     if (f && f.count >= LOCKOUT_FAILURES && Date.now() - f.at < LOCKOUT_MS) throw Errors.tooMany('Too many failed attempts. Try again in 15 minutes.');
@@ -70,19 +59,13 @@ export class AuthService {
     await this.hot.del(`auth:fail:${key}`);
   }
 
-  /**
-   * Audit a refused sign-in (auditor dashboard, REQ-1.7-002): against the account when one matched (so it appears in
-   * that user's trail and unit), else against what was typed. Never records the password or code.
-   */
   private async signInFailed(u: User | null, identifier: string, method: string, reason: string, ctx: RequestContext) {
     const typed = identifier.slice(0, 160);
-    // role: the base (system) role, as for every other entry
     const role = u ? await this.users.roleInfo(u.role) : null;
     const actor = u ? { id: u.id, name: u.fullName, role: role?.baseRole || u.role, adminUnitId: u.adminUnitId } : { name: typed, role: 'ANONYMOUS' };
     await this.audit.record(actor, 'LOGIN_FAILED', u?.id ?? typed, { method, reason }, ctx);
   }
 
-  /** guard(), auditing the attempt when the identifier is locked out. */
   private async guardAudited(key: string, u: User | null, identifier: string, method: string, ctx: RequestContext) {
     try {
       await this.guard(key);
@@ -92,16 +75,11 @@ export class AuthService {
     }
   }
 
-  /** Privileged = listed in MFA_ROLES (base role or role id), or able to administer users, roles or units. */
   mfaRequired(user: AuthUser): boolean {
     const roles = this.config.get<string[]>('mfaRoles') ?? [];
     return roles.includes(user.role) || (!!user.roleId && roles.includes(user.roleId)) || ADMIN_PERMISSIONS.some(p => user.permissions?.includes(p as never));
   }
 
-  /**
-   * Last step of every sign-in method. Privileged users get a one-time-code challenge after their password (and may
-   * not use a code-only method: a code alone is one factor); everyone else gets a session.
-   */
   private async completeSignIn(u: User, method: string, ctx: RequestContext) {
     const user = await this.users.authUserFor(u);
     const refuse = async (code: string, message: string) => {
@@ -132,7 +110,6 @@ export class AuthService {
     return { token, tokenType: 'Bearer', expiresAt: new Date(exp * 1000).toISOString(), user: { ...user, roleLevel: role?.level } };
   }
 
-  /** Sends a one-time code (SMS to the user's phone, else e-mail) and returns the token that links it to this sign-in. */
   private async mfaChallenge(u: User, user: AuthUser, ctx: RequestContext) {
     const code = randomDigits(6);
     const to = u.phone ? { channel: 'SMS' as const, address: u.phone } : { channel: 'EMAIL' as const, address: u.email };
@@ -166,7 +143,6 @@ export class AuthService {
     return u;
   }
 
-  /** Second step for privileged users: the one-time code completes the sign-in. */
   async verifyMfa(dto: MfaVerifyDto, ctx: RequestContext) {
     const u = await this.mfaUser(dto.mfaToken);
     const key = `mfa:${u.id}`;
@@ -189,17 +165,12 @@ export class AuthService {
     return this.startSession(u, user, 'PASSWORD+OTP', ctx);
   }
 
-  /** New code for a pending sign-in (the previous one stops working: only the latest unused code is checked). */
   async resendMfa(mfaToken: string, ctx: RequestContext) {
     const u = await this.mfaUser(mfaToken);
     await this.guard(`mfa:${u.id}`);
     return this.mfaChallenge(u, await this.users.authUserFor(u), ctx);
   }
 
-  /**
-   * Short-lived ticket for the realtime socket. It carries the session's jti, so signing the session out also
-   * invalidates any ticket issued from it.
-   */
   async realtimeTicket(user: AuthUser): Promise<RealtimeTicketDto> {
     const ticket = await this.jwt.signAsync(
       { sub: user.id, role: user.role, jti: user.jti },
@@ -227,7 +198,6 @@ export class AuthService {
   async requestOtp(dto: OtpRequestDto) {
     const u = await this.users.findWithSecrets(dto.channel === 'FAYDA' ? { faydaId: dto.identifier } : { phone: dto.identifier });
     const code = randomDigits(6);
-    // Same response whether or not the account exists (no user enumeration), except devOtp in demo mode.
     if (u) {
       await this.otps.insert({ channel: dto.channel, identifier: dto.identifier, codeHash: bcrypt.hashSync(code, 8), expiresAt: new Date(Date.now() + OTP_TTL_MIN * 60e3) });
     }
@@ -262,7 +232,6 @@ export class AuthService {
     return this.completeSignIn(u, method, ctx);
   }
 
-  /** 1-click persona login (LoginPage). DEMO_MODE only. */
   async demoLogin(role: string, ctx: RequestContext) {
     if (!this.config.get<boolean>('demoMode')) throw Errors.forbidden('Demo login is disabled');
     const u = await this.users.repo.findOne({ where: { role: role.toUpperCase(), active: true }, order: { id: 'ASC' } });
@@ -284,7 +253,6 @@ export class AuthService {
     return { signedOut: true, message: 'You have been securely signed out of EFMIS.' };
   }
 
-  /** Housekeeping used by the scheduler. */
   async purgeExpired() {
     await this.revoked.delete({ expiresAt: LessThan(new Date()) });
     await this.sessions.purge();

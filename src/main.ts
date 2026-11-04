@@ -14,17 +14,11 @@ const flattenValidation = (e: ValidationError, prefix = ''): Array<{ field: stri
   return Object.values(e.constraints || {}).map(message => ({ field, message })).concat((e.children || []).flatMap(c => flattenValidation(c, field)));
 };
 
-/**
- * Route shape shared by the running app and the OpenAPI export: everything under /api; controllers or routes that
- * declare a version are served under /api/v<n>/... (new and changed routes use version '1'; untouched EFMIS routes
- * stay unversioned until their roadmap phase replaces them).
- */
 export function applyRouting(app: INestApplication) {
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI });
 }
 
-/** Shared bootstrap configuration (also used by the e2e tests). */
 export function configureApp(app: NestExpressApplication) {
   const config = app.get(ConfigService);
   applyRouting(app);
@@ -46,7 +40,6 @@ export function configureApp(app: NestExpressApplication) {
   return app;
 }
 
-/** The OpenAPI document served at /api/docs and exported to openapi.json (see openapi-export.ts). */
 export function buildOpenApiDocument(app: INestApplication) {
   const swagger = new DocumentBuilder()
     .setTitle('EFMIS API')

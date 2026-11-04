@@ -9,11 +9,6 @@ import { ShipmentsModule } from './shipments/shipments.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
 import { LogisticsDashboardModule } from './dashboard/dashboard.module';
 
-/**
- * Logistics & Driver Management (Logistics_and_Driver_Management_Full_Flow).
- * Teltonika GPS → GPS Tracking Platform (Traccar) → tracking adapter → PostgreSQL + Redis/queues → WebSocket → Next.js.
- * REST routes are versioned: /api/v1/...
- */
 @Module({
   imports: [JobsModule, RealtimeModule, DriversModule, FleetModule, TrackingModule, RoutingModule, ShipmentsModule, WarehousesModule, LogisticsDashboardModule]
 })

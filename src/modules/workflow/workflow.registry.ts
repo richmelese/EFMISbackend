@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { validateDefinition, WorkflowDefinition } from './workflow.types';
 
-/** Workflow definitions registered by domain modules (in their onModuleInit). */
 @Injectable()
 export class WorkflowRegistry {
   private readonly defs = new Map<string, WorkflowDefinition>();
@@ -12,7 +11,6 @@ export class WorkflowRegistry {
     this.defs.set(def.name, def);
   }
 
-  /** Test helper: forget a definition. */
   unregister(name: string): void {
     this.defs.delete(name);
   }

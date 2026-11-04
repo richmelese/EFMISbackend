@@ -1,11 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 import { backfillAdminUnits, backfillUserUnits } from '../../modules/admin-units/admin-unit-backfill';
 
-/**
- * Stage B2: `admin_units` (ltree) replaces the four fixed hierarchy tables as the unit tree. Backfilled from
- * regions/zones/woredas/kebeles keeping their IDs; the legacy tables stay (read-only for structure) because they
- * still hold planning figures and statuses. `users.admin_unit_id` is the unit a user's data scope is anchored at.
- */
 export class AdminUnits1793300000100 implements MigrationInterface {
   name = 'AdminUnits1793300000100';
 
@@ -44,6 +39,5 @@ export class AdminUnits1793300000100 implements MigrationInterface {
   public async down(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE "users" DROP COLUMN "admin_unit_id"`);
     await q.query(`DROP TABLE "admin_units"`);
-    // The ltree extension is left installed (harmless; other objects may use it).
   }
 }

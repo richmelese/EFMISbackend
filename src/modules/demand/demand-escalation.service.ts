@@ -19,14 +19,6 @@ export interface DemandEscalationSummary {
   slaBreachedCount: number;
 }
 
-/**
- * Multi-Tier SLA Escalation Engine (REQ-1.1-007, Phase 4 Stage D):
- * Scans seasonal demand submissions pending Kebele review and triggers automated reminders and escalations:
- *  - Age >= 3 days: Kebele Agricultural Officer reminder notification (daily)
- *  - Age >= 7 days: SLA breached alert & escalation to Woreda supervisor (HIGH_ORANGE)
- *  - Age >= 10 days: Tier 2 escalation to Zone Directorate (HIGH_ORANGE)
- *  - Age >= 14 days: Tier 3 emergency escalation to Regional Bureau (CRITICAL_RED)
- */
 @Injectable()
 export class DemandEscalationService {
   private readonly logger = new Logger(DemandEscalationService.name);
@@ -51,10 +43,6 @@ export class DemandEscalationService {
     }
   }
 
-  /**
-   * Process all pending submissions against multi-tier SLA thresholds.
-   * Can be invoked by the daily cron or on-demand via the scheduler / controller.
-   */
   async processEscalations(asOfDate?: Date): Promise<DemandEscalationSummary> {
     const summary: DemandEscalationSummary = {
       scanned: 0,
@@ -87,7 +75,6 @@ export class DemandEscalationService {
       const kebeleName = sub.adminUnit?.name || sub.adminUnitId;
       const ref = await this.adminUnits.unitRef(sub.adminUnitId);
 
-      // 1. Day 3 Reminder: Kebele Agricultural Officer
       if (ageDays >= 3) {
         await this.notifications.notify({
           role: Role.KEBELE,
@@ -100,7 +87,6 @@ export class DemandEscalationService {
         summary.remindersSent++;
       }
 
-      // 2. Day 7 Escalation: Woreda Supervisor (SLA Breached)
       if (ageDays >= 7) {
         let flagChanged = false;
         const currentFlags: QualityFlag[] = Array.isArray(sub.qualityFlags) ? [...sub.qualityFlags] : [];
@@ -146,7 +132,6 @@ export class DemandEscalationService {
         }
       }
 
-      // 3. Day 10 Escalation: Zone Agricultural Directorate
       if (ageDays >= 10) {
         const zoneId = ref?.zoneId || null;
         const zoneAlert = await this.alerts.raise({
@@ -175,7 +160,6 @@ export class DemandEscalationService {
         }
       }
 
-      // 4. Day 14 Emergency Escalation: Regional Bureau of Agriculture
       if (ageDays >= 14) {
         const regionId = ref?.regionId || null;
         const regionAlert = await this.alerts.raise({

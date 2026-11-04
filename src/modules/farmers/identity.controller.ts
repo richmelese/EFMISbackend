@@ -7,10 +7,6 @@ import { assertUnitVisible } from '../../common/utils/scope';
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { ExternalService } from '../external/external.service';
 
-/**
- * NSIS soil profile (REQ-1.3-002). Fayda, NRLAIS and ATI checks are made through POST /farmers/lookup and during
- * registration (FarmerVerificationService).
- */
 @ApiTags('Identity verification (REQ-1.1-003)')
 @ApiBearerAuth()
 @Controller('integrations')

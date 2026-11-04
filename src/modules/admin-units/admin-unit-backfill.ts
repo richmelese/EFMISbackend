@@ -1,14 +1,9 @@
-/**
- * Builds `admin_units` from the legacy regions/zones/woredas/kebeles tables (same IDs) and assigns every user their
- * scope unit. Used by the B2 migration and by the seeder (which fills the legacy tables first). Idempotent.
- */
 export const COUNTRY_UNIT_ID = 'ET';
 
 interface Runner {
   query(sql: string, params?: unknown[]): Promise<unknown>;
 }
 
-/** ltree label for an id (ltree labels allow [A-Za-z0-9_] only). SQL twin: LABEL() below. */
 export const ltreeLabel = (id: string): string => id.replace(/[^A-Za-z0-9_]/g, '_');
 
 const LABEL = (col: string) => `text2ltree(regexp_replace(${col}, '[^A-Za-z0-9_]', '_', 'g'))`;
@@ -36,7 +31,6 @@ export async function backfillAdminUnits(q: Runner): Promise<void> {
   }
 }
 
-/** users.admin_unit_id: the unit their base role is scoped to (same rule as scopeUnitId() in common/utils/scope). */
 export async function backfillUserUnits(q: Runner): Promise<void> {
   await q.query(`
     UPDATE users u SET admin_unit_id = CASE

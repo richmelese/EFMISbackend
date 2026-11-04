@@ -1,9 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * REQ-1.7-002 / REQ-1.1-007: audit trail and approval records are write-once (cannot be modified or deleted).
- * Enforced in the database so no application code path (or direct SQL) can alter history.
- */
 export class ImmutableAuditTriggers1791874390400 implements MigrationInterface {
   name = 'ImmutableAuditTriggers1791874390400';
 

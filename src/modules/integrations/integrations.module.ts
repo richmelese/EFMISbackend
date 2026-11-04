@@ -12,10 +12,6 @@ import { LogisticsDashboardModule } from '../logistics/dashboard/dashboard.modul
 import { IntegrationsService } from './integrations.service';
 import { IntegrationsController } from './integrations.controller';
 
-/**
- * Integration framework (Section 3). IntegrationsService is exported for the bootstrap/dashboard payloads.
- * Logistics (REQ-INT-003) reads/writes the Logistics module: trucks & positions (TrackingService), warehouses & inventory ledger.
- */
 @Module({
   imports: [
     TypeOrmModule.forFeature([Tender, Vessel, QualityInspection, LogisticsBottleneck, EcxPrice, PurchaseOrder, Farmer, Region, Truck, Warehouse, Product, InventoryBalance]),

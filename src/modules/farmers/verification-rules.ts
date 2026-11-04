@@ -3,10 +3,6 @@ import {
   AtiFarmer, AtiLookup, FAYDA_FORMATS, FAYDA_MESSAGES, FaydaLookup, FaydaRecord, LandLookup
 } from '../external/connectors/types';
 
-/**
- * What the registries' answers mean for a registration (REQ-1.1-003, REQ-1.1-001, REQ-1.5-003). Pure functions, so
- * every outcome is unit-tested; FarmerVerificationService calls the registries and logs, the farmer service decides.
- */
 
 export const LAND_MESSAGES = {
   NOT_FOUND: 'The land certificate number was not found in NRLAIS. Please check the number and try again.',
@@ -21,7 +17,6 @@ export const ATI_MESSAGES = {
 
 export const NO_FAYDA_MESSAGE = 'Registered without a Fayda ID: identity verification is pending.';
 
-/** Fields a registration needs from Fayda; a record without some of them is "partial" (the DA completes them). */
 const FAYDA_REQUIRED: Array<keyof FaydaRecord> = ['firstName', 'lastName', 'gender', 'dateOfBirth', 'nationalIdNumber'];
 
 export type FaydaCheck =
@@ -45,10 +40,6 @@ export const normalizeFaydaId = (id: string): string => String(id || '').trim().
 
 export const validFaydaFormat = (id: string): boolean => FAYDA_FORMATS.some(r => r.test(id));
 
-/**
- * Fayda answer → outcome. `expected` is what the DA typed: a first name or gender that differs from Fayda is a
- * mismatch (REQ-1.1-003 "Data Mismatch"); fields Fayda did not return make the record partial.
- */
 export function faydaOutcome(faydaId: string, lookup: FaydaLookup | null, expected: { firstName?: string; gender?: string } = {}): FaydaCheck {
   if (!validFaydaFormat(faydaId) || !lookup || lookup.status === 'NOT_FOUND') return { status: 'INVALID', message: FAYDA_MESSAGES.INVALID };
   if (lookup.status === 'UNAVAILABLE') return { status: 'UNAVAILABLE', message: FAYDA_MESSAGES.UNAVAILABLE };
@@ -66,11 +57,6 @@ export function landOutcome(lookup: LandLookup): LandCheck {
   return { status: 'UNAVAILABLE', message: LAND_MESSAGES.UNAVAILABLE };
 }
 
-/**
- * ATI answer → outcome for a registration in `kebeleId`. An active ATI farmer in another kebele blocks the
- * registration (REQ-1.5-003 "Duplicate detected: prevent registration"); one in the same kebele (or with no kebele)
- * is the same farmer, whose record pre-fills the form and is linked. Inactive ATI records are ignored.
- */
 export function atiOutcome(lookup: AtiLookup, kebeleId: string | null): AtiCheck {
   if (lookup.status === 'UNAVAILABLE') return { status: 'UNAVAILABLE', message: ATI_MESSAGES.UNAVAILABLE };
   const active = lookup.matches.filter(m => m.status === 'ACTIVE');
@@ -80,7 +66,6 @@ export function atiOutcome(lookup: AtiLookup, kebeleId: string | null): AtiCheck
   return { status: 'MATCH', record: active[0] };
 }
 
-/** Age group (REQ-1.1-001 list) of a date of birth on `today`; null under 18 or without a valid date. */
 export function ageGroupFromDob(dob: string | null | undefined, today = new Date()): string | null {
   if (!dob) return null;
   const d = new Date(dob);

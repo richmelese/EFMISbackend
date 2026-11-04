@@ -16,10 +16,8 @@ import { FleetService } from './fleet.service';
 
 const iso = (d: Date | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
 const isUniqueViolation = (e: any) => e?.code === '23505' || e?.driverError?.code === '23505';
-/** Restricted identifiers never go into audit details in clear text */
 const maskId = (v: string | null | undefined) => (v ? `***${v.slice(-4)}` : null);
 
-/** GPS device registry & device ↔ truck pairing (Logistics doc §8 steps 17–26). */
 @Injectable()
 export class GpsDevicesService {
   constructor(
@@ -54,7 +52,6 @@ export class GpsDevicesService {
     if (q.status) qb.andWhere('d.deviceStatus = :st', { st: q.status });
     if (q.assigned === 'true') qb.andWhere('d.truckId IS NOT NULL');
     if (q.assigned === 'false') qb.andWhere('d.truckId IS NULL');
-    // IMEI search only for callers allowed to see IMEIs
     const searchCols = ['d.providerDeviceId', 'd.model', ...(this.sensitive(user) ? ['d.imei'] : [])];
     applySearch(qb, searchCols, q.q);
     if (q.connectivity) {
@@ -133,7 +130,6 @@ export class GpsDevicesService {
     }
   }
 
-  /** Pair device ↔ truck: one device per truck and one truck per device (409 otherwise). */
   async assignTruck(user: AuthUser, id: string, dto: AssignDeviceDto, ctx: RequestContext) {
     let saved: GpsDevice;
     let truck: Truck;
@@ -149,7 +145,6 @@ export class GpsDevicesService {
         const other = await m.getRepository(GpsDevice).findOne({ where: { truckId: t.id } });
         if (other) throw Errors.conflict(`Truck ${t.fleetCode} already has GPS device ${other.providerDeviceId} — unassign it first`, { deviceId: other.id });
         const now = new Date();
-        // close any dangling open assignment of this device
         await m.getRepository(GpsDeviceAssignment).update({ deviceId: d.id, unassignedAt: IsNull() }, { unassignedAt: now, unassignedBy: user.name });
         await m.getRepository(GpsDeviceAssignment).save(m.getRepository(GpsDeviceAssignment).create({
           deviceId: d.id, truckId: t.id, assignedAt: now, assignedBy: user.name, reason: dto.reason
@@ -172,7 +167,6 @@ export class GpsDevicesService {
     return (await this.withTrucks(user, [saved]))[0];
   }
 
-  /** Unpair; 409 while the truck is on a trip unless force=true by ADMIN. */
   async unassign(user: AuthUser, id: string, dto: UnassignDeviceDto, ctx: RequestContext) {
     if (dto.force && user.role !== Role.ADMIN) throw Errors.forbidden('Only ADMIN may force-unassign a device from a truck on a trip');
     const { device, truck, forced } = await this.ds.transaction(async m => {
@@ -214,7 +208,6 @@ export class GpsDevicesService {
     return (await this.withTrucks(user, [device]))[0];
   }
 
-  /** Diagnostics: connectivity, last seen, positions (24 h), out-of-order count, recent rejections, assignment history. */
   async diagnostics(user: AuthUser, id: string) {
     const d = await this.load(id);
     await this.fleet.thresholds();

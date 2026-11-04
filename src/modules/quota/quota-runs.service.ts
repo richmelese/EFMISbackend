@@ -20,7 +20,6 @@ import { AdjustmentDecisionDto, AppealDto, CreateAdjustmentRequestDto, CreateQuo
 
 const PENDING_REQUEST = ['SUBMITTED', 'UNDER_REVIEW', 'APPEALED'];
 
-/** Provisional quota runs (REQ-1.4-001) and regional adjustment requests / appeals (REQ-1.4-002). */
 @Injectable()
 export class QuotaRunsService {
   constructor(
@@ -38,7 +37,6 @@ export class QuotaRunsService {
     private readonly comments: CommentsService
   ) {}
 
-  // ---------------- Weights & provisional preview ----------------
   getWeights(): Promise<QuotaWeights> {
     return this.settings.get<QuotaWeights>('quotaWeights', RULES.defaultQuotaWeights);
   }
@@ -63,7 +61,6 @@ export class QuotaRunsService {
     return (await this.aggregation.nationalSummary()).grossNationalDemandMT;
   }
 
-  /** Live preview (UI sliders + "Recalculate Quotas"). Query values override the saved weights. */
   async provisional(q: Record<string, unknown>) {
     const saved = await this.getWeights();
     const pick = (key: keyof QuotaWeights) => {
@@ -79,7 +76,6 @@ export class QuotaRunsService {
     return this.compute(w, total);
   }
 
-  /** Current regional quota table ("Provisional Quota Cascade" tab) */
   async regionTable(user: AuthUser) {
     const rows = (await this.regions.find({ order: { sort: 'ASC' } })).filter(r => unitVisible(user, { regionId: r.id }));
     const counts = await this.requests.createQueryBuilder('r').select('r.regionId', 'regionId').addSelect('COUNT(*)', 'c')
@@ -93,7 +89,6 @@ export class QuotaRunsService {
     }));
   }
 
-  // ---------------- Runs ----------------
   runToFrontend(r: QuotaRun) {
     return {
       id: r.id, season: r.season, algorithmVersion: r.algorithmVersion, weights: r.weights, nationalTotalMT: r.nationalTotalMt,
@@ -148,7 +143,6 @@ export class QuotaRunsService {
     return { runs: runs.map(r => ({ id: r.id, label: r.label, weights: r.weights, status: r.status })), regions };
   }
 
-  /** Publish: becomes the official regional quota; regional lines updated; regions notified. */
   async publishRun(user: AuthUser, id: string, cred: { pin?: string; password?: string }, ctx: RequestContext) {
     return this.ds.transaction(async m => {
       const runRepo = m.getRepository(QuotaRun);
@@ -177,7 +171,6 @@ export class QuotaRunsService {
     });
   }
 
-  // ---------------- Adjustment requests (REQ-1.4-002) ----------------
   async requestToFrontend(r: QuotaAdjustmentRequest, regionNames?: Record<string, string>, preloadedComments?: Awaited<ReturnType<CommentsService['list']>>) {
     const regionName = regionNames ? regionNames[r.regionId] : (await this.regions.findOneBy({ id: r.regionId }))?.name;
     const comments = preloadedComments ?? (await this.comments.list('QUOTA_REQUEST', r.id));
@@ -194,7 +187,6 @@ export class QuotaRunsService {
     return Object.fromEntries((await this.regions.find()).map(r => [r.id, r.name]));
   }
 
-  /** Requests belong to a region: readable from inside or below it; `act` (appeal) only by the region itself. */
   private async getRequest(id: string, user: AuthUser, repo: Repository<QuotaAdjustmentRequest> = this.requests, act = false) {
     const r = await repo.findOneBy({ id });
     if (!r) throw Errors.notFound('Adjustment request');
@@ -282,7 +274,6 @@ export class QuotaRunsService {
     return this.reload(r.id);
   }
 
-  /** Final & binding appeal decision */
   async appealDecision(user: AuthUser, id: string, dto: AdjustmentDecisionDto, ctx: RequestContext) {
     const r = await this.getRequest(id, user);
     if (r.status !== 'APPEALED') throw Errors.conflict('Request is not under appeal');

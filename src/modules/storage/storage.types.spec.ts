@@ -17,7 +17,6 @@ describe('storage keys and retention', () => {
     expect(years(retentionUntil('DELIVERY_PROOFS', now))).toBe(7);
     expect(years(retentionUntil('DRIVER_DOCUMENTS', now, '2029-10-30'))).toBe(5);
     expect(years(retentionUntil('DRIVER_DOCUMENTS', now, null))).toBe(7);
-    // an already expired document is still kept 2 years from now
     expect(years(retentionUntil('DRIVER_DOCUMENTS', now, '2020-01-01'))).toBe(2);
   });
 });

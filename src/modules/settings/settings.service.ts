@@ -4,11 +4,6 @@ import { EntityManager, Repository } from 'typeorm';
 import { Setting } from './entities/setting.entity';
 import { SeasonsService } from '../seasons/seasons.service';
 
-/**
- * Typed access to runtime settings. Known keys:
- *  systemMetadata, quotaWeights, financialSummary, qualitySummary, logisticsSummary,
- *  anomalyThresholdPct, kebeleEscalationDays, quotaRequestDeadline, schedulerLastRun
- */
 @Injectable()
 export class SettingsService {
   constructor(
@@ -30,7 +25,6 @@ export class SettingsService {
     return Object.fromEntries(rows.map(r => [r.key, r.value]));
   }
 
-  /** Current season name (e.g. "Meher 2026"). Thin wrapper over SeasonsService.current(). */
   async currentSeason(): Promise<string> {
     return (await this.seasons.current())?.name || (await this.get<any>('systemMetadata', {}))?.currentSeason || 'Meher 2026';
   }

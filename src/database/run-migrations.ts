@@ -1,4 +1,3 @@
-// Production entrypoint step: apply pending migrations before the API starts (see Dockerfile).
 import 'reflect-metadata';
 import dataSource from './data-source';
 

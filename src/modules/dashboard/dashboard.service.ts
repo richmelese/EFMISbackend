@@ -25,7 +25,6 @@ import { CopilotAskDto } from './dto/copilot.dto';
 
 const OPEN_REQUEST_STATUSES = ['SUBMITTED', 'UNDER_REVIEW', 'APPEALED'];
 
-/** Bootstrap payload (EFMIS_DATA shape), landing KPIs, role dashboards (REQ-1.6-001) and the EFMIS Copilot. */
 @Injectable()
 export class DashboardService {
   constructor(
@@ -50,7 +49,6 @@ export class DashboardService {
     private readonly logisticsView: LogisticsViewService
   ) {}
 
-  // ---------------- shared pieces ----------------
   private async systemMetadata() {
     return { ...((await this.settings.get<any>('systemMetadata', {})) || {}), lastRefresh: new Date().toISOString() };
   }
@@ -63,7 +61,6 @@ export class DashboardService {
     return (await this.hierarchy.fertilizerTypes.find()).map(f => ({ code: f.code, name: f.name, unit: f.unit, color: f.color, desc: f.description }));
   }
 
-  /** Open alerts the user may see (their area; operational alerts for national roles). */
   private async openAlerts(u: AuthUser) {
     const rows = await this.alerts.visibleTo(u, await this.alerts.repo.find({ where: { resolved: false }, order: { timestamp: 'DESC' } }));
     return rows.map(a => this.alerts.toFrontend(a));
@@ -77,7 +74,6 @@ export class DashboardService {
     return this.regions.countBy({ approvalStatus: 'Submitted to MoA' });
   }
 
-  // ---------------- GET /meta ----------------
   async meta() {
     return {
       systemMetadata: await this.systemMetadata(),
@@ -87,7 +83,6 @@ export class DashboardService {
     };
   }
 
-  // ---------------- GET /bootstrap ----------------
   async bootstrap(u: AuthUser) {
     const canFarmers = can(u, 'farmers:read');
     const canIntegrations = can(u, 'integrations:read');
@@ -130,7 +125,6 @@ export class DashboardService {
     };
   }
 
-  // ---------------- GET /dashboard/overview ----------------
   async overview(u: AuthUser) {
     const net = await this.nationalFigures.netImport();
     const fin = (await this.settings.get<any>('financialSummary', {})) || {};
@@ -165,7 +159,6 @@ export class DashboardService {
     };
   }
 
-  // ---------------- GET /dashboard (role widgets) ----------------
   async dashboard(u: AuthUser) {
     const s = scopeCondition(u, 'f', 'kebeleId');
     const count = (extra?: string) => {
@@ -221,7 +214,6 @@ export class DashboardService {
     return { role: u.role, user: { name: u.name, title: u.title }, generatedAt: nowStamp(), refreshSeconds: 300, widgets };
   }
 
-  // ---------------- POST /copilot/ask (rule-based, answers from live data) ----------------
   async ask(dto: CopilotAskDto, u: AuthUser) {
     const text = dto.message.toLowerCase();
     const am = (dto.lang || 'en') === 'am';
@@ -237,7 +229,6 @@ export class DashboardService {
       reply = `**${am ? 'የጅቡቲ ወደብ መረጃ' : 'Port Djibouti Vessel Status'}:**\n` + vs.map(v => `• **${v.name}** (${v.cargo}) — ${v.berthingStatus}; ETA ${v.etaDjibouti}; demurrage risk ${v.demurrageRisk}`).join('\n');
       action = { label: am ? 'የሎጅስቲክስ ክትትልን እይ' : 'View Logistics Fleet Telemetry', module: 'logistics' };
     } else if (/soil|nsis|oromia|hafas|አፈር|ኦሮሚያ/.test(text)) {
-      // national roles: the Oromia showcase; field officers: their own region
       const soilRegion = isNational(u) ? 'REG-OROMIA' : u.regionId;
       const own = soilRegion && soilRegion !== 'REG-OROMIA' ? await this.regions.findOneBy({ id: soilRegion }) : null;
       const p = soilRegion ? await this.external.nsisProfile(soilRegion) : null;

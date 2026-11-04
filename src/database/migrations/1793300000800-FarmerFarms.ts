@@ -1,19 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 2 Stage A (REQ-1.1-001): a farmer is one identity with one or more farms, placed on the unit tree.
- *
- * - `farms` holds what belongs to a piece of land: land certificate, size (exact `numeric`), tenure, irrigation, GPS
- *   and previous-season crops. Each existing farmer gets one farm (PLOT-YYYY-XXXXX, same number as the farmer id).
- *   Irrigation text such as "Yes (Awash River Basin Canal)" becomes irrigation = true, type River, detail kept;
- *   "No (Rainfed Meher)" becomes irrigation = false without detail.
- * - `farmers.admin_unit_id` is the farmer's kebele on the unit tree (same id as the legacy kebele), used for scope.
- * - `farmers.zone_id` / `zone` become nullable: a kebele under a special woreda or a city administration has no zone.
- * - The per-region farm-size maximum moves from `regions.max_farm_size_ha` to the `maxFarmSizeHa` setting.
- *
- * The farm columns are dropped from `farmers` only after the backfill is checked (one active farm per active farmer,
- * same total area); the migration fails otherwise. Season, approval and demand fields stay until Phase 3.
- */
 export class FarmerFarms1793300000800 implements MigrationInterface {
   name = 'FarmerFarms1793300000800';
 
@@ -69,7 +55,6 @@ export class FarmerFarms1793300000800 implements MigrationInterface {
       throw new Error(`Farm backfill mismatch: ${JSON.stringify(check)}`);
     }
 
-    // farmers.admin_unit_id: the kebele unit (shares the legacy kebele id)
     await q.query(`ALTER TABLE "farmers" ADD "admin_unit_id" character varying(40)`);
     await q.query(`UPDATE farmers SET admin_unit_id = kebele_id`);
     const [orphans] = await q.query(
@@ -82,7 +67,6 @@ export class FarmerFarms1793300000800 implements MigrationInterface {
     await q.query(`ALTER TABLE "farmers" ALTER COLUMN "zone_id" DROP NOT NULL`);
     await q.query(`ALTER TABLE "farmers" ALTER COLUMN "zone" DROP NOT NULL`);
 
-    // per-region maximum farm size → setting (only regions that differ from the default are listed)
     await q.query(`
       INSERT INTO settings (key, value, updated_by)
       SELECT 'maxFarmSizeHa',
@@ -106,7 +90,6 @@ export class FarmerFarms1793300000800 implements MigrationInterface {
     await q.query(`ALTER TABLE "farmers" ADD "crops" jsonb NOT NULL DEFAULT '[]'`);
     await q.query(`ALTER TABLE "farmers" ADD "gps_lat" double precision`);
     await q.query(`ALTER TABLE "farmers" ADD "gps_lng" double precision`);
-    // the first farm of each farmer (by id) carries the old columns; total area is kept
     await q.query(`
       UPDATE farmers f SET land_cert_number = p.land_cert_number, land_cert_verified = p.land_cert_verified,
              farm_size_ha = t.total, land_tenure = p.tenure, crops = p.crops, gps_lat = p.gps_lat, gps_lng = p.gps_lng,

@@ -27,10 +27,6 @@ const DEFAULT_CHECKPOINT_RADIUS_M = 500;
 const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
 const isUniqueViolation = (err: any) => err?.code === '23505' || err?.driverError?.code === '23505';
 
-/**
- * Routes, milestones, geofences and ETA (Logistics doc §12). Cross-module contract (LOGISTICS.md):
- * estimate(), initTripMilestones(), refreshEta(). The GPS event processor itself lives in TrackingProcessorService.
- */
 @Injectable()
 export class RoutingService {
   constructor(
@@ -41,16 +37,11 @@ export class RoutingService {
     private readonly audit: AuditService
   ) {}
 
-  // ================================================================== contract
 
   estimate(origin: LatLng, destination: LatLng, viaGeometry?: LatLng[]): Promise<RouteEstimate> {
     return this.estimator.estimate(origin, destination, viaGeometry);
   }
 
-  /**
-   * Copy the route's milestones into trip_milestones (expectedAt = plannedStartAt + expectedOffsetMin).
-   * Re-callable on re-planning: PENDING rows are rebuilt, REACHED/MISSED rows are kept.
-   */
   async initTripMilestones(tripId: string, routeId: string | null, plannedStartAt: Date, manager?: EntityManager): Promise<void> {
     const work = async (m: EntityManager) => {
       const repo = m.getRepository(TripMilestone);
@@ -73,7 +64,6 @@ export class RoutingService {
     return this.processor.refreshEta(tripId, force);
   }
 
-  /** Tracking event processor entry point (also registered on QUEUES.TRACKING). */
   processPosition(evt: PositionProcessedEvent): Promise<void> {
     return this.processor.processPosition(evt);
   }
@@ -82,7 +72,6 @@ export class RoutingService {
     return this.processor.runMilestoneScan();
   }
 
-  // ================================================================== routes
 
   async routeToFrontend(r: Route, opts: { warehouses?: Map<string, Warehouse>; milestones?: RouteMilestone[] } = {}) {
     const wh = opts.warehouses ?? await this.warehouseMap([r.originWarehouseId, r.destinationWarehouseId]);
@@ -188,7 +177,6 @@ export class RoutingService {
     });
   }
 
-  /** Geometry from the request (validated) or from estimate() between the warehouse coordinates. */
   private async resolveGeometry(geometry: Array<[number, number]> | undefined, origin: Warehouse | undefined, dest: Warehouse | undefined, distanceKm?: number, durationMin?: number) {
     const t = await logisticsThresholds(this.settings);
     if (geometry) {
@@ -203,7 +191,6 @@ export class RoutingService {
     return { geometry: est.geometry, distanceKm: distanceKm ?? est.distanceKm, durationMin: durationMin ?? est.durationMin, source: est.source as string };
   }
 
-  // ================================================================== route milestones
 
   async listMilestones(routeId: string): Promise<Paged<any>> {
     await this.findRoute(routeId);
@@ -270,7 +257,6 @@ export class RoutingService {
     return { deleted: true, id: ms.id };
   }
 
-  // ================================================================== geofences
 
   geofenceToFrontend(g: Geofence) {
     return {
@@ -350,7 +336,6 @@ export class RoutingService {
     return { items, total, page, pageSize };
   }
 
-  /** CIRCLE: valid centre + radius 50–50000 m. POLYGON: ≥ 3 valid [lat, lng] points. */
   private normalizeShape(g: Geofence) {
     if (g.shape === 'CIRCLE') {
       if (!isValidCoordinate(g.centerLat, g.centerLng)) throw Errors.unprocessable('CIRCLE geofence requires a valid centerLat/centerLng');
@@ -377,7 +362,6 @@ export class RoutingService {
     return points.map(p => [Number(p[0]), Number(p[1])] as LatLng);
   }
 
-  // ================================================================== trip views
 
   async tripMilestones(user: AuthUser, tripId: string): Promise<Paged<any>> {
     const trip = await this.visibleTrip(user, tripId);
@@ -429,7 +413,6 @@ export class RoutingService {
     };
   }
 
-  /** Trip visibility: fleet-wide roles; DRIVER own trips; WAREHOUSE_OPERATOR trips touching their warehouse. */
   private async visibleTrip(user: AuthUser, tripId: string): Promise<Trip> {
     const trip = await this.ds.getRepository(Trip).findOne({ where: { id: tripId } });
     if (!trip) throw Errors.notFound('Trip');
@@ -450,7 +433,6 @@ export class RoutingService {
     throw Errors.notFound('Trip');
   }
 
-  // ================================================================== helpers
 
   private async findRoute(id: string) {
     const r = await this.ds.getRepository(Route).findOne({ where: { id } });

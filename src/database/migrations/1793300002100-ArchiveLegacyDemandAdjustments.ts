@@ -1,9 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 5 Stage E: the woreda / zone review on unit rows is gone, and with it its per-unit adjustments (MT, no package,
- * no fertilizer type), which cannot become package adjustments. The rows are kept, read-only, under a new name.
- */
 export class ArchiveLegacyDemandAdjustments1793300002100 implements MigrationInterface {
   name = 'ArchiveLegacyDemandAdjustments1793300002100';
 

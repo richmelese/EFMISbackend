@@ -1,5 +1,3 @@
-// End-to-end workflow test: farmer registration -> kebele -> woreda -> zone -> region -> national -> quota -> EABC,
-// plus integrations, alerts, reports, USSD, RBAC and the audit chain. Runs against the efmis_test database.
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DataSource } from 'typeorm';
@@ -57,7 +55,6 @@ describe('EFMIS API (e2e)', () => {
     const ok = await api('post', '/auth/login').send({ email: 'woreda.adama@efmis.gov.et', password: DEMO_PASSWORD });
     expect(ok.status).toBe(200);
     expect(ok.body.user.role).toBe('WOREDA');
-    // phone + one-time code (field staff; privileged accounts must add their password, see sessions.e2e-spec)
     const otp = await api('post', '/auth/otp/request').send({ channel: 'PHONE', identifier: '0911000017' });
     expect(otp.body.devOtp).toMatch(/^\d{6}$/);
     const v = await api('post', '/auth/otp/verify').send({ channel: 'PHONE', identifier: '0911000017', otp: otp.body.devOtp });
@@ -77,7 +74,6 @@ describe('EFMIS API (e2e)', () => {
   });
 
   it('DA registers a farmer: validation, anomaly flagging and duplicate checks', async () => {
-    // the name and gender the (simulated) Fayda registry holds for this ID, so the identity check passes
     const citizen = simulatedCitizen('123456789');
     const body = {
       firstName: citizen.firstName, middleName: 'Kebede', lastName: 'Tadesse', faydaId: '123456789', phone: '0911223344', gender: citizen.gender, ageGroup: '36-45',
@@ -90,7 +86,7 @@ describe('EFMIS API (e2e)', () => {
     newFarmerId = r.body.id;
     expect(newFarmerId).toMatch(/^FARM-\d{4}-\d{5}$/);
     expect(r.body.faydaStatus).toBe('VERIFIED_ACTIVE');
-    expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(3.75); // 3.75 ha × 1.0 qtl/ha (RecommendationService default)
+    expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(3.75);
     expect(r.body.demands.every((d: any) => d.status === 'PENDING_REVIEW')).toBe(true);
 
     const { faydaId, ...noFayda } = body;
@@ -128,7 +124,6 @@ describe('EFMIS API (e2e)', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.status).toBe('KEBELE_APPROVED');
     expect((await api('get', `/farmers/${newFarmerId}`, t.KEBELE)).body.approvalLevel).toBe('Kebele Approved');
-    // the flagged request (registered with NPSB far above the recommendation) goes back to the DA in a batch
     const flagged = queue.filter((s: any) => s.status === 'SUBMITTED' && s.adminUnitId === 'KEB-01' && s.qualityFlags.length > 0);
     expect(flagged.length).toBeGreaterThan(0);
     const bulk = await api('post', '/reviews/kebele/submissions/bulk-review', t.KEBELE).send({

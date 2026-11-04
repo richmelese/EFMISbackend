@@ -8,7 +8,6 @@ import { HttpAti, HttpFayda, HttpNrlais, RegistryClient } from './connectors/htt
 import { SimulatedAti, SimulatedFayda, SimulatedNrlais } from './connectors/simulated';
 import { ATI_CONNECTOR, AtiConnector, FAYDA_CONNECTOR, FaydaConnector, NRLAIS_CONNECTOR, NrlaisConnector } from './connectors/types';
 
-/** A registry connector: the HTTP client when the registry's API URL is configured, otherwise the simulated one. */
 const registry = <T>(token: symbol, key: 'fayda' | 'nrlais' | 'ati', http: (c: RegistryClient) => T, sim: (outage: () => boolean) => T): Provider => ({
   provide: token,
   inject: [ConfigService],

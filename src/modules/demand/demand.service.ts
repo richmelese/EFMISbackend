@@ -77,9 +77,6 @@ export class DemandService implements OnModuleInit {
     });
   }
 
-  /**
-   * List demand submissions scoped to user's administrative unit.
-   */
   async list(user: AuthUser, query: ListDemandSubmissionsQueryDto): Promise<DemandSubmissionResponseDto[]> {
     const qb = this.submissionsRepo
       .createQueryBuilder('ds')
@@ -90,7 +87,6 @@ export class DemandService implements OnModuleInit {
     const s = scopeCondition(user, 'ds', 'admin_unit_id');
     qb.where(s.sql, s.params);
 
-    // Default to active season if not specified
     if (query.seasonId) {
       qb.andWhere('(ds.season_id = :seasonId OR s.name = :seasonId)', { seasonId: query.seasonId });
     } else {
@@ -118,9 +114,6 @@ export class DemandService implements OnModuleInit {
     return Promise.all(submissions.map(sub => this.toResponse(sub)));
   }
 
-  /**
-   * Retrieve a single demand submission by ID.
-   */
   async get(user: AuthUser, id: string): Promise<DemandSubmissionResponseDto> {
     const sub = await this.submissionsRepo.findOne({
       where: { id },
@@ -135,9 +128,6 @@ export class DemandService implements OnModuleInit {
     return this.toResponse(sub);
   }
 
-  /**
-   * Retrieve agronomic recommendation for a farmer.
-   */
   async getRecommendation(user: AuthUser, farmerId: string): Promise<AgronomicRecommendationDto> {
     const farmer = await this.farmersRepo.findOne({ where: { id: farmerId, deleted: false } });
     if (!farmer) throw Errors.notFound('Farmer');
@@ -148,9 +138,6 @@ export class DemandService implements OnModuleInit {
     return this.recommendations.calculateForFarmer(farmerId);
   }
 
-  /**
-   * Create or update a seasonal submission for a farmer with agronomic recommendation and quality flag evaluation.
-   */
   async createOrUpdate(user: AuthUser, dto: CreateDemandSubmissionDto): Promise<DemandSubmissionResponseDto> {
     const farmer = await this.farmersRepo.findOne({ where: { id: dto.farmerId, deleted: false } });
     if (!farmer) throw Errors.notFound('Farmer');
@@ -158,7 +145,6 @@ export class DemandService implements OnModuleInit {
     const unitRef = await this.adminUnits.unitRef(farmer.adminUnitId);
     if (unitRef) assertInScope(user, unitRef, 'farmer');
 
-    // Resolve season
     let season: Season | null = null;
     if (dto.seasonId) {
       season = await this.seasonsRepo.findOne({
@@ -170,14 +156,12 @@ export class DemandService implements OnModuleInit {
       if (!season) throw Errors.badRequest('No active agricultural season found');
     }
 
-    // Active farms for agronomic and certificate verification
     const farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });
     const recommendation = await this.recommendations.calculateForFarmer(farmer.id);
     const recMap = new Map<string, number>(
       recommendation.recommendations.map(r => [r.fertilizerType, r.recommendedQtl])
     );
 
-    // Normalize lines with agronomic recommendations if not provided or 0
     const normalizedLines = (dto.lines || []).map(l => {
       const rec = l.recommendedQtl && Number(l.recommendedQtl) > 0
         ? Number(l.recommendedQtl)
@@ -189,7 +173,6 @@ export class DemandService implements OnModuleInit {
       };
     });
 
-    // Evaluate Quality Flags
     const evalResult = await this.qualityFlags.evaluate({
       farmer,
       seasonId: season.id,
@@ -243,7 +226,6 @@ export class DemandService implements OnModuleInit {
       this.setTotals(submission, allLines);
       await m.getRepository(DemandSubmission).save(submission);
 
-      // farmer_demands holds the current season's lines (kebele review, totals, profile); other seasons leave it alone
       await this.syncCurrentDemand(farmer.id, season.id, allLines, evalResult.lineFlags, m);
 
       if (status === 'SUBMITTED') {
@@ -256,9 +238,6 @@ export class DemandService implements OnModuleInit {
     return this.get(user, saved.id);
   }
 
-  /**
-   * Update an existing demand submission.
-   */
   async update(user: AuthUser, id: string, dto: UpdateDemandSubmissionDto): Promise<DemandSubmissionResponseDto> {
     const sub = await this.submissionsRepo.findOne({ where: { id } });
     if (!sub) throw Errors.notFound('DemandSubmission');
@@ -309,7 +288,6 @@ export class DemandService implements OnModuleInit {
         const allLines = await this.replaceLines(sub.id, normalizedLines, evalResult.lineFlags, m);
         this.setTotals(sub, allLines);
 
-        // farmer_demands holds the current season's lines (kebele review, totals, profile); other seasons leave it alone
         await this.syncCurrentDemand(farmer.id, sub.seasonId, allLines, evalResult.lineFlags, m);
       }
 
@@ -330,7 +308,6 @@ export class DemandService implements OnModuleInit {
     user: AuthUser
   ): Promise<void> {
     try {
-      // a request coming back from revision moves its open case back to review; otherwise a case is opened
       const open = await m.getRepository(WorkflowCase).findOne({
         where: { entityType: 'DEMAND_SUBMISSION', entityId: submission.id, closedAt: IsNull() }
       });
@@ -383,10 +360,6 @@ export class DemandService implements OnModuleInit {
     );
   }
 
-  /**
-   * Keep farmer_demands (one row per fertilizer type) equal to the farmer's request for the current season. A request
-   * for another season (a draft cloned ahead, an old season) does not touch it.
-   */
   private async syncCurrentDemand(
     farmerId: string,
     seasonId: string,
@@ -414,17 +387,12 @@ export class DemandService implements OnModuleInit {
     );
   }
 
-  /** A request the kebele approved is final: the DA can no longer change it. */
   private assertChangeable(sub: DemandSubmission): void {
     if (sub.status === 'KEBELE_APPROVED') {
       throw Errors.conflict('This request is already approved by the kebele and can no longer be changed');
     }
   }
 
-  /**
-   * Replace a request's lines, except lines the kebele already approved (partial approval): those stay as they are
-   * and a new value for them is ignored. Returns every line of the request afterwards.
-   */
   private async replaceLines(
     subId: string,
     lines: Array<{ fertilizerType: string; requestedQtl: number; recommendedQtl: number }>,
@@ -466,7 +434,6 @@ export class DemandService implements OnModuleInit {
     sub.totalApprovedQtl = approved.length ? roundTo(approved.reduce((s, l) => s + (l.approvedQtl ?? 0), 0), 2) : null;
   }
 
-  /** Delete a draft request (never submitted); a submitted request goes through review instead. */
   async deleteDraft(user: AuthUser, id: string): Promise<{ deleted: true; id: string }> {
     const sub = await this.submissionsRepo.findOne({ where: { id }, relations: ['farmer'] });
     if (!sub) throw Errors.notFound('Demand submission');
@@ -482,9 +449,6 @@ export class DemandService implements OnModuleInit {
     return { deleted: true, id: sub.id };
   }
 
-  /**
-   * Retrieve multi-season demand history for a farmer.
-   */
   async getHistoryByFarmer(user: AuthUser, farmerId: string): Promise<DemandSubmissionResponseDto[]> {
     const farmer = await this.farmersRepo.findOne({ where: { id: farmerId, deleted: false } });
     if (!farmer) throw Errors.notFound('Farmer');
@@ -501,9 +465,6 @@ export class DemandService implements OnModuleInit {
     return Promise.all(submissions.map(s => this.toResponse(s)));
   }
 
-  /**
-   * Clone a submission from the farmer's most recent prior season.
-   */
   async cloneFromPreviousSeason(user: AuthUser, dto: CloneDemandSubmissionDto): Promise<DemandSubmissionResponseDto> {
     const farmer = await this.farmersRepo.findOne({ where: { id: dto.farmerId, deleted: false } });
     if (!farmer) throw Errors.notFound('Farmer');
@@ -522,7 +483,6 @@ export class DemandService implements OnModuleInit {
       if (!targetSeason) throw Errors.badRequest('No active agricultural season found');
     }
 
-    // Find the most recent prior season submission
     const previous = await this.submissionsRepo
       .createQueryBuilder('ds')
       .leftJoinAndSelect('ds.lines', 'dsl')
@@ -536,7 +496,6 @@ export class DemandService implements OnModuleInit {
       throw Errors.notFound(`No prior season demand submission found for farmer ${dto.farmerId}`);
     }
 
-    // Map lines: use approvedQtl if present, otherwise requestedQtl
     const clonedLines: CreateDemandLineDto[] = previous.lines.map(line => ({
       fertilizerType: line.fertilizerType,
       requestedQtl: line.approvedQtl != null && Number(line.approvedQtl) > 0
@@ -554,9 +513,6 @@ export class DemandService implements OnModuleInit {
     });
   }
 
-  /**
-   * Find submissions by farmer.
-   */
   async findByFarmer(farmerId: string): Promise<DemandSubmission[]> {
     return this.submissionsRepo.find({
       where: { farmerId },

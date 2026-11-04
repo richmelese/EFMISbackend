@@ -1,5 +1,3 @@
-// Phase 1 Stage C: one-time code after the password for privileged roles (MFA), server-side sessions with an
-// inactivity timeout, a concurrent-session limit and "my sessions" (REQ-1.7-001).
 import { DataSource } from 'typeorm';
 import { DEMO_PASSWORD } from '../src/database/seeds/seed.service';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
@@ -38,7 +36,6 @@ describe('Sign-in security: MFA and sessions (e2e)', () => {
       const [sms] = await ds.query(`SELECT payload FROM outbox_messages WHERE channel = 'SMS' AND payload->>'kind' = 'SIGN_IN_CODE' ORDER BY created_at DESC LIMIT 1`);
       expect(sms.payload.to).toEqual(['0911000001']);
       expect(sms.payload.message).toContain(r.body.devOtp);
-      // the pending-step token is not an API token
       expect((await me(r.body.mfaToken)).body.error.code).toBe('MFA_REQUIRED');
     });
 

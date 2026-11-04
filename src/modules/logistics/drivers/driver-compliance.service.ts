@@ -38,12 +38,6 @@ interface ExpiryItem {
 
 const REMINDER_DAYS = [30, 14, 7, 1];
 
-/**
- * Driver compliance (Logistics doc §6 step 16, §7 "Expiry dashboard and reminders"):
- * expires documents, marks drivers DOCUMENT_EXPIRED, sends 30/14/7/1-day reminders to logistics managers and raises
- * 'Driver Compliance' alerts. Runs hourly when the scheduler is enabled; `runComplianceScan()` is callable directly.
- * Never logs licence numbers or document contents.
- */
 @Injectable()
 export class DriverComplianceService {
   private readonly logger = new Logger('DriverCompliance');
@@ -62,7 +56,6 @@ export class DriverComplianceService {
   @Cron(CronExpression.EVERY_HOUR, { name: 'driver-compliance-scan' })
   async scheduledScan(): Promise<void> {
     if (!this.config.get<boolean>('schedulerEnabled')) return;
-    // one instance at a time across replicas (Redis) / overlapping ticks (memory)
     if (!(await this.hot.setOnce('lock:driver-compliance-scan', 15 * 60))) return;
     try {
       const s = await this.runComplianceScan();
@@ -96,7 +89,6 @@ export class DriverComplianceService {
           const docs = await docRepo.find({ where: { driverId: id } });
           const name = `${d.firstName} ${d.lastName}`.trim();
 
-          // 1. documents past their expiry date
           for (const doc of docs) {
             if (!doc.expiresAt || doc.expiresAt >= today || ['EXPIRED', 'REJECTED'].includes(doc.verificationStatus)) continue;
             const old = doc.verificationStatus;
@@ -108,7 +100,6 @@ export class DriverComplianceService {
             }, { source: 'SCHEDULER' }, m);
           }
 
-          // 2. licence / required LICENCE document expired -> DOCUMENT_EXPIRED (never while ON_TRIP)
           const licenceExpired = !d.licenceExpiryDate || d.licenceExpiryDate < today;
           const licenceDocs = docs.filter(x => x.documentType === 'LICENCE');
           const licenceDocExpired = licenceDocs.length > 0 && !licenceDocs.some(x => docValidThrough(x, today)) && licenceDocs.some(x => x.verificationStatus === 'EXPIRED');
@@ -123,7 +114,6 @@ export class DriverComplianceService {
             }, { source: 'SCHEDULER' }, m);
           }
 
-          // 3. reminders + alerts for everything expiring within the window
           const items: ExpiryItem[] = [];
           if (d.licenceExpiryDate) items.push({ kind: 'LICENCE', ref: 'licence', label: 'Driving licence', expiresAt: d.licenceExpiryDate });
           for (const c of d.certifications || []) {

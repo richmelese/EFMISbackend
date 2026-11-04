@@ -10,11 +10,6 @@ import { TRACCAR_PROVIDER, TraccarDevice, TraccarEvent, TraccarMapper } from './
 
 const MAX_BATCH = 1000;
 
-/**
- * GPS Tracking Platform (Traccar) integration endpoints.
- * Webhooks are machine-to-machine: no JWT, authenticated by the shared secret header X-Traccar-Secret
- * (configure Traccar `forward.url` / `event.forward.url` with `forward.header = X-Traccar-Secret: <secret>`).
- */
 @ApiTags('Logistics · Traccar integration')
 @Controller({ path: 'integrations/traccar', version: '1' })
 export class TraccarController {
@@ -27,7 +22,6 @@ export class TraccarController {
   private assertSecret(header: string | undefined) {
     const secret = this.config.get<string>('logistics.traccar.webhookSecret') || '';
     if (!secret) throw new AppError(HttpStatus.SERVICE_UNAVAILABLE, 'SERVICE_UNAVAILABLE', 'Traccar webhook is not configured');
-    // hash both sides → equal-length buffers for timingSafeEqual (no length leak)
     const a = crypto.createHash('sha256').update(String(header ?? '')).digest();
     const b = crypto.createHash('sha256').update(secret).digest();
     if (!header || !crypto.timingSafeEqual(a, b)) throw Errors.unauthorized('Invalid webhook secret', 'INVALID_WEBHOOK_SECRET');

@@ -15,12 +15,6 @@ const CACHE_MS = 5_000;
 
 interface ResolvedRole { id: string; name: string; baseRole: string; active: boolean; permissions: string[] }
 
-/**
- * Database-backed role → permission model (REQ-1.7-001).
- * - The permission catalogue comes from the code (PERMISSIONS + PERMISSION_CATALOG) and is synced at startup; a permission
- *   seen for the first time is granted to its default roles once. After that, grants are owned by administrators.
- * - Lookups are cached ≤ 5 s and refreshed when a cheap version probe changes, so edits apply to every instance quickly.
- */
 @Injectable()
 export class RbacService implements OnApplicationBootstrap {
   private readonly logger = new Logger('Rbac');
@@ -32,14 +26,11 @@ export class RbacService implements OnApplicationBootstrap {
     try {
       await this.syncCatalog();
     } catch (e) {
-      // Tables may not exist yet when migrations are run separately; the next start syncs.
       this.logger.warn(`Permission catalogue sync skipped: ${(e as Error).message}`);
     }
   }
 
-  // ------------------------------------------------------------------ catalogue sync
 
-  /** Ensure system roles and every code permission exist; grant defaults for permissions new to the catalogue. */
   async syncCatalog(): Promise<{ newPermissions: string[] }> {
     const result = await this.ds.transaction(async m => {
       const roles = m.getRepository(RoleEntity);
@@ -61,22 +52,18 @@ export class RbacService implements OnApplicationBootstrap {
         if (fresh.includes(key)) await perms.insert({ key, group: meta.group, description: meta.description, sensitive: !!meta.sensitive });
         else await perms.update({ key }, { group: meta.group, description: meta.description, sensitive: !!meta.sensitive });
       }
-      // Defaults are granted once: for permissions new to the catalogue (every system role) and for system roles new to
-      // the database (every permission). After that the grants belong to the administrators.
       const allKeys = Object.keys(PERMISSIONS) as Permission[];
       const grants = [
         ...fresh.flatMap(key => SYSTEM_ROLES.filter(r => defaultGrant(r, key)).map(roleId => ({ roleId, permissionKey: key, grantedBy: 'system' }))),
         ...newSystemRoles.flatMap(roleId => allKeys.filter(key => defaultGrant(roleId, key)).map(permissionKey => ({ roleId, permissionKey, grantedBy: 'system' })))
       ];
       if (grants.length) await m.getRepository(RolePermission).createQueryBuilder().insert().values(grants).orIgnore().execute();
-      // Special-approver roles: created once when missing, then owned by the administrators.
       for (const c of DEFAULT_CUSTOM_ROLES) {
         if (existingRoles.has(c.id)) continue;
         await roles.insert({ id: c.id, name: c.name, level: c.level, description: c.description, baseRole: c.baseRole, isSystem: false, active: true });
         await m.getRepository(RolePermission).createQueryBuilder().insert()
           .values(c.permissions.map(permissionKey => ({ roleId: c.id, permissionKey, grantedBy: 'system' }))).orIgnore().execute();
       }
-      // The built-in administrator can never lose user/role administration.
       await m.getRepository(RolePermission).createQueryBuilder().insert()
         .values(ADMIN_LOCKED_PERMISSIONS.map(permissionKey => ({ roleId: Role.ADMIN, permissionKey, grantedBy: 'system' }))).orIgnore().execute();
       return { newPermissions: fresh };
@@ -86,7 +73,6 @@ export class RbacService implements OnApplicationBootstrap {
     return result;
   }
 
-  // ------------------------------------------------------------------ resolution (hot path)
 
   invalidate() {
     this.cache = null;
@@ -118,14 +104,12 @@ export class RbacService implements OnApplicationBootstrap {
     return map;
   }
 
-  /** Base role + permissions for an assigned role. Inactive or unknown roles resolve to no permissions. */
   async resolve(roleId: string): Promise<{ baseRole: string; roleName: string | null; permissions: string[] }> {
     const r = (await this.load()).get(roleId);
     if (!r) return { baseRole: roleId, roleName: null, permissions: [] };
     return { baseRole: r.baseRole, roleName: r.name, permissions: r.active ? r.permissions : [] };
   }
 
-  // ------------------------------------------------------------------ administration
 
   async listPermissions() {
     const rows = await this.ds.getRepository(PermissionEntity).find({ order: { group: 'ASC', key: 'ASC' } });
@@ -155,7 +139,6 @@ export class RbacService implements OnApplicationBootstrap {
       id: r.id, name: r.name, level: r.level, description: r.description, baseRole: r.baseRole || r.id, isSystem: r.isSystem, active: r.active,
       permissions, userCount: Number(count?.n ?? 0), activeUserCount: Number(count?.active ?? 0),
       lockedPermissions: r.id === Role.ADMIN ? ADMIN_LOCKED_PERMISSIONS : [],
-      /** Unit types users of this role are assigned to ('ANY', or [] when the role has no unit) */
       unitTypes: unitTypesFor(r.baseRole || r.id),
       createdAt: r.createdAt?.toISOString?.() ?? null, updatedAt: r.updatedAt?.toISOString?.() ?? null
     };
@@ -183,7 +166,6 @@ export class RbacService implements OnApplicationBootstrap {
         baseRole: dto.baseRole, isSystem: false, active: true
       });
       if (keys.length) await m.getRepository(RolePermission).insert(keys.map(permissionKey => ({ roleId: id, permissionKey, grantedBy: actor.id })));
-      // roles are national (not tied to a unit)
       await this.audit.record(actor, 'ROLE_CREATED', id, {
         new: { name: dto.name.trim(), baseRole: dto.baseRole, level: dto.level?.trim() || base?.level || 'National', description: dto.description?.trim() || null, permissions: keys }
       }, { ...ctx, unitId: null }, m);
@@ -210,7 +192,7 @@ export class RbacService implements OnApplicationBootstrap {
       if (dto.level !== undefined) patch.level = dto.level.trim();
       if (dto.active !== undefined) patch.active = dto.active;
       if (dto.baseRole !== undefined && !r.isSystem) patch.baseRole = dto.baseRole;
-      patch.updatedAt = new Date(); // also bumps the cache version when only permissions change
+      patch.updatedAt = new Date();
       await repo.update({ id }, patch);
       let after = before.permissions;
       if (dto.permissions) {
@@ -258,7 +240,6 @@ export class RbacService implements OnApplicationBootstrap {
     return { deleted: true, id };
   }
 
-  /** At least one active user must still be able to manage users AND roles after any change. */
   async assertAdministrable(m: EntityManager) {
     const n = await m.query(
       `SELECT COUNT(*)::int AS n FROM users u JOIN roles r ON r.id = u.role AND r.active

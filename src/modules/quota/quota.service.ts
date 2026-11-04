@@ -17,7 +17,6 @@ import { AmendmentDecisionDto, CreateAmendmentDto, CreateChildAllocationDto, Del
 
 export const LEVEL_ORDER = ['REGION', 'ZONE', 'WOREDA', 'KEBELE', 'PC'];
 export const LEVEL_RANK: Record<string, number> = { PC: 0, KEBELE: 1, WOREDA: 2, ZONE: 3, REGION: 4, MOA: 5, ADMIN: 6 };
-/** Who may allocate below a line: the level that owns the parent (region allocates zones, zone allocates woredas, …) */
 const OWNER_ROLE: Record<string, string> = { REGION: 'REGION', ZONE: 'ZONE', WOREDA: 'WOREDA', KEBELE: 'KEBELE' };
 const APPROVED_LABEL: Record<string, string> = { ZONE: 'Zone Signed', WOREDA: 'Woreda Signed', KEBELE: 'Kebele Signed', PC: 'Scheduled Dispatch', REGION: 'Region Signed' };
 
@@ -28,10 +27,6 @@ export interface AllocationFilter {
   status?: string;
 }
 
-/**
- * Quota allocation lines & downward cascade (REQ-1.4-004/005/007/008) and formal amendments (REQ-1.4-009).
- * Exported: other modules (USSD) render allocations with allocationToFrontend().
- */
 @Injectable()
 export class QuotaService {
   constructor(
@@ -45,11 +40,8 @@ export class QuotaService {
     private readonly adminUnits: AdminUnitsService
   ) {}
 
-  // ---------------- Shapes ----------------
-  /** Frontend allocation row (QuotaAllocation screen tables). */
   allocationToFrontend(a: QuotaAllocation, lang: string = 'en'): any {
     const total = a.npsbMt + a.ureaMt + a.otherMt;
-    // 1 MT = 10 quintals (bags of 50 kg reported separately)
     const qtl = (mt: number) => (a.level === 'PC' ? ` (${Math.round(mt * 10).toLocaleString('en-US')} Qtl)` : '');
     return {
       id: a.id, level: a.level, parentId: a.parentId, regionId: a.regionId, unitId: a.unitId,
@@ -84,11 +76,6 @@ export class QuotaService {
     };
   }
 
-  // ---------------- Scope ----------------
-  /**
-   * Where each line sits in the unit tree: its unit's admin_units path; for a unit not in the tree yet (PCs, …) the
-   * parent line's path extended by the unit id. Lines without either fall back to their region.
-   */
   private async scopeRefs(rows: QuotaAllocation[], manager?: EntityManager): Promise<Map<string, UnitRef>> {
     const regionIds = [...new Set(rows.map(a => a.regionId))];
     const all = regionIds.length ? await (manager ? manager.getRepository(QuotaAllocation) : this.allocations).find({ where: { regionId: In(regionIds) } }) : [];
@@ -107,14 +94,12 @@ export class QuotaService {
     return new Map(rows.map(a => [a.id, { regionId: a.regionId, path: pathOf(a) }]));
   }
 
-  /** Lines inside the user's unit, plus the lines above it that its quota comes from. */
   private async visibleOnly(user: AuthUser, rows: QuotaAllocation[]): Promise<QuotaAllocation[]> {
     if (isNational(user)) return rows;
     const refs = await this.scopeRefs(rows);
     return rows.filter(a => unitVisible(user, refs.get(a.id)!));
   }
 
-  /** Reading a line: inside or above the user's unit. Acting on it (`act`): inside the user's unit. */
   private async assertAllocationScope(user: AuthUser, a: QuotaAllocation, act: boolean, manager?: EntityManager) {
     if (isNational(user)) return;
     const ref = (await this.scopeRefs([a], manager)).get(a.id)!;
@@ -122,7 +107,6 @@ export class QuotaService {
     else assertUnitVisible(user, ref, 'quota allocation');
   }
 
-  // ---------------- Helpers ----------------
 
   async getAllocation(id: string, manager?: EntityManager): Promise<QuotaAllocation> {
     const a = await (manager ? manager.getRepository(QuotaAllocation) : this.allocations).findOneBy({ id });
@@ -145,13 +129,11 @@ export class QuotaService {
     return { npsb: Number(r?.npsb) || 0, urea: Number(r?.urea) || 0, other: Number(r?.other) || 0 };
   }
 
-  /** Remaining capacity under a parent allocation */
   async remainingUnder(parent: QuotaAllocation, excludeId: string | null = null, manager?: EntityManager) {
     const k = await this.childTotals(parent.id, excludeId, manager);
     return { npsbMT: parent.npsbMt - k.npsb, ureaMT: parent.ureaMt - k.urea, otherMT: parent.otherMt - k.other };
   }
 
-  /** Recommended split of a parent line among its child units: 70% historical demand + 30% equal share (REQ-1.4-004) */
   async recommendChildren(parent: QuotaAllocation) {
     const level = this.childLevel(parent.level);
     const rule = '70% historical demand, 30% equal share';
@@ -179,7 +161,6 @@ export class QuotaService {
     };
   }
 
-  /** Amendment approval needs the original authorising level or higher (REQ-1.4-009) */
   private async canAuthorize(user: AuthUser, a: QuotaAllocation, manager?: EntityManager): Promise<boolean> {
     if (user.role === 'ADMIN') return true;
     const parentLevel = a.parentId ? (await this.getAllocation(a.parentId, manager)).level : 'MOA';
@@ -188,7 +169,6 @@ export class QuotaService {
     return have >= required;
   }
 
-  // ---------------- Allocations ----------------
   async list(user: AuthUser, f: AllocationFilter, lang?: string) {
     const where: any = {};
     if (f.level) where.level = String(f.level).toUpperCase();
@@ -199,7 +179,6 @@ export class QuotaService {
     return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang));
   }
 
-  /** The "Downward Primary Coop Dispatch" table: everything below the regional line */
   async downward(user: AuthUser, regionIdQ?: string, lang?: string) {
     const regionId = regionIdQ || user.regionId || 'REG-OROMIA';
     const rows = await this.allocations.find({ where: { regionId, level: Not('REGION') }, order: { sort: 'ASC', createdAt: 'ASC' } });
@@ -239,7 +218,6 @@ export class QuotaService {
       if (dto.npsbMT > remaining.npsbMT + 0.001 || dto.ureaMT > remaining.ureaMT + 0.001 || otherMT > remaining.otherMT + 0.001) {
         throw Errors.unprocessable('Allocation exceeds the remaining quota under the parent line', [{ remaining }]);
       }
-      // Deviation from the system recommendation requires justification
       const rec = level !== 'PC' ? (await this.recommendChildren(parent)).recommendations.find(r => r.unitId === dto.unitId) : null;
       if (rec && Math.abs(dto.npsbMT - rec.npsbMT) > rec.npsbMT * 0.1 && !dto.justification) {
         throw Errors.unprocessable('Allocation deviates >10% from the recommended allocation; justification is required', [{ recommended: rec }]);
@@ -259,7 +237,6 @@ export class QuotaService {
     return this.allocationToFrontend(await this.getAllocation(id));
   }
 
-  /** Each level approves (e-signs) its own allocation */
   async approve(user: AuthUser, id: string, cred: { pin?: string; password?: string }, ctx: RequestContext) {
     const a = await this.getAllocation(id);
     await this.assertAllocationScope(user, a, true);
@@ -275,7 +252,6 @@ export class QuotaService {
     return { ...this.allocationToFrontend(await this.getAllocation(a.id)), signature };
   }
 
-  /** Downstream acknowledgement of receipt of the allocation */
   async acknowledge(user: AuthUser, id: string, ctx: RequestContext) {
     const a = await this.getAllocation(id);
     await this.assertAllocationScope(user, a, true);
@@ -286,7 +262,6 @@ export class QuotaService {
     return this.allocationToFrontend(await this.getAllocation(a.id));
   }
 
-  /** Delivery tracking updates (logistics feeds); a delivered-quantity mismatch raises a reconciliation alert. */
   async updateDelivery(user: AuthUser, id: string, dto: DeliveryUpdateDto, ctx: RequestContext) {
     const a = await this.getAllocation(id);
     await this.assertAllocationScope(user, a, true);
@@ -309,7 +284,6 @@ export class QuotaService {
     return this.allocationToFrontend(await this.getAllocation(a.id));
   }
 
-  /** Read-only view for the logged-in user's own unit (REQ-1.4-008) */
   async myAllocation(user: AuthUser, lang?: string) {
     const units = [user.kebeleId, user.woredaId, user.zoneId, user.regionId].filter(Boolean) as string[];
     if (!units.length) throw Errors.badRequest('Your account is not attached to an administrative unit');
@@ -320,7 +294,6 @@ export class QuotaService {
     });
   }
 
-  // ---------------- Amendments (REQ-1.4-009) ----------------
   async listAmendments(user: AuthUser, status?: string) {
     const rows = await this.amendments.find({ where: status ? { status } : {}, order: { createdAt: 'DESC' } });
     const lines = await this.visibleOnly(user, rows.length ? await this.allocations.findBy({ id: In([...new Set(rows.map(m => m.allocationId))]) }) : []);
@@ -334,7 +307,6 @@ export class QuotaService {
     const before = this.stateOf(a);
     const changes = Object.fromEntries(Object.entries(dto.proposed || {}).filter(([, v]) => v !== undefined));
     const proposed = { ...before, ...changes };
-    // Impact analysis
     const parent = a.parentId ? await this.getAllocation(a.parentId) : null;
     const beforeTotal = before.npsbMT + before.ureaMT + before.otherMT;
     const deltaTotal = proposed.npsbMT + proposed.ureaMT + proposed.otherMT - beforeTotal;

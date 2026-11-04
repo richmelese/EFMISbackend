@@ -29,7 +29,6 @@ export class DriversController {
     return this.drivers.create(user, dto, ctx);
   }
 
-  // ---- static sub-paths must precede ':id'
 
   @Get('availability')
   @RequirePermissions('drivers:read')

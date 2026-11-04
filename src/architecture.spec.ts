@@ -1,4 +1,3 @@
-// Architecture rules that can be checked from the source tree (BACKEND_ARCHITECTURE_PLAN §2, §6).
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -6,10 +5,6 @@ const MODULES = path.join(__dirname, 'modules');
 const PLATFORM = ['auth', 'users', 'settings', 'audit', 'signatures', 'comments', 'alerts', 'notifications', 'admin-units', 'seasons', 'workflow', 'outbox', 'storage', 'external', 'scheduler'];
 const DOMAIN = ['farmers', 'demand', 'reviews', 'regional', 'aggregation', 'national', 'quota', 'integrations', 'reports', 'dashboard', 'ussd', 'logistics'];
 
-/**
- * Platform → domain imports that predate the rule. Each is removed in the phase noted; nothing may be added here
- * without the same justification.
- */
 const KNOWN_DEBT: Record<string, string> = {
   'scheduler -> farmers': 'kebele reminders read farmers; moves onto workflow deadlines in Phase 4',
   'scheduler -> national': 'document signature reminders; moves onto workflow deadlines in Phase 7',
@@ -52,7 +47,6 @@ describe('architecture', () => {
       }
     }
     expect([...found].filter(v => !KNOWN_DEBT[v]).sort()).toEqual([]);
-    // debt that has been paid off must be removed from the list
     expect(Object.keys(KNOWN_DEBT).filter(k => !found.has(k))).toEqual([]);
   });
 });

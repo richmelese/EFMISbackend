@@ -37,23 +37,18 @@ export interface QualityFlag {
   message: string;
 }
 
-/** Records in these approval levels can still be edited by the DA. */
 export const EDITABLE_LEVELS = ['Pending Kebele Review', 'Returned for Revision', 'Rejected by Kebele'];
 export const PENDING_KEBELE = 'Pending Kebele Review';
-/** Requests not yet decided: deleted together with their farmer. */
 const OPEN_REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED'];
 
-/** pg advisory lock keys serialising Farm ID (FARM-YYYY-XXXXX) and plot ID (PLOT-YYYY-XXXXX) allocation. */
 const FARM_ID_LOCK = 4_242_101;
 const PLOT_ID_LOCK = 4_242_102;
 
-/** `maxFarmSizeHa` setting: default and per-region (or city administration) maximum of a farmer's total area. */
 interface MaxFarmSize {
   default: number;
   byRegion?: Record<string, number>;
 }
 
-/** Where a kebele sits: the legacy chain columns farmers still carry, filled from the unit tree. */
 interface KebelePlace {
   unitId: string;
   path: string;
@@ -71,10 +66,6 @@ const flattenValidation = (e: ValidationError, prefix = ''): Array<{ field: stri
   return Object.values(e.constraints || {}).map(message => ({ field, message })).concat((e.children || []).flatMap(c => flattenValidation(c, field)));
 };
 
-/**
- * Irrigation from the single-farm registration fields: `irrigationType` is one of River / Dam / Well / Other (with an
- * optional `detail`), or a free-text source ("River / Canal", "Koka Dam Pump") that is classified and kept as the detail.
- */
 export function irrigationOf(access?: boolean, type?: string, detail?: string): Pick<Farm, 'irrigation' | 'irrigationType' | 'irrigationDetail'> {
   if (!access) return { irrigation: false, irrigationType: null, irrigationDetail: null };
   const text = (type || '').trim();
@@ -84,13 +75,11 @@ export function irrigationOf(access?: boolean, type?: string, detail?: string): 
   return { irrigation: true, irrigationType: kind, irrigationDetail: text ? text.slice(0, 120) : null };
 }
 
-/** What a lookup shows of a Fayda record (data minimisation: no place of birth, father's name or marital status). */
 const faydaView = (r: FaydaRecord): FaydaPersonDto => ({
   firstName: r.firstName, middleName: r.middleName, lastName: r.lastName, gender: r.gender, dateOfBirth: r.dateOfBirth,
   ageGroup: ageGroupFromDob(r.dateOfBirth), nationalIdNumber: r.nationalIdNumber
 });
 
-/** Uploaded file (multer memory storage). */
 export interface UploadedDoc {
   originalname: string;
   mimetype: string;
@@ -98,11 +87,6 @@ export interface UploadedDoc {
   buffer: Buffer;
 }
 
-/**
- * Farmer registry & demand capture (REQ-1.1-001..007).
- * Public contract used by other modules: toFrontend, manyToFrontend, qualityFlags, getRow, unitOf, recommendedQtl,
- * classifyDemand, farmsOf.
- */
 @Injectable()
 export class FarmersService {
   constructor(
@@ -120,27 +104,20 @@ export class FarmersService {
     private readonly events: DomainEvents
   ) {}
 
-  // ------------------------------------------------------------------ rules
 
   anomalyThreshold(): Promise<number> {
     return this.settings.get<number>('anomalyThresholdPct', RULES.anomalyThresholdPct);
   }
 
-  /** Maximum total farm area for a region or city administration (REQ-1.1-001: configurable per region). */
   async maxFarmSizeHa(regionId: string): Promise<number> {
     const s = await this.settings.get<MaxFarmSize | null>('maxFarmSizeHa', null);
     return s?.byRegion?.[regionId] ?? s?.default ?? RULES.defaultMaxFarmSizeHa;
   }
 
-  /**
-   * Recommended quintals of a fertilizer for an area, at the NSIS soil-based rate of the region (REQ-1.5-001); the same
-   * calculation as seasonal demand (RecommendationService), so every screen shows one recommendation.
-   */
   async recommendedQtl(type: string, farmSizeHa: number, regionId: string | null): Promise<number> {
     return this.recommendations.recommendedQtl(await this.recommendations.ratesForRegion(regionId), type, farmSizeHa);
   }
 
-  /** REQ-1.1-007: classify a demand line against the agronomic recommendation. */
   classifyDemand(requestedQtl: number, recommended: number, thresholdPct: number): 'FLAGGED_ANOMALY' | 'PENDING_REVIEW' {
     const limit = recommended * (1 + thresholdPct / 100);
     return requestedQtl > limit ? 'FLAGGED_ANOMALY' : 'PENDING_REVIEW';
@@ -169,13 +146,11 @@ export class FarmersService {
     return flags;
   }
 
-  // ------------------------------------------------------------------ mapping
 
   async demandsOf(farmerId: string, manager?: EntityManager): Promise<FarmerDemand[]> {
     return (manager ? manager.getRepository(FarmerDemand) : this.demandRepo).find({ where: { farmerId }, order: { id: 'ASC' } });
   }
 
-  /** Active farms of several farmers in one query, by farmer id (ordered by farm id). */
   async farmsOf(farmerIds: string[], manager?: EntityManager): Promise<Map<string, Farm[]>> {
     const out = new Map<string, Farm[]>(farmerIds.map(id => [id, []]));
     if (!farmerIds.length) return out;
@@ -193,7 +168,6 @@ export class FarmersService {
     };
   }
 
-  /** Frontend farmer shape. Loads demand lines and farms when they are not loaded. */
   async toFrontend(farmer: Farmer, opts: { thresholdPct?: number; manager?: EntityManager } = {}): Promise<FarmerViewDto> {
     const f = farmer;
     const lines = f.demands ? [...f.demands].sort((a, b) => a.id - b.id) : await this.demandsOf(f.id, opts.manager);
@@ -263,7 +237,6 @@ export class FarmersService {
     return (await this.settings.currentSeason()) || 'Meher 2026';
   }
 
-  /** Map many farmers with one settings lookup and one farms query. */
   async manyToFrontend(rows: Farmer[]): Promise<FarmerViewDto[]> {
     const thresholdPct = await this.anomalyThreshold();
     const farms = await this.farmsOf(rows.filter(r => !r.farms).map(r => r.id));
@@ -301,7 +274,6 @@ export class FarmersService {
     return { regionId: f.regionId, zoneId: f.zoneId, woredaId: f.woredaId, kebeleId: f.kebeleId };
   }
 
-  /** The farmer, if inside the user's area (403 OUT_OF_SCOPE otherwise). */
   async scopedRow(user: AuthUser, id: string, manager?: EntityManager): Promise<Farmer> {
     return this.getScoped(user, id, manager);
   }
@@ -312,7 +284,6 @@ export class FarmersService {
     return f;
   }
 
-  // ------------------------------------------------------------------ queries
 
   async list(user: AuthUser, q: ListFarmersQueryDto): Promise<FarmerViewDto[]> {
     const s = scopeCondition(user, 'f', 'adminUnitId');
@@ -335,7 +306,6 @@ export class FarmersService {
     if (q.faydaStatus) qb.andWhere('f.faydaStatus = :faydaStatus', { faydaStatus: q.faydaStatus });
     if (q.gender) qb.andWhere('f.gender = :gender', { gender: q.gender });
     if (q.approvalLevel) {
-      // one level, or several separated by commas (a registry tab: e.g. returned for revision + partially approved)
       const levels = q.approvalLevel.split(',').map(s => s.trim()).filter(Boolean);
       qb.andWhere('f.approvalLevel IN (:...approvalLevels)', { approvalLevels: levels });
     }
@@ -355,7 +325,6 @@ export class FarmersService {
     return this.manyToFrontend(await qb.getMany());
   }
 
-  /** Recommendation preview for the registration form: an area in a kebele (its region's soil rates). */
   async recommendation(farmSizeHa: unknown, kebeleId?: string) {
     const ha = Number(farmSizeHa) || 0;
     const regionId = kebeleId ? (await this.kebelePlace(kebeleId)).regionId : null;
@@ -370,7 +339,6 @@ export class FarmersService {
     };
   }
 
-  /** The active farmer holding a Fayda ID, land certificate (through an active farm) or ATI record. */
   private async findActive(by: 'fayda' | 'cert' | 'ati', value: string, m?: EntityManager): Promise<{ id: string; name: string; kebele: string; adminUnitId: string } | null> {
     const where = {
       fayda: 'f.fayda_id = $1',
@@ -384,10 +352,6 @@ export class FarmersService {
     return row ?? null;
   }
 
-  /**
-   * The existing farmer shown when a registration would be a duplicate (REQ-1.1-004 "display existing farmer
-   * information"). Registration is national, so a farmer of another area is named too, without a link.
-   */
   existingFarmerInfo(user: AuthUser, row: { id: string; name: string; kebele: string; adminUnitId: string }): Promise<ExistingFarmerDto> {
     return this.existing(user, row) as Promise<ExistingFarmerDto>;
   }
@@ -398,11 +362,6 @@ export class FarmersService {
     return { id: row.id, name: row.name, kebele: row.kebele, inScope: inScope(user, { kebeleId: row.adminUnitId, path }) };
   }
 
-  /**
-   * Look a farmer up before registering (REQ-1.1-003 / REQ-1.5-003 pre-population): Fayda demographics, the NRLAIS
-   * certificate and the ATI registry record, plus farmers EFMIS already holds with the same Fayda ID, certificate or
-   * ATI record. Every registry call is logged; nothing from Fayda is stored here.
-   */
   async lookup(user: AuthUser, dto: FarmerLookupDto, ctx: RequestContext): Promise<FarmerLookupResultDto> {
     const kebeleId = dto.kebeleId || user.kebeleId || null;
     if (dto.kebeleId) {
@@ -436,7 +395,6 @@ export class FarmersService {
     return out;
   }
 
-  /** Farmer record (identity, phone, land): every view is audited (REQ-1.7-002). */
   async findOne(user: AuthUser, id: string, ctx: RequestContext) {
     const f = await this.getScoped(user, id);
     await this.audit.record(user, 'SENSITIVE_DATA_VIEWED', f.id, { record: 'FARMER' }, { ...ctx, unitId: f.adminUnitId });
@@ -462,9 +420,7 @@ export class FarmersService {
     };
   }
 
-  // ------------------------------------------------------------------ registration
 
-  /** Next FARM-YYYY-XXXXX inside a transaction holding the allocation lock. */
   private async nextFarmId(m: EntityManager): Promise<string> {
     await m.query('SELECT pg_advisory_xact_lock($1)', [FARM_ID_LOCK]);
     const year = new Date().getFullYear();
@@ -473,7 +429,6 @@ export class FarmersService {
     return `FARM-${year}-${String(next).padStart(5, '0')}`;
   }
 
-  /** Next PLOT-YYYY-XXXXX inside a transaction holding the allocation lock. */
   private async nextPlotId(m: EntityManager): Promise<string> {
     await m.query('SELECT pg_advisory_xact_lock($1)', [PLOT_ID_LOCK]);
     const year = new Date().getFullYear();
@@ -482,10 +437,6 @@ export class FarmersService {
     return `PLOT-${year}-${String(next).padStart(5, '0')}`;
   }
 
-  /**
-   * A kebele on the unit tree and the chain farmers carry: region (or city administration), zone (none under a special
-   * woreda or a city administration), woreda (or special woreda).
-   */
   async kebelePlace(kebeleId: string): Promise<KebelePlace> {
     const units = this.hierarchy.adminUnits;
     const k = await units.findById(kebeleId);
@@ -502,7 +453,6 @@ export class FarmersService {
     };
   }
 
-  /** Farm size rules: each farm above zero, the farmer's total at most the region maximum. */
   private async assertArea(regionId: string, sizes: number[], field = 'farmSizeHa'): Promise<void> {
     const max = await this.maxFarmSizeHa(regionId);
     const total = round(sizes.reduce((s, x) => s + x, 0));
@@ -512,19 +462,13 @@ export class FarmersService {
     }
   }
 
-  /**
-   * Validate & register a farmer with their first farm (REQ-1.1-001). Used by online registration and offline sync.
-   * The farmer, the farm, the demand lines, the audit entry and the kebele notification commit atomically.
-   */
   async register(user: AuthUser, input: RegisterFarmerDto, ctx: RequestContext, opts: { source?: 'ONLINE' | 'OFFLINE_SYNC' } = {}) {
     const source = opts.source || 'ONLINE';
-    // The kebele must be inside the registering user's unit (a DA: their own kebele)
     const kebeleId = input.kebeleId || user.kebeleId;
     if (!kebeleId) throw Errors.badRequest('kebeleId is required');
     const k = await this.kebelePlace(kebeleId);
     assertInScope(user, { regionId: k.regionId, zoneId: k.zoneId, woredaId: k.woredaId, kebeleId, path: k.path }, 'kebele');
     const maxHa = await this.maxFarmSizeHa(k.regionId);
-    // hectares to 2 decimals (the column scale) before any rule or recommendation uses them
     input.farmSizeHa = round(input.farmSizeHa);
 
     const fullName = [input.firstName, input.middleName, input.lastName].filter(Boolean).join(' ').trim();
@@ -543,7 +487,6 @@ export class FarmersService {
     const season = input.season || (await this.settings.currentSeason());
     const coop = input.cooperativeMember === false ? null : input.cooperative || null;
 
-    // Demand lines: explicit array, or the two quantities the DA screen captures (reqNpsb / reqUrea)
     const demandInput = input.demands && input.demands.length
       ? input.demands
       : [{ type: 'NPSB', requestedQtl: input.reqNpsb }, { type: 'UREA', requestedQtl: input.reqUrea }].filter(d => d.requestedQtl !== undefined && d.requestedQtl !== null);
@@ -647,16 +590,6 @@ export class FarmersService {
     return { farmer, warnings: checks.warnings };
   }
 
-  /**
-   * Identity, land and registry checks of a new registration (REQ-1.1-003, REQ-1.1-004, REQ-1.5-003), in order:
-   *  - the land certificate and Fayda ID are not held by another active farmer (409 with that farmer);
-   *  - Fayda: a malformed or unknown ID, or a first name / gender that differs from Fayda, is refused (422);
-   *    unavailable → registered as "Fayda Verification Pending"; a partial record is accepted with a warning;
-   *  - NRLAIS: an unknown certificate is refused (422); unavailable → the farm's certificate is "pending";
-   *  - ATI: an active registry farmer in another kebele is refused (409 with the ATI record), the same farmer in this
-   *    kebele is linked (unless another EFMIS farmer already is); unavailable → "pending".
-   * Every registry call is logged; the log rows are attached to the farmer once registered.
-   */
   private async identityChecks(user: AuthUser, input: RegisterFarmerDto, kebeleId: string, fullName: string) {
     const faydaId = input.faydaId ? normalizeFaydaId(input.faydaId) : null;
     const dupCert = await this.findActive('cert', input.landCertNumber);
@@ -706,7 +639,6 @@ export class FarmersService {
     return { faydaStatus, faydaRecord, land, ati, logIds, warnings };
   }
 
-  // ------------------------------------------------------------------ edits
 
   private assertEditable(f: Farmer): void {
     if (!EDITABLE_LEVELS.includes(f.approvalLevel)) {
@@ -714,10 +646,6 @@ export class FarmersService {
     }
   }
 
-  /**
-   * Recompute the recommended quantity and status of every demand line from the farmer's active farm area (after a
-   * farm change), or replace the lines with `lines`.
-   */
   private async refreshDemands(farmerId: string, m: EntityManager, lines?: Array<{ type: string; requestedQtl: number }>): Promise<void> {
     const area = round((await this.farmsOf([farmerId], m)).get(farmerId)!.reduce((s, x) => s + x.sizeHa, 0));
     const farmer = await m.getRepository(Farmer).findOne({ where: { id: farmerId }, select: ['id', 'regionId'] });
@@ -735,20 +663,16 @@ export class FarmersService {
     }
   }
 
-  /** Farmer edit back to kebele review, guarded by the version the caller read. */
   private async touchFarmer(f: Farmer, set: Record<string, unknown>, m: EntityManager): Promise<void> {
-    // version auto-increments (and updatedAt defaults to now) via the query builder
     const res = await m.createQueryBuilder().update(Farmer).set({ ...set, approvalLevel: PENDING_KEBELE } as any)
       .where('id = :id AND version = :version AND deleted = false', { id: f.id, version: f.version }).execute();
     if (!res.affected) throw Errors.conflict('Record was modified by someone else. Reload and try again.', { serverVersion: f.version });
   }
 
-  /** Apply an edit to an editable record (PATCH and offline sync). Version-guarded against concurrent writers. */
   private async applyUpdate(f: Farmer, data: UpdateFarmerDto, m: EntityManager): Promise<void> {
     this.assertEditable(f);
     if (data.phone && !RULES.phoneRegex.test(data.phone)) throw Errors.unprocessable('Phone number must be valid Ethiopian format (09XXXXXXXX or 07XXXXXXXX)');
 
-    // The single-farm fields edit the farmer's only farm
     const farmSet: Partial<Farm> = {};
     if (data.farmSizeHa !== undefined) farmSet.sizeHa = round(data.farmSizeHa);
     if (data.landTenure !== undefined) farmSet.tenure = data.landTenure;
@@ -785,13 +709,6 @@ export class FarmersService {
     return this.toFrontend(await this.getRow(f.id));
   }
 
-  /** Soft delete: the farms become inactive so their land certificates can be registered again. */
-  /**
-   * Delete a farmer (kept as a deleted row for the audit trail) and the demand that would otherwise still be reviewed
-   * and counted: open requests (draft, submitted, revision requested) are deleted with their lines and their review
-   * cases cancelled, and the current-season demand lines cleared. Approved or rejected requests stay as history.
-   * Returns the deleted request ids (for the audit entry).
-   */
   private async softDelete(f: Farmer, m: EntityManager, actor: AuthUser | null): Promise<string[]> {
     await m.createQueryBuilder().update(Farmer).set({ deleted: true }).where('id = :id', { id: f.id }).execute();
     await m.getRepository(Farm).update({ farmerId: f.id, active: true }, { active: false });
@@ -821,12 +738,7 @@ export class FarmersService {
     return { deleted: true, id: f.id };
   }
 
-  // ------------------------------------------------------------------ farms (REQ-1.1-001)
 
-  /**
-   * Add a farm to a farmer. Like any edit it needs an editable record and sends it back to kebele review; the
-   * recommended quantities follow the new total area.
-   */
   async addFarm(user: AuthUser, id: string, dto: FarmInputDto, ctx: RequestContext): Promise<FarmerViewDto> {
     const f = await this.getScoped(user, id);
     this.assertEditable(f);
@@ -896,7 +808,6 @@ export class FarmersService {
     return this.toFrontend(await this.getRow(f.id));
   }
 
-  /** Remove (deactivate) a farm; a farmer keeps at least one. The land certificate becomes free again. */
   async removeFarm(user: AuthUser, id: string, farmId: string, dto: RemoveFarmDto, ctx: RequestContext): Promise<FarmerViewDto> {
     const { f, farm } = await this.scopedFarm(user, id, farmId);
     this.assertEditable(f);
@@ -910,7 +821,6 @@ export class FarmersService {
     return this.toFrontend(await this.getRow(f.id));
   }
 
-  // ------------------------------------------------------------------ offline sync (REQ-1.1-006)
 
   private async validateAs<T extends object>(cls: new () => T, plain: Record<string, unknown>): Promise<T> {
     const obj = plainToInstance(cls, plain, { enableImplicitConversion: true });
@@ -919,10 +829,6 @@ export class FarmersService {
     return obj;
   }
 
-  /**
-   * Priority: registrations -> demand edits -> deletions. Conflict policy: last write wins (by client timestamp), audited.
-   * @param rawRecords the records exactly as received (checksums are computed over the untransformed `data`)
-   */
   async sync(user: AuthUser, dto: SyncFarmersDto, rawRecords: any[], ctx: RequestContext) {
     const mobile: RequestContext = { ...ctx, source: 'MOBILE' };
     const order = { CREATE: 0, UPDATE: 1, DELETE: 2 };
@@ -985,7 +891,6 @@ export class FarmersService {
     return { syncedAt: nowStamp(), deviceId: dto.deviceId, summary, results };
   }
 
-  /** Farmers by id list (helper for other modules). */
   findByIds(ids: string[]) {
     return ids.length ? this.repo.find({ where: { id: In(ids), deleted: false } }) : Promise.resolve([]);
   }

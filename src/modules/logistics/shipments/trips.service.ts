@@ -36,7 +36,6 @@ interface TripChange {
   previousStatus: string | null;
 }
 
-/** Collected side effects of a transaction, published after commit. */
 interface Outbox {
   trips: TripChange[];
   shipments: ShipmentChange[];
@@ -46,10 +45,6 @@ interface Outbox {
 
 const newOutbox = (): Outbox => ({ trips: [], shipments: [], assignments: [], alerts: [] });
 
-/**
- * Trips = one vehicle journey carrying one or more shipments (Logistics doc §5.2, §6 steps 7–14, §10 steps 32–41).
- * Every state change: assertTransition → transaction with row locks → audit (before/after) → realtime publish after commit.
- */
 @Injectable()
 export class TripsService {
   private readonly logger = new Logger('Trips');
@@ -64,21 +59,14 @@ export class TripsService {
     private readonly drivers: DriversService,
     private readonly fleet: FleetService,
     private readonly inventory: InventoryService,
-    // forwardRef: routing/tracking-processor imports this file (lazy ModuleRef lookup), creating a file-level cycle
     @Inject(forwardRef(() => RoutingService)) private readonly routing: RoutingService
   ) {}
 
-  // ================================================================== contract methods (LOGISTICS.md)
 
-  /** Active trip of a truck (any ACTIVE_TRIP_STATES), newest first. */
   async activeTripForTruck(truckId: string): Promise<Trip | null> {
     return this.ds.getRepository(Trip).findOne({ where: { truckId, status: In(ACTIVE_TRIP_STATES) }, order: { createdAt: 'DESC' } });
   }
 
-  /**
-   * GPS-driven transition (routing processor). IN_PROGRESS only from DISPATCHED; ARRIVED from any state that allows it
-   * (also moves IN_TRANSIT shipments to ARRIVED). Returns false (no-op) when the transition is not allowed.
-   */
   async systemTransition(tripId: string, to: 'IN_PROGRESS' | 'ARRIVED', reason: string, at?: Date): Promise<boolean> {
     const outbox = newOutbox();
     const when = at ?? new Date();
@@ -95,7 +83,6 @@ export class TripsService {
     return done;
   }
 
-  /** API shape of a trip (ISO timestamps). `detail` adds checklist, milestones, events and deliveries. */
   async tripToFrontend(t: Trip, opts: { detail?: boolean } = {}): Promise<any> {
     const ds = this.ds;
     const links = await ds.getRepository(TripShipment).find({ where: { tripId: t.id }, order: { stopSequence: 'ASC' } });
@@ -186,7 +173,6 @@ export class TripsService {
     return out;
   }
 
-  // ================================================================== helpers
 
   private checklistToFrontend(c: TripChecklist) {
     return {
@@ -210,7 +196,6 @@ export class TripsService {
     return t;
   }
 
-  /** Trip shipments (locked, ordered by stop) with their join rows. */
   private async tripCargo(m: EntityManager, tripId: string, lock = true) {
     const links = await m.getRepository(TripShipment).find({ where: { tripId }, order: { stopSequence: 'ASC' } });
     if (!links.length) return { links, shipments: [] as Shipment[] };
@@ -229,20 +214,18 @@ export class TripsService {
     } else {
       const { shipments } = await this.tripCargo(this.ds.manager, t.id, false);
       for (const s of shipments) {
-        try { await this.shipments.assertVisible(user, s, sc); return; } catch { /* try next */ }
+        try { await this.shipments.assertVisible(user, s, sc); return; } catch {  }
       }
     }
     throw Errors.forbidden('This trip is outside your logistics scope');
   }
 
-  /** DRIVER may only act on their own trip; dispatcher roles may act on any. */
   private async assertDriverOrDispatcher(user: AuthUser, t: Trip) {
     if (!isDriver(user)) return;
     const d = await this.drivers.driverForUser(user.id);
     if (!d || d.id !== t.primaryDriverId) throw Errors.forbidden('Only the assigned driver (or a dispatcher) can perform this action');
   }
 
-  /** WAREHOUSE_OPERATOR may only act at their own warehouse. */
   private assertWarehouse(user: AuthUser, warehouseIds: string[], what: string) {
     if (!isWarehouseOperator(user)) return;
     if (!user.warehouseId || !warehouseIds.includes(user.warehouseId)) throw Errors.forbidden(`Only the ${what} warehouse operator can perform this action`);
@@ -269,7 +252,6 @@ export class TripsService {
     }));
   }
 
-  /** Validated trip status change + STATUS_CHANGE event + audit (before/after). */
   private async transition(m: EntityManager, trip: Trip, to: string, actor: Actor, action: string, ctx: RequestContext,
     extra: Partial<Trip>, details: Record<string, unknown>, outbox: Outbox, at = new Date()) {
     assertTransition('trip', TRIP_TRANSITIONS, trip.status, to);
@@ -282,7 +264,6 @@ export class TripsService {
     outbox.trips.push({ trip, previousStatus: from });
   }
 
-  /** Shipment status change (validated) recorded in the outbox. */
   private async shipmentTo(m: EntityManager, actor: Actor, s: Shipment, to: string, action: string, ctx: RequestContext, outbox: Outbox,
     extra: Partial<Shipment> = {}, details: Record<string, unknown> = {}) {
     const change = await this.shipments.setStatus(m, actor, s, to, action, ctx, extra, details);
@@ -294,7 +275,6 @@ export class TripsService {
     outbox.alerts.push({ alert: a, sourceId: input.sourceId });
   }
 
-  /** Publish everything collected in the outbox (after commit). */
   private flush(outbox: Outbox, cargo?: { warehouseIds: string[]; shipmentIds: string[] }) {
     for (const c of outbox.trips) {
       const t = c.trip;
@@ -374,7 +354,6 @@ export class TripsService {
     return this.tripToFrontend(await this.getTrip(tripId), { detail });
   }
 
-  // ================================================================== queries
 
   async list(user: AuthUser, q: ListTripsQueryDto): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
@@ -416,7 +395,6 @@ export class TripsService {
     return rows.map(e => this.eventToFrontend(e));
   }
 
-  // ================================================================== create / reassign
 
   async create(user: AuthUser, dto: CreateTripDto, ctx: RequestContext) {
     const plannedStartAt = new Date(dto.plannedStartAt);
@@ -464,7 +442,6 @@ export class TripsService {
         }
       }
 
-      // Lock truck & driver rows (double-booking prevention) and run eligibility checks
       const truck = await this.lockTruck(m, dto.truckId);
       await this.lockDriver(m, dto.driverId);
       const truckCheck = await this.truckEligibility(m, truck.id, shipments, requiresTracking);
@@ -529,7 +506,6 @@ export class TripsService {
       const truckCheck = newTruckId ? await this.truckEligibility(m, truck.id, shipments, trip.requiresTracking, trip.id) : { eligible: true, reasons: [] };
       const window = this.driverWindow(trip.plannedStartAt, shipments);
       const driverId = newDriverId ?? trip.primaryDriverId;
-      // a truck change can change the vehicle type → re-validate the (possibly unchanged) driver's licence class too
       const driverCheck = newDriverId || newTruckId
         ? await this.drivers.checkEligibility(driverId, { vehicleTypeId: truck.vehicleTypeId, from: window.from, to: window.to, excludeTripId: trip.id }, m)
         : { eligible: true, reasons: [] };
@@ -573,7 +549,6 @@ export class TripsService {
     return this.result(id, true);
   }
 
-  // ================================================================== driver acceptance & checklist
 
   async accept(user: AuthUser, id: string, ctx: RequestContext) {
     const outbox = newOutbox();
@@ -634,7 +609,6 @@ export class TripsService {
     return { ...(await this.result(id)), checklist: this.checklistToFrontend(stored) };
   }
 
-  // ================================================================== loading
 
   async startLoading(user: AuthUser, id: string, ctx: RequestContext) {
     const outbox = newOutbox();
@@ -721,7 +695,6 @@ export class TripsService {
     return { ...(await this.result(id)), loadingDiscrepancies: discrepancies };
   }
 
-  // ================================================================== dispatch
 
   async dispatch(user: AuthUser, id: string, idempotencyKey: string | undefined, ctx: RequestContext) {
     const key = idempotencyKey?.trim() ? `TRIP_DISPATCH:${idempotencyKey.trim()}`.slice(0, 120) : null;
@@ -741,7 +714,6 @@ export class TripsService {
         cargo = this.cargoRefs(shipments);
         if (!shipments.length) throw Errors.conflict('Trip has no shipments');
 
-        // pre-dispatch gates: passed checklist (after the last truck change), cargo loaded, GPS device mapped
         const checklist = await m.getRepository(TripChecklist).findOne({ where: { tripId: trip.id, passed: true }, order: { createdAt: 'DESC' } });
         const lastTruckChange = await m.getRepository(TripEvent).createQueryBuilder('e')
           .where('e.tripId = :id', { id: trip.id }).andWhere(`e.data->>'kind' = 'TRUCK_REASSIGNED'`)
@@ -768,7 +740,6 @@ export class TripsService {
             await this.inventory.dispatchLoaded(s.originWarehouseId, s.productId, loaded, Number(s.reservedQuantity) || 0,
               { type: 'SHIPMENT', id: s.id }, user.name, m);
           }
-          // the waybill (legal transport document) is issued at dispatch when the dispatcher did not enter one
           const waybillNumber = s.waybillNumber || (await this.shipments.issueWaybill(m));
           await this.shipmentTo(m, user, s, 'IN_TRANSIT', 'SHIPMENT_IN_TRANSIT', ctx, outbox,
             { reservedQuantity: 0, loadedQuantity: loaded, waybillNumber }, { tripId: trip.id, tripNumber: trip.tripNumber, dispatchedQuantity: loaded, releasedReservation: s.reservedQuantity, waybillNumber });
@@ -808,9 +779,7 @@ export class TripsService {
     return this.result(tripId, true);
   }
 
-  // ================================================================== in transit
 
-  /** ARRIVED transition + IN_TRANSIT shipments → ARRIVED (not when the truck returned to origin). */
   private async doArrive(m: EntityManager, trip: Trip, actor: Actor, ctx: RequestContext, reason: string | null, at: Date, outbox: Outbox) {
     const from = trip.status;
     await this.transition(m, trip, 'ARRIVED', actor, 'TRIP_ARRIVED', ctx, { actualArrivalAt: at }, reason ? { reason } : {}, outbox, at);
@@ -957,7 +926,6 @@ export class TripsService {
       for (const s of shipments) {
         const effective = s.status === 'ON_HOLD' ? s.statusBeforeHold || 'DRAFT' : s.status;
         if (PRE_TRANSIT_SHIPMENT_STATES.includes(effective)) {
-          // not dispatched: release the reservation and return the shipment to PLANNED so it can be re-tripped
           if (s.reservedQuantity > 0 && s.productId) {
             await this.inventory.release(s.originWarehouseId, s.productId, s.reservedQuantity, { type: 'SHIPMENT', id: s.id }, user.name, m);
           }
@@ -982,7 +950,6 @@ export class TripsService {
         } else if (['IN_TRANSIT', 'ARRIVED'].includes(s.status) || (s.status === 'ON_HOLD' && effective === 'IN_TRANSIT')) {
           const liftedHold = s.status === 'ON_HOLD';
           if (liftedHold) {
-            // ON_HOLD → (IN_TRANSIT) → DELIVERY_FAILED: the hold is lifted implicitly by the abort
             assertTransition('shipment', SHIPMENT_TRANSITIONS, s.status, 'IN_TRANSIT');
             s.status = 'IN_TRANSIT';
           }

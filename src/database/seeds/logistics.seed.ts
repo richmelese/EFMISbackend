@@ -1,6 +1,3 @@
-// Logistics & Driver Management seed: turns the frontend's static fleet/warehouse data (EFMIS_DATA.logistics) into real
-// records — warehouses + inventory ledger, products, vehicle types, trucks + GPS devices, verified drivers, routes,
-// geofences, and the four active trips/shipments that the GPS fleet table shows.
 import { createHash } from 'crypto';
 import { EntityManager } from 'typeorm';
 import { EFMIS_DATA } from './data/efmis-data';
@@ -15,13 +12,11 @@ import { haversineKm, polylineLengthKm, LatLng } from '../../common/utils/geo';
 import { StorageService } from '../../modules/storage/storage.service';
 import { objectKey } from '../../modules/storage/storage.types';
 
-/** A minimal valid one-page PDF, so seeded driver documents have a real object to download. */
 function placeholderPdf(title: string): Buffer {
   const text = title.replace(/[()\\]/g, '');
   return Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 120]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${text.length + 40}>>stream\nBT /F1 12 Tf 20 60 Td (${text}) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`, 'latin1');
 }
 
-/** Coordinates of the seeded warehouses (approximate site locations). */
 const WAREHOUSES: Array<{ code: string; name: string; kind: string; lat: number; lng: number; capacity?: number; stock?: number; regionId: string | null; address: string }> = [
   { code: 'WH-MOJO', name: 'Mojo Central Mega-Hub', kind: 'CENTRAL_HUB', lat: 8.5873, lng: 39.1213, regionId: 'REG-OROMIA', address: 'Mojo Dry Port, East Shewa' },
   { code: 'WH-NAZRET', name: 'Nazret Buffer Depot', kind: 'REGIONAL_DEPOT', lat: 8.5263, lng: 39.2583, regionId: 'REG-OROMIA', address: 'Adama (Nazret) industrial zone' },
@@ -33,10 +28,8 @@ const WAREHOUSES: Array<{ code: string; name: string; kind: string; lat: number;
   { code: 'WH-ADAMA-UNION', name: 'Adama Union Store (PC-882 hub)', kind: 'UNION_STORE', lat: 8.5510, lng: 39.2890, capacity: 8000, stock: 2400, regionId: 'REG-OROMIA', address: 'Adama Farmers Cooperative Union' }
 ];
 
-/** Share of each warehouse's stock per product (sums to 1). */
 const STOCK_MIX: Array<[string, number]> = [['NPSB', 0.4], ['UREA', 0.3], ['NPS', 0.2], ['DAP', 0.1]];
 
-/** Corridor waypoints (lat, lng) used as route geometry. */
 const CORRIDOR = {
   djiboutiToAdama: [[11.5951, 43.1253], [11.72, 41.83], [11.505, 41.2], [9.35, 40.13], [8.98, 40.17], [8.54, 39.27], [8.5873, 39.1213]] as LatLng[],
   djiboutiToKombolcha: [[11.5951, 43.1253], [11.72, 41.83], [11.75, 40.98], [11.1, 39.95], [11.0849, 39.7292]] as LatLng[],
@@ -50,13 +43,11 @@ const hoursFromNow = (h: number) => new Date(Date.now() + h * 36e5);
 export async function seedLogistics(m: EntityManager, storage: StorageService): Promise<void> {
   await m.getRepository(Setting).save({ key: 'logisticsThresholds', value: DEFAULT_LOGISTICS_THRESHOLDS, updatedBy: 'seed' });
 
-  // ---- Products ----
   const products = await m.getRepository(Product).save(
     EFMIS_DATA.fertilizerTypes.map((f: any) => ({ sku: f.code, name: f.name, unit: 'MT', cargoType: 'BAGGED_FERTILIZER' }))
   );
   const product = (sku: string) => products.find(p => p.sku === sku)!;
 
-  // ---- Warehouses + opening balances (ledger) ----
   const util: any[] = EFMIS_DATA.logistics.warehouseUtilization;
   const wh: Record<string, Warehouse> = {};
   for (const [i, w] of WAREHOUSES.entries()) {
@@ -77,7 +68,6 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
     }
   }
 
-  // ---- Geofences: one per warehouse + corridor checkpoints ----
   const gf: Record<string, Geofence> = {};
   for (const w of Object.values(wh)) {
     gf[w.code] = await m.getRepository(Geofence).save({
@@ -88,7 +78,6 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
   gf.AWASH = await m.getRepository(Geofence).save({ name: 'Awash Weighbridge Checkpoint', kind: 'CHECKPOINT', shape: 'CIRCLE', centerLat: 8.98, centerLng: 40.17, radiusM: 1500, minConsecutivePoints: 2 });
   gf.MILLE = await m.getRepository(Geofence).save({ name: 'Mille Weighbridge', kind: 'CHECKPOINT', shape: 'CIRCLE', centerLat: 11.505, centerLng: 41.2, radiusM: 1500, minConsecutivePoints: 2 });
 
-  // ---- Routes + milestones ----
   const mkRoute = async (code: string, name: string, from: string, to: string, geometry: LatLng[], milestones: Array<[string, Geofence, number]>) => {
     const distanceKm = Math.round(polylineLengthKm(geometry) * 10) / 10;
     const route = await m.getRepository(Route).save({
@@ -111,14 +100,11 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
       [['Adama Union gate', gf['WH-ADAMA-UNION'], 60]])
   };
 
-  // ---- Vehicle types ----
   const heavy = await m.getRepository(VehicleType).save({ code: 'HGV-40', name: 'Heavy goods truck & trailer (40 MT)', maxCapacityValue: 45, capacityUnit: 'MT', allowedLicenceClasses: ['CE'], cargoTypes: ['BAGGED_FERTILIZER', 'BULK'] });
   const medium = await m.getRepository(VehicleType).save({ code: 'MGV-20', name: 'Medium rigid truck (20 MT)', maxCapacityValue: 25, capacityUnit: 'MT', allowedLicenceClasses: ['C', 'CE'], cargoTypes: ['BAGGED_FERTILIZER'] });
 
-  // ---- Drivers (verified, with licence documents) ----
   const licenceExpiry = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
   const driverSpecs: Array<[string, string, string, string, string, string, string, number, string | null]> = [
-    // employeeNo, first, last, phone, licenceNo, class, employer, licence expiry days, user id
     ['ESLSE-DRV-0418', 'Tadesse', 'Hailu', '0911804418', 'ET-DL-0418-2019', 'CE', 'ESLSE', 900, 'U-DRV-01'],
     ['ESLSE-DRV-0522', 'Kibret', 'Mengistu', '0911800522', 'ET-DL-0522-2018', 'CE', 'ESLSE', 700, 'U-DRV-02'],
     ['TRN-DRV-1093', 'Ahmed', 'Nur', '0911801093', 'ET-DL-1093-2020', 'CE', 'Awash Transport PLC', 600, null],
@@ -133,7 +119,6 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
       verificationStatus: 'VERIFIED', employmentStatus: 'ACTIVE', availabilityStatus: 'AVAILABLE',
       emergencyContactName: `${firstName} family`, emergencyContactPhone: '0911000999', certifications: [{ name: 'Dangerous & bulk cargo handling', expiresAt: licenceExpiry(days + 200) }]
     });
-    // a real (placeholder) licence PDF in the driver-documents bucket; no write-once retention for demo data
     const pdf = placeholderPdf(`Demo driving licence ${licenceNumber} - ${firstName} ${lastName}`);
     const hash = createHash('sha256').update(pdf).digest('hex');
     const stored = await storage.put('DRIVER_DOCUMENTS', objectKey(d.id, 'licence-demo.pdf'), pdf, { mimeType: 'application/pdf', sha256: hash });
@@ -144,7 +129,6 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
     drivers.push(d);
   }
 
-  // ---- Trucks + GPS devices (Teltonika via the GPS Tracking Platform) ----
   const fleet: any[] = EFMIS_DATA.logistics.gpsFleet;
   const truckRows: Truck[] = [];
   const truckSpecs = [
@@ -169,7 +153,6 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
   }
   void medium;
 
-  // ---- Active trips (the GPS fleet table) ----
   const tripSpecs = [
     { from: 'WH-DJIBOUTI', to: 'WH-MOJO', route: routes.djMojo, sku: 'NPSB', qty: 40, lot: fleet[0].qrLot, status: 'IN_PROGRESS', ship: 'IN_TRANSIT', etaH: 16 + 20 / 60, startedH: -9 },
     { from: 'WH-DJIBOUTI', to: 'WH-KOMBOLCHA', route: routes.djKombolcha, sku: 'UREA', qty: 40, lot: fleet[1].qrLot, status: 'IN_PROGRESS', ship: 'IN_TRANSIT', etaH: 12.75, startedH: -6 },
@@ -186,7 +169,6 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
       plannedDeliveryAt: hoursFromNow(s.etaH + 4), routeId: s.route.id, qrLot: s.lot, status: s.ship, estimatedArrivalAt: s.etaH ? eta : null,
       reservedQuantity: 0, loadedQuantity: s.qty, createdBy: 'seed'
     });
-    // stock already left the origin: ledger DISPATCH entry
     const bal = await m.getRepository(InventoryBalance).findOneByOrFail({ warehouseId: wh[s.from].id, productId: product(s.sku).id });
     const after = bal.onHandQuantity - s.qty;
     await m.getRepository(InventoryBalance).update({ warehouseId: bal.warehouseId, productId: bal.productId }, { onHandQuantity: after });
@@ -223,9 +205,7 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
   }
 }
 
-/** Logistics demo users (password Efmis@2026 / PIN 1234 — hashes supplied by the caller). */
 export const LOGISTICS_USERS: Array<[string, string, string, string, string, string, string | null]> = [
-  // id, name, email, phone, role, title, warehouse code
   ['U-LOG-01', 'ESLSE Logistics Manager', 'logistics.manager@eslse.gov.et', '0911000021', 'LOGISTICS_MANAGER', 'Logistics Manager, ESLSE', null],
   ['U-DSP-01', 'Corridor Dispatcher', 'dispatch@eslse.gov.et', '0911000022', 'DISPATCHER', 'Dispatcher, Djibouti–Mojo corridor', null],
   ['U-FLT-01', 'Fleet & GPS Manager', 'fleet@eslse.gov.et', '0911000023', 'FLEET_MANAGER', 'Fleet Manager, ESLSE', null],

@@ -8,7 +8,6 @@ import { ChangesQueryDto, IssuesQueryDto, ReconciliationExportQueryDto, Registry
 import { ChangeProposalDto, ReconciliationDto, RegistryRunDto, VerificationIssueDto } from './dto/farmer-view.dto';
 import { FarmerRegistrySyncService } from './registry-sync.service';
 
-/** Re-verification, Fayda / ATI changes and reconciliation of the farmer registry (REQ-1.1-003/-004, REQ-1.5-003). */
 @ApiTags('Farmers (REQ-1.1)')
 @ApiBearerAuth()
 @Controller('farmers/verification')

@@ -1,17 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 2 Stage D (REQ-1.1-003 "scheduled batch verification", REQ-1.1-004 "update mechanism", REQ-1.5-003 "scheduled
- * batch", "reconciliation"): pending checks are repeated, and changes in Fayda or ATI become proposals a kebele officer
- * accepts or rejects.
- *
- * - New outcomes of a repeated check: `farmers.fayda_status` FAYDA_VERIFICATION_FAILED (Fayda does not know the ID),
- *   `farms.land_cert_status` NOT_FOUND (NRLAIS does not know the certificate), `farmers.ati_status` CONFLICT (ATI
- *   holds the farmer in another kebele, or the record is linked to another farmer).
- * - `farmers.registry_checked_at`: when the farmer was last compared with the registries (the job takes the oldest).
- * - `farmer_change_proposals`: a field whose value in Fayda / ATI differs from the record; one pending proposal per
- *   farmer, field and source.
- */
 export class FarmerReverification1793300001100 implements MigrationInterface {
   name = 'FarmerReverification1793300001100';
 

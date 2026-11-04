@@ -41,7 +41,7 @@ describe('QuotaEngineService (EFMIS-QA-1.0, REQ-1.4-001)', () => {
     const regions = [region('A', 400_000, 1, 0), region('B', 400_000, 1, 80_000_000), region('C', 200_000, 1, 0)];
     const r = engine.compute({ historical: 0, soilIndex: 0, arrearsPenalty: 100 }, 1_000_000, regions);
     expect(quotaOf(r, 'B')).toBeLessThan(quotaOf(r, 'A'));
-    expect(quotaOf(r, 'B')).toBeGreaterThan(0); // 10% of the share is always kept: no region is zeroed
+    expect(quotaOf(r, 'B')).toBeGreaterThan(0);
   });
 
   it('applies the equity floor to a very small region and the efficiency ceiling to a dominant one', () => {

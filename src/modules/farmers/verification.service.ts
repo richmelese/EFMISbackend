@@ -9,7 +9,6 @@ import {
 import { FarmerVerification, VerificationKind } from './entities/farmer-verification.entity';
 import { AtiCheck, atiOutcome, FaydaCheck, faydaOutcome, LandCheck, landOutcome, normalizeFaydaId, validFaydaFormat } from './verification-rules';
 
-/** A check and the id of its log row (attached to the farmer once registered). */
 export interface Logged<T> {
   check: T;
   logId: string;
@@ -20,11 +19,6 @@ export interface CheckContext {
   farmerId?: string | null;
 }
 
-/**
- * Asks Fayda, NRLAIS and the ATI farmer registry about a farmer and logs every attempt in `farmer_verifications`
- * (timestamp, user, subject, result, reason, source — REQ-1.1-003 Verification Logging). Attempts are logged even
- * when the registration is then refused.
- */
 @Injectable()
 export class FarmerVerificationService {
   constructor(
@@ -41,7 +35,6 @@ export class FarmerVerificationService {
 
   async fayda(rawId: string, ctx: CheckContext & { expected?: { firstName?: string; gender?: string } }): Promise<Logged<FaydaCheck>> {
     const faydaId = normalizeFaydaId(rawId);
-    // a malformed ID is refused without asking Fayda
     const lookup = validFaydaFormat(faydaId) ? await this.faydaApi.lookup(faydaId) : null;
     const check = faydaOutcome(faydaId, lookup, ctx.expected);
     const reason =
@@ -70,12 +63,10 @@ export class FarmerVerificationService {
     return { check, logId: await this.record('ATI', subject, check.status, reason, this.atiApi.source, ctx) };
   }
 
-  /** Link checks made during a registration to the farmer it created. */
   async attach(logIds: string[], farmerId: string, m: EntityManager): Promise<void> {
     if (logIds.length) await m.getRepository(FarmerVerification).update({ id: In(logIds) }, { farmerId });
   }
 
-  /** A farmer's checks, newest first. */
   async historyOf(farmerId: string) {
     const rows = await this.log.find({ where: { farmerId }, order: { id: 'DESC' }, take: 200 });
     return rows.map(r => ({ id: r.id, kind: r.kind, subject: r.subject, result: r.result, reason: r.reason, source: r.source, userId: r.userId, at: stamp(r.createdAt) }));

@@ -8,7 +8,6 @@ import {
 import { can, Permission } from "../constants/permissions";
 import { AppError, Errors } from "../utils/errors";
 
-/** Global RBAC guard: enforces @RequirePermissions (any-of) against the user's permissions from the database. */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}

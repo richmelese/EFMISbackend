@@ -25,8 +25,8 @@ describe('QualityFlagsService', () => {
       } as Farmer;
 
       const lines = [
-        { fertilizerType: 'UREA', requestedQtl: 12.0, recommendedQtl: 10.0 }, // +20% -> triggers
-        { fertilizerType: 'NPS_B', requestedQtl: 10.0, recommendedQtl: 10.0 }  // normal
+        { fertilizerType: 'UREA', requestedQtl: 12.0, recommendedQtl: 10.0 },
+        { fertilizerType: 'NPS_B', requestedQtl: 10.0, recommendedQtl: 10.0 }
       ];
 
       const result = await service.evaluate({
@@ -59,7 +59,7 @@ describe('QualityFlagsService', () => {
       } as Farmer;
 
       const lines = [
-        { fertilizerType: 'UREA', requestedQtl: 11.5, recommendedQtl: 10.0 } // +15% exact -> passes
+        { fertilizerType: 'UREA', requestedQtl: 11.5, recommendedQtl: 10.0 }
       ];
 
       const result = await service.evaluate({
@@ -84,13 +84,13 @@ describe('QualityFlagsService', () => {
       const lines = [
         { fertilizerType: 'UREA', requestedQtl: 7.0, recommendedQtl: 7.0 },
         { fertilizerType: 'NPS_B', requestedQtl: 7.0, recommendedQtl: 7.0 }
-      ]; // Total 14.0 qtl
+      ];
 
       const result = await service.evaluate({
         farmer,
         lines,
         farms: [{ landCertStatus: 'VERIFIED' } as Farm],
-        historicalAverageQtl: 10.0 // 14.0 > 10.0 * 1.30 (13.0) -> +40% spike
+        historicalAverageQtl: 10.0
       });
 
       expect(result.submissionFlags).toContainEqual(
@@ -111,7 +111,7 @@ describe('QualityFlagsService', () => {
       const lines = [
         { fertilizerType: 'UREA', requestedQtl: 6.0, recommendedQtl: 6.0 },
         { fertilizerType: 'NPS_B', requestedQtl: 6.5, recommendedQtl: 6.5 }
-      ]; // Total 12.5 qtl <= 10 * 1.30 (13.0)
+      ];
 
       const result = await service.evaluate({
         farmer,
@@ -225,7 +225,7 @@ describe('QualityFlagsService', () => {
       ];
 
       const lines = [
-        { fertilizerType: 'UREA', requestedQtl: 20.0, recommendedQtl: 10.0 } // OVER_CAPACITY + EXCESS_DEMAND
+        { fertilizerType: 'UREA', requestedQtl: 20.0, recommendedQtl: 10.0 }
       ];
 
       const result = await service.evaluate({

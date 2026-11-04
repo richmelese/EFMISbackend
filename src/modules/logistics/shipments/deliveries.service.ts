@@ -21,10 +21,6 @@ import { PROOF_MIME_EXT, QTY_EPS, UploadedProof, iso, isWarehouseOperator, r3, u
 
 const DAMAGE_CONDITIONS = ['DAMAGED', 'PARTIAL_DAMAGE', 'WET'];
 
-/**
- * Delivery confirmation = handover evidence (Logistics doc §9.3, §10 steps 39–41, §13 partial / damaged / short deliveries).
- * Idempotent through the Idempotency-Key header; proof of delivery stored in private storage and served only via an audited endpoint.
- */
 @Injectable()
 export class DeliveriesService {
   constructor(
@@ -66,7 +62,6 @@ export class DeliveriesService {
     const received = r3(dto.receivedQuantity);
     if (!(received >= 0)) throw Errors.unprocessable('receivedQuantity must be ≥ 0');
 
-    // ---- proof file (validated + stored before the transaction; removed again on failure)
     let storageKey: string | null = null;
     let proofHash: string | null = null;
     let stored: StoredObject | null = null;
@@ -128,9 +123,7 @@ export class DeliveriesService {
           status: flagged ? 'DISCREPANCY' : 'CONFIRMED', idempotencyKey: key
         }));
 
-        // stock: receipt at destination; ledger note for the final shortage (loss / damage in transit)
         if (s.productId && received > 0) {
-          // same lot numbers as loaded at the origin (traceability), linked to their source lots
           await this.inventory.receive(s.destinationWarehouseId, s.productId, received, 'DELIVERY_RECEIPT', { type: 'DELIVERY', id: d.id }, user.name, m,
             { fromShipment: { id: s.id, fallbackLotNumber: s.qrLot || s.shipmentNumber } });
         }
@@ -206,7 +199,6 @@ export class DeliveriesService {
     return { replayed: false, delivery: deliveryToFrontend(delivery), shipment: await this.shipments.shipmentToFrontend(await this.shipments.getRow(shipmentId)) };
   }
 
-  /** Resolve a proof-of-delivery file for download (access audited as DELIVERY_PROOF_ACCESSED). */
   async proof(user: AuthUser, deliveryId: string, ctx: RequestContext) {
     const d = await this.ds.getRepository(Delivery).findOne({ where: { id: deliveryId } });
     if (!d) throw Errors.notFound('Delivery');

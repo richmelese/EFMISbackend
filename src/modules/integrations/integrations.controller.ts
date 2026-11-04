@@ -13,7 +13,6 @@ import { EcxPriceDto, QualityInspectionDto, TenderFeedDto, TruckPingDto, VesselF
 export class IntegrationsController {
   constructor(private readonly svc: IntegrationsService) {}
 
-  // ---------------- REQ-INT-001 Procurement ----------------
   @Get('procurement')
   @RequirePermissions('integrations:read')
   @ApiOperation({ summary: 'EABC procurement status: tenders, vessels, purchase orders (REQ-INT-001)' })
@@ -35,7 +34,6 @@ export class IntegrationsController {
     return this.svc.upsertVessel(user, imo, dto, ctx);
   }
 
-  // ---------------- REQ-INT-002 Quality ----------------
   @Get('quality')
   @RequirePermissions('integrations:read')
   @ApiOperation({ summary: 'ECAE quality compliance dashboard (REQ-INT-002)' })
@@ -59,12 +57,10 @@ export class IntegrationsController {
   @RequirePermissions('integrations:write')
   @ApiOperation({ summary: 'ECAE lab result feed (extra lab parameters are stored as received); REJECTED_IMPOUNDED raises a CRITICAL alert' })
   inspection(@Body() dto: QualityInspectionDto, @Req() req: Request, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
-    // The global ValidationPipe whitelists DTO properties; keep the product-specific lab fields from the raw body (passthrough).
     const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     return this.svc.recordInspection(user, { ...raw, ...dto }, ctx);
   }
 
-  // ---------------- REQ-INT-003 Logistics ----------------
   @Get('logistics')
   @RequirePermissions('integrations:read')
   @ApiOperation({ summary: 'Logistics status: GPS fleet (page/pageSize), bottlenecks, warehouse utilisation (REQ-INT-003)' })
@@ -86,7 +82,6 @@ export class IntegrationsController {
     return this.svc.warehouseFeed(user, name, dto, ctx);
   }
 
-  // ---------------- REQ-INT-004 Financials ----------------
   @Get('financials')
   @RequirePermissions('integrations:read')
   @ApiOperation({ summary: 'Farmer sales, repayment and ECX prices (REQ-INT-004)' })

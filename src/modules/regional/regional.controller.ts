@@ -13,7 +13,6 @@ export class RegionalController {
   constructor(private readonly regional: RegionalService) {}
 
   @Get()
-  // also for user administration (scope pickers)
   @RequirePermissions('aggregation:read', 'users:manage')
   @ApiOperation({ summary: 'Nested regions -> zones -> woredas -> kebeles (non-national users see their own region)' })
   list(@CurrentUser() user: AuthUser) {

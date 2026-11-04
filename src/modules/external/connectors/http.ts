@@ -3,7 +3,6 @@ import {
   AtiConnector, AtiFarmer, AtiLookup, AtiQuery, FaydaConnector, FaydaLookup, FaydaRecord, LandLookup, NrlaisConnector
 } from './types';
 
-/** Address and OAuth 2.0 client credentials of one national registry API. */
 export interface RegistryApiConfig {
   url: string;
   tokenUrl: string;
@@ -14,11 +13,6 @@ export interface RegistryApiConfig {
 
 class Unavailable extends Error {}
 
-/**
- * HTTPS JSON client with the OAuth 2.0 client-credentials grant (REQ-1.1-003 "Authentication: OAuth 2.0 with client
- * credentials"). The token is cached until shortly before it expires. Timeouts, network errors and 5xx answers are
- * "unavailable", so registration falls back to "verification pending" instead of failing.
- */
 export class RegistryClient {
   private token: { value: string; expiresAt: number } | null = null;
   private readonly logger: Logger;
@@ -49,7 +43,6 @@ export class RegistryClient {
     return this.token.value;
   }
 
-  /** GET a JSON resource; null on 404. */
   async get<T>(path: string, query: Record<string, string> = {}): Promise<T | null> {
     const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
     const url = `${this.cfg.url.replace(/\/+$/, '')}${path}${qs ? `?${qs}` : ''}`;
@@ -66,8 +59,6 @@ const reasonOf = (e: unknown): string => {
   throw e;
 };
 
-// The request paths and field names below follow the registries' draft interface descriptions; align them when MoA
-// issues the final API specifications (decision 6). Only the mapping functions change.
 
 export class HttpFayda implements FaydaConnector {
   readonly source = 'API';

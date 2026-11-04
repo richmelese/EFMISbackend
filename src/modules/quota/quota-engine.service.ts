@@ -11,7 +11,6 @@ export interface QuotaWeights {
   arrearsPenalty: number;
 }
 
-/** Factor inputs of one region (Region entity subset). */
 export interface QuotaRegionInput {
   id: string;
   name: string;
@@ -22,15 +21,6 @@ export interface QuotaRegionInput {
   quotaAllocationMt: number;
 }
 
-/**
- * Provisional quota engine "EFMIS-QA-1.0" (documented & transparent, REQ-1.4-001). Pure computation, no I/O.
- *   H_i  historical share         = hist_i / Σ hist
- *   S_i  soil-need share          = hist_i·soil_i / Σ hist·soil          (NSIS deficiency index scales need)
- *   R_i  repayment-adjusted share = hist_i·(1 − 0.9·a_i) / Σ hist·(1 − 0.9·a)   a_i = arrears intensity (ETB/MT) / max intensity
- *   share_i = (w_hist·H_i + w_soil·S_i + w_arrears·R_i) / 100           Σw = 100
- *   quota_i = share_i · NationalTotal, then equity floor / ceiling (min/max % of national), renormalisation and rounding
- *   reconciliation so Σ quota = total exactly.
- */
 @Injectable()
 export class QuotaEngineService {
   readonly algorithmVersion = ALGORITHM_VERSION;
@@ -48,7 +38,7 @@ export class QuotaEngineService {
     const sumSoil = regions.reduce((s, r) => s + r.historicalUptakeMt * r.soilNeedIndex, 0);
     const intensity = regions.map(r => (r.historicalUptakeMt ? r.creditArrearsEtb / r.historicalUptakeMt : 0));
     const maxInt = Math.max(...intensity, 1);
-    const repay = regions.map((r, i) => r.historicalUptakeMt * (1 - (intensity[i] / maxInt) * 0.9)); // keep 10% so no region is zeroed
+    const repay = regions.map((r, i) => r.historicalUptakeMt * (1 - (intensity[i] / maxInt) * 0.9));
     const sumRepay = repay.reduce((s, v) => s + v, 0);
 
     const work = regions.map((r, i) => {
@@ -69,7 +59,6 @@ export class QuotaEngineService {
       };
     });
 
-    // Equity floor / efficiency ceiling, then renormalise the unconstrained rows (iterate until stable)
     const minShare = RULES.minRegionSharePct / 100, maxShare = RULES.maxRegionSharePct / 100;
     for (let iter = 0; iter < 10; iter++) {
       let fixed = 0, freeSum = 0;
@@ -94,7 +83,6 @@ export class QuotaEngineService {
         changeVsCurrentMT: quota - r.currentQuotaMT
       };
     });
-    // Reconcile rounding so Σ quota == total exactly (difference goes to the largest line)
     const diff = total - rows.reduce((s, r) => s + r.provisionalQuotaMT, 0);
     if (diff !== 0 && rows.length) [...rows].sort((a, b) => b.provisionalQuotaMT - a.provisionalQuotaMT)[0].provisionalQuotaMT += diff;
     const sum = rows.reduce((s, r) => s + r.provisionalQuotaMT, 0);

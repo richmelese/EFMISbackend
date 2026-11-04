@@ -1,10 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 import { seasonFromName, seasonStatusRelativeTo } from '../../modules/seasons/season-calendar';
 
-/**
- * Stage B1: `seasons` table. Backfilled from settings.systemMetadata (currentSeason + seasons list), so the season
- * that SettingsService.currentSeason() returned before keeps being the current one.
- */
 export class Seasons1793300000000 implements MigrationInterface {
   name = 'Seasons1793300000000';
 

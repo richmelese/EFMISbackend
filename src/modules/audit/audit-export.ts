@@ -3,16 +3,13 @@ import PDFDocument from 'pdfkit';
 import { toCsv } from '../../common/utils/helpers';
 import { AuditEntryDto, AuditExportFormat } from './dto/audit.dto';
 
-/** What the export file says about itself: who made it, when, with which filters, and the chain status. */
 export interface ExportMeta {
   generatedBy: string;
   generatedAt: string;
-  /** Filters in force, as label → value (empty values left out) */
   filters: Array<[string, string]>;
   chain: { valid: boolean; entries: number; headHash?: string; brokenAt?: string };
 }
 
-/** Rows above these limits are refused (narrow the filters) rather than cut silently. */
 export const EXPORT_LIMITS: Record<AuditExportFormat, number> = { csv: 50_000, xlsx: 50_000, pdf: 5_000 };
 
 export const EXPORT_TYPES: Record<AuditExportFormat, string> = {
@@ -27,7 +24,6 @@ const str = (v: unknown): string => (v === null || v === undefined ? '' : typeof
 const unit = (e: AuditEntryDto) => (e.unitName ? `${e.unitName} (${e.unitId})` : e.unitId ?? '');
 const row = (e: AuditEntryDto) => [e.id, e.timestamp, e.user, e.role, e.action, e.target, unit(e), str(e.oldValues), str(e.newValues), str(e.details), e.source, e.ip, e.hash];
 
-/** "field: old -> new" lines for the changed fields of one entry (ASCII arrow: the PDF standard fonts have no →). */
 export function changeLines(e: AuditEntryDto, max = 120): string[] {
   const keys = [...new Set([...Object.keys(e.oldValues ?? {}), ...Object.keys(e.newValues ?? {})])];
   const cut = (s: string) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -75,7 +71,6 @@ export async function auditXlsx(rows: AuditEntryDto[], meta: ExportMeta): Promis
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-/** Landscape A4 report: header with filters and chain status, then one block per entry with its changes. */
 export function auditPdf(rows: AuditEntryDto[], meta: ExportMeta): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, bufferPages: true, info: { Title: 'EFMIS audit trail', Author: meta.generatedBy } });
   const chunks: Buffer[] = [];
@@ -88,7 +83,6 @@ export function auditPdf(rows: AuditEntryDto[], meta: ExportMeta): Promise<Buffe
   const left = doc.page.margins.left;
   const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const bottom = () => doc.page.height - doc.page.margins.bottom - 14;
-  // columns: time, user / role, action / target, unit, changes
   const cols = [92, 130, 170, 120, width - 512];
   const xs = cols.reduce<number[]>((acc, w, i) => [...acc, i ? acc[i - 1] + cols[i - 1] : left], []);
 
@@ -134,7 +128,7 @@ export function auditPdf(rows: AuditEntryDto[], meta: ExportMeta): Promise<Buffe
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    doc.page.margins.bottom = 0; // writing inside the margin must not start a new page
+    doc.page.margins.bottom = 0;
     doc.fontSize(7).fillColor('#666').text(`EFMIS audit trail · page ${i + 1} of ${range.count}`, left, doc.page.height - 24, {
       width, align: 'right', lineBreak: false
     });

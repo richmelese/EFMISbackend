@@ -15,7 +15,6 @@ export interface SignatureCredentials {
   password?: string;
 }
 
-/** Key used for new signatures; older rows keep the key id they were signed with. */
 export const CURRENT_SIGNATURE_KEY = 'sig-v1';
 const LEGACY_SIGNATURE_KEY = 'jwt-legacy';
 
@@ -28,13 +27,6 @@ export interface SignatureResult {
   hash: string;
 }
 
-/**
- * Electronic signatures (Proclamation No. 1078/2018). The signer re-authenticates with PIN or password; the
- * signature binds signer + target + sha256(payload) + time with an HMAC so tampering is detectable.
- * The HMAC key is SIGNATURE_SECRET (key id 'sig-v1'); signatures made before the key split are verified with the JWT
- * secret (key id 'jwt-legacy'), so existing records stay verifiable.
- * Production: replace the HMAC with government PKI (X.509) — the sign()/verify() contract stays the same.
- */
 @Injectable()
 export class SignaturesService {
   private readonly keys: Record<string, string>;
@@ -64,10 +56,6 @@ export class SignaturesService {
     throw new AppError(401, 'SIGNATURE_REJECTED', 'Electronic signature failed: invalid PIN or password');
   }
 
-  /**
-   * Sign `payload` on behalf of `user`. Throws 400 when no credential is supplied, 401 when it is wrong.
-   * @param signedAt optional fixed timestamp (seeding historic signatures)
-   */
   async sign(user: AuthUser, cred: SignatureCredentials | null | undefined, targetType: string, targetId: string, payload: unknown, manager?: EntityManager, signedAt?: string): Promise<SignatureResult> {
     if (!cred || (!cred.pin && !cred.password)) throw Errors.badRequest('Approval requires an electronic signature: provide "pin" (or "password")');
     const method = await this.checkCredential(user, cred, manager);

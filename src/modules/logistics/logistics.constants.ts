@@ -1,9 +1,7 @@
 import { SettingsService } from '../settings/settings.service';
 
-/** Re-exported for existing imports — the implementation lives in common/utils/pagination. */
 export { Paged, pageParams } from '../../common/utils/pagination';
 
-/** Runtime-configurable logistics thresholds (settings key 'logisticsThresholds'). */
 export interface LogisticsThresholds {
   gpsStaleMinutes: number;
   gpsOfflineMinutes: number;

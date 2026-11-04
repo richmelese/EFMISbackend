@@ -8,7 +8,6 @@ import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
 import { QuotaController } from './quota.controller';
 
-/** Quota allocation (REQ-1.4-001..010). Exports QuotaService (allocationToFrontend) for the USSD module. */
 @Module({
   imports: [TypeOrmModule.forFeature([QuotaRun, QuotaAdjustmentRequest, QuotaAllocation, QuotaAmendment, QuotaLetter, PurchaseOrder, DemandDocument])],
   controllers: [QuotaController],

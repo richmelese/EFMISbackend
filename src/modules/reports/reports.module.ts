@@ -4,7 +4,6 @@ import { DailySummaryDate, DailySummaryRecord, DispatchWaybill, LotUnion, Report
 import { ReportsService } from './reports.service';
 import { ReportsController } from './reports.controller';
 
-/** Daily operational reports: Daily Fertilizer Summary and Regional Vessel Dispatch & Union Loading. */
 @Module({
   imports: [TypeOrmModule.forFeature([DailySummaryDate, DailySummaryRecord, ReportRegion, VesselLot, LotUnion, UnionDailyLoad, DispatchWaybill])],
   controllers: [ReportsController],

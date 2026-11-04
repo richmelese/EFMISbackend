@@ -17,12 +17,9 @@ export class RbacUserManagement1791981840314 implements MigrationInterface {
         await queryRunner.query(`ALTER TABLE "users" ADD "password_changed_at" TIMESTAMP WITH TIME ZONE`);
         await queryRunner.query(`ALTER TABLE "users" ADD "created_by" character varying(40)`);
         await queryRunner.query(`ALTER TABLE "users" ADD "deactivation_reason" text`);
-        // Widen in place (the generated DROP/ADD COLUMN would erase every user's role).
         await queryRunner.query(`ALTER TABLE "roles" ALTER COLUMN "id" TYPE character varying(40)`);
         await queryRunner.query(`ALTER TABLE "users" ALTER COLUMN "role" TYPE character varying(40)`);
-        // Existing roles are the built-in system roles; each is its own base role.
         await queryRunner.query(`UPDATE "roles" SET "base_role" = "id", "is_system" = true`);
-        // Any user whose role row is missing gets one, so the new foreign key can be created (no user is left without a role).
         await queryRunner.query(`INSERT INTO "roles" ("id", "name", "level", "base_role", "is_system")
           SELECT DISTINCT u."role", u."role", 'National', u."role", true FROM "users" u
           WHERE NOT EXISTS (SELECT 1 FROM "roles" r WHERE r."id" = u."role")`);
@@ -35,7 +32,6 @@ export class RbacUserManagement1791981840314 implements MigrationInterface {
         await queryRunner.query(`ALTER TABLE "users" DROP CONSTRAINT "FK_ace513fa30d485cfd25c11a9e4a"`);
         await queryRunner.query(`ALTER TABLE "role_permissions" DROP CONSTRAINT "FK_8b7b2f0714335aa02b2171f4741"`);
         await queryRunner.query(`ALTER TABLE "role_permissions" DROP CONSTRAINT "FK_178199805b901ccd220ab7740ec"`);
-        // Custom roles (and users on them) cannot survive the rollback to 20-character built-in roles only.
         await queryRunner.query(`ALTER TABLE "users" ALTER COLUMN "role" TYPE character varying(20)`);
         await queryRunner.query(`ALTER TABLE "roles" ALTER COLUMN "id" TYPE character varying(20)`);
         await queryRunner.query(`ALTER TABLE "users" DROP COLUMN "deactivation_reason"`);

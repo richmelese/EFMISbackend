@@ -1,7 +1,3 @@
-// Master data copied from the frontend (EFMIS/js/data.js) - the seed source of truth.
-// Ethiopian Fertilizer Supply Chain Management Information System (EFMIS)
-// Master Mock Data & State Architecture
-
 export const EFMIS_DATA: any = {
   systemMetadata: {
     version: "2.4.0-Enterprise",
@@ -214,7 +210,6 @@ export const EFMIS_DATA: any = {
     }
   ],
 
-  // Registered Farmer Records with Fayda & NRLAIS data
   farmerRegistry: [
     {
       id: "FARM-2026-04821",
@@ -362,7 +357,6 @@ export const EFMIS_DATA: any = {
     }
   ],
 
-  // Carry-Over Stocks (REQ-1.3-004)
   carryOverStocks: {
     totalUsableMT: 285400,
     totalExpiredSubstandardMT: 14200,
@@ -381,7 +375,6 @@ export const EFMIS_DATA: any = {
     ]
   },
 
-  // EABC Procurement & Tenders (REQ-INT-001 & REQ-1.4-010)
   procurement: {
     activeTenders: [
       {
@@ -439,7 +432,6 @@ export const EFMIS_DATA: any = {
     ]
   },
 
-  // Logistics & Real-Time Fleet Tracking (REQ-INT-003)
   logistics: {
     activeTrucksInTransit: 1480,
     totalDispatchedMT: 342000,
@@ -464,7 +456,6 @@ export const EFMIS_DATA: any = {
     ]
   },
 
-  // Quality & ECAE Lab Inspection (REQ-INT-002)
   qualityControl: {
     overallPassRate: 99.4,
     testedBatchesCount: 418,
@@ -520,7 +511,6 @@ export const EFMIS_DATA: any = {
     ]
   },
 
-  // Financial & Farmer Repayment Metrics (REQ-INT-004)
   financials: {
     totalSalesETB: "68,400,000,000 ETB",
     telebirrCollectionETB: "42,800,000,000 ETB (62.5%)",
@@ -535,7 +525,6 @@ export const EFMIS_DATA: any = {
     ]
   },
 
-  // Critical Alerts with PMO 4-Hour SLA (REQ-INT-005)
   criticalAlerts: [
     {
       id: "ALT-2026-0091",
@@ -591,7 +580,6 @@ export const EFMIS_DATA: any = {
     }
   ],
 
-  // System Audit Trail (REQ-1.7-002)
   auditTrail: [
     { id: "AUD-89102", timestamp: "2026-08-24 12:45:10", user: "State Minister Dr. Melesse (MoA)", role: "MOA", action: "DIGITAL_SIGNATURE_APPLIED", target: "DOC-DEMAND-2026-FINAL", hash: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", ip: "197.156.77.12" },
     { id: "AUD-89101", timestamp: "2026-08-24 11:30:22", user: "DG Mandefro (ATI)", role: "ATI", action: "DOC_CO_SIGNATURE", target: "DOC-DEMAND-2026-FINAL", hash: "sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0", ip: "197.156.77.45" },

@@ -1,6 +1,3 @@
-// One-off (Phase 2 Stage C): farmer document hashes over the file's bytes instead of the base64 text.
-//   npm run documents:rehash          (in the container: node dist/database/documents-rehash-cli.js)
-// Rerunnable; prints what changed. Run once after deploying Stage C, before relying on duplicate detection.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';

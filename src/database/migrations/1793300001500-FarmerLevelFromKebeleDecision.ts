@@ -1,9 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Farmers whose current-season request was decided by the kebele before the decision also moved the farmer
- * (KebeleReviewService.setFarmerLevel): their approval level is set from that decision.
- */
 export class FarmerLevelFromKebeleDecision1793300001500 implements MigrationInterface {
   name = 'FarmerLevelFromKebeleDecision1793300001500';
 
@@ -19,6 +15,5 @@ export class FarmerLevelFromKebeleDecision1793300001500 implements MigrationInte
   }
 
   public async down(): Promise<void> {
-    // the earlier (out-of-date) levels are not restored
   }
 }

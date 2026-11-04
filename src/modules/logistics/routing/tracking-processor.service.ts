@@ -22,7 +22,6 @@ import { Warehouse } from '../warehouses/entities/warehouse.entities';
 import { Geofence, GeofenceEvent, GeofenceState, Route, RouteMilestone, TrackingEvent, TripMilestone } from './entities/routing.entities';
 import { RouteEstimatorService } from './route-estimator.service';
 
-/** Work executed only after the processing transaction committed (realtime pushes, trip status changes). */
 type PostAction = () => Promise<unknown> | unknown;
 
 interface TripContext {
@@ -43,21 +42,11 @@ const GEOFENCE_CACHE_MS = 60_000;
 const PROCESSED_MARKER_TTL_S = 2 * 24 * 3600;
 const FIRST_MOVEMENT_KMH = 5;
 const SPEED_WINDOW_MIN = 30;
-/** Shipments still travelling (eligible for ETA / delay evaluation) */
 const CLOSED_SHIPMENT_STATES = ['ARRIVED', 'DELIVERED', 'CLOSED', 'CANCELLED', 'DRAFT', 'PLANNED'];
 const DEPOT_KINDS = ['WAREHOUSE', 'DEPOT'];
 
 const isUniqueViolation = (err: any) => err?.code === '23505' || err?.driverError?.code === '23505';
 
-/**
- * Tracking event processor (Logistics doc §11/§12). Consumes QUEUES.TRACKING / TRACKING_POSITION_JOB:
- * position → geofence transition (hysteresis) → milestone update → route deviation → throttled ETA → delay vs promised
- * window → de-duplicated alert → dispatcher notification; plus stationary-truck detection and automatic trip
- * IN_PROGRESS / ARRIVED transitions (TripsService.systemTransition, after commit).
- *
- * All database writes for one position run in ONE transaction. Re-processing the same locationId is a no-op
- * (processed marker in hot state + dedupeKeys on tracking_events + monotonic geofence state).
- */
 @Injectable()
 export class TrackingProcessorService implements OnModuleInit {
   private readonly logger = new Logger('TrackingProcessor');
@@ -81,12 +70,7 @@ export class TrackingProcessorService implements OnModuleInit {
     this.jobs.register(QUEUES.TRACKING, TRACKING_POSITION_JOB, data => this.processPosition(data as PositionProcessedEvent));
   }
 
-  // ------------------------------------------------------------------ geofence cache
 
-  /**
-   * Active geofences, cached ~60 s. A tiny version probe (count + max(updatedAt)) detects changes made by other
-   * instances or direct DB writes so a new/edited geofence is honoured immediately without reloading polygons.
-   */
   async activeGeofences(): Promise<Geofence[]> {
     const probe = await this.ds.getRepository(Geofence).createQueryBuilder('g')
       .select('COUNT(*)', 'n').addSelect('MAX(g.updatedAt)', 'v')
@@ -112,9 +96,7 @@ export class TrackingProcessorService implements OnModuleInit {
     return Array.isArray(g.polygon) && g.polygon.length >= 3 && pointInPolygon(p, g.polygon);
   }
 
-  // ------------------------------------------------------------------ entry point
 
-  /** Process one accepted position (idempotent per locationId). */
   async processPosition(evt: PositionProcessedEvent): Promise<void> {
     if (!evt?.truckId || !Number.isFinite(evt.latitude) || !Number.isFinite(evt.longitude)) return;
     const marker = `routing:pos:${evt.locationId}`;
@@ -130,7 +112,6 @@ export class TrackingProcessorService implements OnModuleInit {
         await this.ds.transaction(m => this.processInTx(m, evt, t, geofences, post));
         break;
       } catch (err) {
-        // Concurrent insert of the same state / dedupe key: the retry sees the committed row.
         if (isUniqueViolation(err) && attempt < 3) continue;
         throw err;
       }
@@ -143,7 +124,6 @@ export class TrackingProcessorService implements OnModuleInit {
   private async processInTx(m: EntityManager, evt: PositionProcessedEvent, t: LogisticsThresholds, geofences: Geofence[], post: PostAction[]) {
     const at = new Date(evt.recordedAt);
     const p: LatLng = [evt.latitude, evt.longitude];
-    // Lock order trip → truck (same as trip commands) serialises processing per trip/truck without deadlocks.
     let ctx = evt.tripId ? await this.loadTripContext(m, evt.tripId, null, true) : null;
     const truck = await m.getRepository(Truck).findOne({ where: { id: evt.truckId }, lock: { mode: 'pessimistic_write' } });
     if (!truck) return;
@@ -154,7 +134,6 @@ export class TrackingProcessorService implements OnModuleInit {
     const trip = ctx?.trip ?? null;
     const moving = !!trip && MOVING_TRIP_STATES.includes(trip.status);
 
-    // 1. Geofences with hysteresis -----------------------------------------------------------------------
     const insideNow = new Map<string, boolean>();
     const transitions: Array<{ g: Geofence; type: 'ENTERED' | 'EXITED' }> = [];
     const states = await m.getRepository(GeofenceState).find({ where: { truckId: truck.id } });
@@ -164,10 +143,9 @@ export class TrackingProcessorService implements OnModuleInit {
       insideNow.set(g.id, inside);
       let st = byGeofence.get(g.id);
       if (!st) {
-        if (!inside) continue; // implicit "outside" state; nothing to record
+        if (!inside) continue;
         st = m.getRepository(GeofenceState).create({ truckId: truck.id, geofenceId: g.id, inside: false, pendingCount: 0, lastTransitionAt: null });
       }
-      // Older than the last confirmed transition (replay / late job): never flip state backwards.
       if (st.lastTransitionAt && at.getTime() <= new Date(st.lastTransitionAt).getTime()) continue;
       if (inside === st.inside) {
         if (st.pendingCount !== 0) {
@@ -190,7 +168,6 @@ export class TrackingProcessorService implements OnModuleInit {
     const entered = new Set(transitions.filter(x => x.type === 'ENTERED').map(x => x.g.id));
     const milestonesReached: Array<Record<string, unknown>> = [];
 
-    // 2. Milestones ------------------------------------------------------------------------------------
     let missedCount = 0;
     if (ctx) {
       const res = await this.processMilestones(m, ctx, entered, at, post);
@@ -234,8 +211,6 @@ export class TrackingProcessorService implements OnModuleInit {
       return;
     }
 
-    // 3. Automatic trip transitions (executed after commit through TripsService) ------------------------
-    // Fixes recorded before dispatch (buffered/late device uploads) must not drive the trip lifecycle.
     const afterDispatch = !trip.actualStartAt || at.getTime() >= new Date(trip.actualStartAt).getTime();
     const destinations = new Set(ctx.shipments.map(s => s.destinationWarehouseId));
     const arrivedAt = transitions.find(x => x.type === 'ENTERED' && x.g.warehouseId && destinations.has(x.g.warehouseId));
@@ -248,17 +223,13 @@ export class TrackingProcessorService implements OnModuleInit {
 
     if (!moving) return;
 
-    // 4. Route deviation -------------------------------------------------------------------------------
     await this.checkDeviation(m, ctx, p, at, evt.locationId, t, post);
 
-    // 5 + 6. Throttled ETA refresh and delay detection --------------------------------------------------
     if (!arriving) await this.computeEta(m, ctx, p, at, missedCount > 0, t, `pos:${evt.locationId}`, post);
 
-    // 7. Stationary truck outside depots -------------------------------------------------------------
     await this.checkStationary(m, ctx, geofences, insideNow, t, post);
   }
 
-  // ------------------------------------------------------------------ context
 
   private async loadTripContext(m: EntityManager, tripId: string, truck: Truck | null, lock: boolean): Promise<TripContext | null> {
     const trip = await m.getRepository(Trip).findOne({ where: { id: tripId }, ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}) });
@@ -277,7 +248,6 @@ export class TrackingProcessorService implements OnModuleInit {
     };
   }
 
-  // ------------------------------------------------------------------ milestones
 
   private async processMilestones(m: EntityManager, ctx: TripContext, entered: Set<string>, at: Date, post: PostAction[]) {
     const reached: Array<Record<string, unknown>> = [];
@@ -298,7 +268,6 @@ export class TrackingProcessorService implements OnModuleInit {
     return { reached, missed };
   }
 
-  /** PENDING milestones past expectedAt + tolerance while a later milestone is already REACHED → MISSED. */
   private async markMissed(m: EntityManager, ctx: TripContext, list: TripMilestone[], now: Date, post: PostAction[]): Promise<number> {
     const maxReached = Math.max(-Infinity, ...list.filter(x => x.status === 'REACHED').map(x => x.sequence));
     const candidates = list.filter(x => x.status === 'PENDING' && x.expectedAt && x.sequence < maxReached);
@@ -334,7 +303,6 @@ export class TrackingProcessorService implements OnModuleInit {
     return count;
   }
 
-  // ------------------------------------------------------------------ route deviation
 
   private async checkDeviation(m: EntityManager, ctx: TripContext, p: LatLng, at: Date, locationId: string, t: LogisticsThresholds, post: PostAction[]) {
     const { trip, route } = ctx;
@@ -386,12 +354,7 @@ export class TrackingProcessorService implements OnModuleInit {
     }
   }
 
-  // ------------------------------------------------------------------ ETA + delay
 
-  /**
-   * Recompute the trip ETA when forced, never computed, older than etaRefreshMinutes or the truck moved more than
-   * etaRefreshDistanceKm since the last computation. Returns null when throttled / not computable.
-   */
   private async computeEta(m: EntityManager, ctx: TripContext, p: LatLng, positionAt: Date, force: boolean, t: LogisticsThresholds, keySuffix: string, post: PostAction[]): Promise<EtaResult | null> {
     const { trip } = ctx;
     const now = new Date();
@@ -452,7 +415,6 @@ export class TrackingProcessorService implements OnModuleInit {
     return { estimatedArrivalAt: eta, remainingDistanceKm: remaining };
   }
 
-  /** ETA beyond promised delivery + tolerance → isDelayed + one de-duplicated alert per lateness band (hour). */
   private async evaluateDelays(m: EntityManager, ctx: TripContext, shipments: Shipment[], eta: Date, t: LogisticsThresholds, post: PostAction[]) {
     for (const s of shipments) {
       const lateMs = eta.getTime() - new Date(s.plannedDeliveryAt).getTime();
@@ -491,7 +453,6 @@ export class TrackingProcessorService implements OnModuleInit {
     }
   }
 
-  // ------------------------------------------------------------------ stationary
 
   private async checkStationary(m: EntityManager, ctx: TripContext, geofences: Geofence[], insideNow: Map<string, boolean>, t: LogisticsThresholds, post: PostAction[]) {
     const since = ctx.truck.stationarySince ? new Date(ctx.truck.stationarySince) : null;
@@ -518,9 +479,7 @@ export class TrackingProcessorService implements OnModuleInit {
     }, true, ['IN_APP', 'EMAIL']);
   }
 
-  // ------------------------------------------------------------------ public helpers used by RoutingService
 
-  /** Force/throttled ETA refresh from the truck's last known position (contract: RoutingService.refreshEta). */
   async refreshEta(tripId: string, force = false): Promise<EtaResult | null> {
     const t = await logisticsThresholds(this.settings);
     const post: PostAction[] = [];
@@ -552,7 +511,6 @@ export class TrackingProcessorService implements OnModuleInit {
     }
   }
 
-  /** Mark overdue milestones of moving trips as MISSED (and force an ETA/delay evaluation for those trips). */
   async runMilestoneScan(): Promise<{ tripsScanned: number; missed: number }> {
     this.scanRunning = true;
     try {
@@ -578,9 +536,7 @@ export class TrackingProcessorService implements OnModuleInit {
     }
   }
 
-  // ------------------------------------------------------------------ plumbing
 
-  /** Insert a tracking event; returns false when the dedupeKey already exists (ON CONFLICT DO NOTHING keeps the tx alive). */
   private async addEvent(m: EntityManager, e: Partial<TrackingEvent>): Promise<boolean> {
     const res = await m.createQueryBuilder().insert().into(TrackingEvent)
       .values({

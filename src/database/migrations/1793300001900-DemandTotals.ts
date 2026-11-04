@@ -1,14 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 5 Stage C (REQ-1.2-001, REQ-INT-006): real demand totals.
- *  - demand_totals: per unit (kebele → national), season, stage and fertilizer type ('ALL' = every type, with the
- *    distinct farmer count): quintals and farmers. Stages: KEBELE_APPROVED (requests the kebele approved),
- *    WOREDA_APPROVED (kebele packages the woreda approved, after its adjustments), ZONE_APPROVED (woreda packages the
- *    zone approved, after its adjustments). Kept up to date by event; rebuilt nightly.
- *  - demand_totals_checks: every nightly rebuild with the differences between stored and recomputed totals.
- * The totals are filled by TotalsService (at start-up for seasons without totals, then by event and nightly).
- */
 export class DemandTotals1793300001900 implements MigrationInterface {
   name = 'DemandTotals1793300001900';
 

@@ -5,7 +5,6 @@ import { JobsService } from './jobs.service';
 import { HotStateService } from './hot-state.service';
 import { JobsController } from './jobs.controller';
 
-/** Queue/worker abstraction + hot-state cache (Redis when configured). Global. */
 @Global()
 @Module({
   imports: [TypeOrmModule.forFeature([JobFailure])],

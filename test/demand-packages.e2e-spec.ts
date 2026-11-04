@@ -1,6 +1,3 @@
-// Phase 5 Stage A: kebele demand packages. The kebele's KEBELE_APPROVED requests leave as one signed package per
-// season (pending, partially approved, returned and rejected requests stay out); approvals after the submission land in
-// the next revision; open packages are submitted automatically once the collection deadline has passed.
 import { DataSource } from 'typeorm';
 import { DEMO_PIN } from '../src/database/seeds/seed.service';
 import { submissionId } from '../src/modules/demand/entities/demand-submission.entity';
@@ -9,7 +6,6 @@ import { packageId } from '../src/modules/reviews/packages/entities/demand-packa
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
 
 const SEASON = 'MEHER-2026';
-/** Seeded Wonji (KEB-01) request, approved by the kebele */
 const SEEDED_APPROVED = 'SUB-2026-04821';
 const R1 = packageId(SEASON, 'KEB-01', 1);
 const R2 = packageId(SEASON, 'KEB-01', 2);
@@ -19,7 +15,6 @@ describe('Demand packages: kebele submission (e2e)', () => {
   let ds: DataSource;
   let packages: DemandPackagesService;
   const tok: Record<string, string> = {};
-  /** Wonji requests registered by the DA in beforeAll, by the decision each gets */
   const sub: Record<'approved' | 'pending' | 'partial' | 'returned' | 'rejected' | 'late', string> = {} as any;
 
   const api = (method: 'get' | 'post', url: string, who: string) => t.call(method, url, tok[who]);
@@ -40,7 +35,6 @@ describe('Demand packages: kebele submission (e2e)', () => {
 
     const stamp = Date.now().toString().slice(-5);
     for (const [i, k] of (['approved', 'pending', 'partial', 'returned', 'rejected', 'late'] as const).entries()) {
-      // 1 ha at the recommended rates (NPS_B 1.0, Urea 1.2 qtl/ha): an ordinary request, no quality flag
       const r = await api('post', '/farmers', 'DA').send({
         firstName: 'Package', lastName: `${k} ${stamp}`, phone: '0911223344', landCertNumber: `NRLAIS-OR-AD-${stamp}${i}-2026`,
         farmSizeHa: 1, landTenure: 'Owner', reqNpsb: 1, reqUrea: 1.2, consent: true
@@ -72,7 +66,6 @@ describe('Demand packages: kebele submission (e2e)', () => {
     const mine = r.body.members.find((x: any) => x.submissionId === sub.approved);
     expect(mine.lines).toEqual({ NPS_B: 1, UREA: 1.2 });
     expect(mine.approvedQtl).toBe(2.2);
-    // lines and total are the sums of the members
     const sum = (type: string) => r.body.members.reduce((s: number, x: any) => s + (x.lines[type] ?? 0), 0);
     for (const l of r.body.lines) expect(l.approvedQtl).toBeCloseTo(sum(l.fertilizerType), 2);
     expect(r.body.totalApprovedQtl).toBeCloseTo(r.body.members.reduce((s: number, x: any) => s + x.approvedQtl, 0), 2);
@@ -86,7 +79,7 @@ describe('Demand packages: kebele submission (e2e)', () => {
   });
 
   it('submission needs the officer PIN', async () => {
-    expect((await api('post', `/reviews/packages/${R1}/submit`, 'WONJI').send({})).status).toBe(400); // a PIN or the account password is required
+    expect((await api('post', `/reviews/packages/${R1}/submit`, 'WONJI').send({})).status).toBe(400);
     expect((await api('post', `/reviews/packages/${R1}/submit`, 'WONJI').send({ pin: '0000' })).status).toBe(401);
     expect((await ds.query(`SELECT status FROM demand_packages WHERE id = $1`, [R1]))[0].status).toBe('OPEN');
   });
@@ -151,18 +144,15 @@ describe('Demand packages: kebele submission (e2e)', () => {
     const [audit] = await audits('PACKAGE_AUTO_SUBMITTED', R2);
     expect(audit).toMatchObject({ userName: 'System', unitId: 'KEB-01', details: { revision: 2, memberCount: 1, signatureId: null } });
 
-    // nothing left to submit: a second run does nothing for this kebele
     expect((await packages.autoSubmitDue(after)).packageIds).not.toContain(R2);
   });
 
   it('an empty open package is left alone at the deadline', async () => {
-    // Koka (KEB-04) has no approved request: an open package without members
     const open = await packages.ensureOpen('KEB-04', SEASON);
     expect(open).toMatchObject({ status: 'OPEN', revision: 1 });
     const summary = await packages.autoSubmitDue(new Date('2030-01-01T12:00:00'));
     expect(summary.packageIds).not.toContain(open!.id);
     expect((await ds.query(`SELECT status FROM demand_packages WHERE id = $1`, [open!.id]))[0].status).toBe('OPEN');
-    // and the officer cannot submit it either
     const r = await api('post', `/reviews/packages/${open!.id}/submit`, 'KOKA').send({ pin: DEMO_PIN });
     expect(r.status).toBe(409);
   });

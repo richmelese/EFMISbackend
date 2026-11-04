@@ -12,7 +12,6 @@ import {
 } from './dto/area-review.dto';
 import { CurrentKebelePackageQueryDto, DemandPackageDto, SubmitPackageDto } from './dto/demand-package.dto';
 
-// static paths first: they must win over :id
 @ApiTags('Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)')
 @ApiBearerAuth()
 @Controller('reviews/packages')

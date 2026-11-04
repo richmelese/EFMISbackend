@@ -6,7 +6,6 @@ import { Season } from './entities/season.entity';
 import { SeasonDto } from './dto/season.dto';
 import { seasonFromName } from './season-calendar';
 
-/** Agricultural seasons. Owner of the `seasons` table. */
 @Injectable()
 export class SeasonsService {
   constructor(@InjectRepository(Season) private readonly repo: Repository<Season>) {}
@@ -15,7 +14,6 @@ export class SeasonsService {
     return m ? m.getRepository(Season) : this.repo;
   }
 
-  /** The season new records default to; null only before any season exists. */
   current(m?: EntityManager): Promise<Season | null> {
     return this.r(m).findOne({ where: { isCurrent: true } });
   }
@@ -34,10 +32,6 @@ export class SeasonsService {
     return this.r(m).find({ order: { startsOn: 'DESC' } });
   }
 
-  /**
-   * Make the named season current (settings.systemMetadata.currentSeason is edited by administrators). A season not
-   * yet known is created from its name with the default calendar. A PLANNING season opens when it becomes current.
-   */
   async makeCurrent(name: string, m: EntityManager): Promise<Season> {
     const repo = m.getRepository(Season);
     let s = await repo.findOne({ where: { name } });

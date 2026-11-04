@@ -39,7 +39,6 @@ export interface DriverViewOpts {
 
 type AvailabilityTarget = 'AVAILABLE' | 'ASSIGNED' | 'ON_TRIP';
 
-/** Driver management (Logistics doc §6/§7): records, verification, availability, eligibility, history and KPIs. */
 @Injectable()
 export class DriversService {
   constructor(
@@ -61,9 +60,7 @@ export class DriversService {
     private readonly compliance: DriverComplianceService
   ) {}
 
-  // ------------------------------------------------------------------ contract methods (LOGISTICS.md)
 
-  /** API shape of a driver. licenceNumber is masked ('****1234') unless `sensitive`. */
   toFrontend(d: Driver, opts: DriverViewOpts = {}): any {
     const today = ymd();
     return {
@@ -95,13 +92,11 @@ export class DriversService {
     };
   }
 
-  /** Driver record linked to a login account (DRIVER role scoping). */
   async driverForUser(userId: string): Promise<Driver | null> {
     if (!userId) return null;
     return this.drivers.findOne({ where: { userId } });
   }
 
-  /** Assignment eligibility for [from, to] (see LOGISTICS.md for the required reasons). */
   async checkEligibility(
     driverId: string,
     ctx: { vehicleTypeId?: string | null; from: Date; to: Date; excludeTripId?: string },
@@ -116,11 +111,6 @@ export class DriversService {
     return { eligible: reasons.length === 0, reasons };
   }
 
-  /**
-   * Availability change driven by trip assignment (called by trips/dispatch inside their transaction).
-   * 'AVAILABLE' means "released": the driver returns to the resting state his employment / verification /
-   * licence allow (AVAILABLE, UNAVAILABLE or DOCUMENT_EXPIRED). Audited; publishes driver.assignment.updated.
-   */
   async setAvailability(driverId: string, status: AvailabilityTarget, manager?: EntityManager): Promise<void> {
     const work = async (m: EntityManager) => {
       const repo = m.getRepository(Driver);
@@ -138,17 +128,14 @@ export class DriversService {
       const active = await m.getRepository(DriverTripAssignment).findOne({ where: { driverId, status: 'ACTIVE' } });
       return { d, previous, next, tripId: active?.tripId ?? null };
     };
-    // row locks need a transaction: reuse the caller's, otherwise open one
     const changed = manager?.queryRunner?.isTransactionActive ? await work(manager) : await this.ds.transaction(work);
     if (changed) this.publishAvailability(changed.d, changed.previous, changed.next, changed.tripId);
   }
 
-  /** Compliance scan (licence/document expiry, reminders, alerts) — also run hourly by the scheduler. */
   runComplianceScan(): Promise<ComplianceScanSummary> {
     return this.compliance.runComplianceScan();
   }
 
-  // ------------------------------------------------------------------ helpers
 
   private isSensitive(user: AuthUser) {
     return can(user, 'drivers:sensitive');
@@ -158,7 +145,6 @@ export class DriversService {
     if (user.role === Role.DRIVER) throw Errors.forbidden('Drivers can only access their own record');
   }
 
-  /** Load a driver the caller may read (DRIVER role: own record only). */
   async readable(user: AuthUser, id: string): Promise<Driver> {
     const d = await this.drivers.findOne({ where: { id } });
     if (!d) throw Errors.notFound('Driver');
@@ -191,7 +177,6 @@ export class DriversService {
     return { from, to };
   }
 
-  /** Batch-load documents, overlapping availability windows and active assignments for eligibility checks. */
   private async loadEligibilityData(ids: string[], from: Date, to: Date, m: EntityManager = this.ds.manager): Promise<Map<string, EligibilityData>> {
     const out = new Map<string, EligibilityData>(ids.map(id => [id, { docs: [], windows: [], activeAssignments: [] }]));
     if (!ids.length) return out;
@@ -206,7 +191,6 @@ export class DriversService {
     return out;
   }
 
-  /** Current trip + "documents expiring soon" flag for a set of drivers (list/detail views). */
   private async enrich(list: Driver[], warningDays: number) {
     const ids = list.map(d => d.id);
     const res = new Map<string, { currentTrip: CurrentTripRef | null; documentsExpiringSoon: boolean }>();
@@ -243,7 +227,6 @@ export class DriversService {
     return docs.some(x => docValidThrough(x, onDate));
   }
 
-  /** Checks required before a driver may be (re)verified / reactivated. */
   private async verificationGaps(m: EntityManager, d: Driver): Promise<string[]> {
     const gaps: string[] = [];
     if (!d.licenceExpiryDate || d.licenceExpiryDate <= ymd()) gaps.push('Licence expiry date must be in the future');
@@ -252,7 +235,6 @@ export class DriversService {
   }
 
   private snapshot(d: Driver) {
-    // audit snapshots never contain the full licence number
     const v = this.toFrontend(d);
     delete v.createdAt;
     delete v.updatedAt;
@@ -271,7 +253,6 @@ export class DriversService {
 
   private normaliseLicence = (v: string) => v.trim().toUpperCase().replace(/\s+/g, '');
 
-  // ------------------------------------------------------------------ CRUD
 
   async list(user: AuthUser, q: ListDriversQueryDto): Promise<Paged<any>> {
     const { page, pageSize, skip, take } = pageParams(q);
@@ -395,7 +376,6 @@ export class DriversService {
         if (dto.emergencyContactPhone !== undefined) set('emergencyContactPhone', dto.emergencyContactPhone || null);
         if (dto.employer !== undefined) set('employer', dto.employer || null);
 
-        // licence data
         let licenceChanged = false;
         if (dto.licenceNumber !== undefined) {
           const v = this.normaliseLicence(dto.licenceNumber);
@@ -411,11 +391,9 @@ export class DriversService {
         }
         if (licenceChanged) {
           d.verificationStatus = 'PENDING_VERIFICATION';
-          // a driver committed to a trip keeps ASSIGNED/ON_TRIP; release returns him to UNAVAILABLE until re-verified
           if (!['ASSIGNED', 'ON_TRIP'].includes(d.availabilityStatus)) d.availabilityStatus = 'UNAVAILABLE';
         }
 
-        // employment (SUSPENDED only via suspend / reactivate)
         if (dto.employmentStatus !== undefined && dto.employmentStatus !== d.employmentStatus) {
           if (d.employmentStatus === 'SUSPENDED') throw Errors.conflict('Driver is suspended — use POST /drivers/:id/reactivate');
           if (dto.employmentStatus !== 'ACTIVE' && (active || ['ASSIGNED', 'ON_TRIP'].includes(d.availabilityStatus))) {
@@ -427,7 +405,6 @@ export class DriversService {
           else if (!['ASSIGNED', 'ON_TRIP'].includes(d.availabilityStatus)) d.availabilityStatus = restingAvailability(d, await this.hasValidLicenceDoc(m, id));
         }
 
-        // login account link
         if (dto.userId !== undefined && dto.userId !== d.userId) {
           if (dto.userId !== null) {
             const u = await m.getRepository(User).findOne({ where: { id: dto.userId } });
@@ -460,7 +437,6 @@ export class DriversService {
     }
   }
 
-  // ------------------------------------------------------------------ verification / employment
 
   async verify(user: AuthUser, id: string, dto: VerifyDriverDto, ctx: RequestContext) {
     const res = await this.ds.transaction(async m => {
@@ -495,7 +471,6 @@ export class DriversService {
       const before = { employmentStatus: d.employmentStatus, availabilityStatus: d.availabilityStatus, suspensionReason: d.suspensionReason };
       d.employmentStatus = 'SUSPENDED';
       d.suspensionReason = dto.reason.trim();
-      // availability is kept separate: a planned (not yet dispatched) assignment stays visible as ASSIGNED and fails re-validation
       if (!active && d.availabilityStatus !== 'ASSIGNED') d.availabilityStatus = 'UNAVAILABLE';
       await m.getRepository(Driver).save(d);
       await this.audit.record(user, 'DRIVER_SUSPENDED', d.id, {
@@ -532,7 +507,6 @@ export class DriversService {
     return (await this.view(user, [res.d]))[0];
   }
 
-  // ------------------------------------------------------------------ availability windows
 
   private windowToFrontend(w: DriverAvailability) {
     return {
@@ -596,7 +570,6 @@ export class DriversService {
     return { id: availabilityId, deleted: true };
   }
 
-  // ------------------------------------------------------------------ eligibility / expiry
 
   async eligible(user: AuthUser, q: EligibleQueryDto) {
     this.assertFleetWide(user);
@@ -652,7 +625,6 @@ export class DriversService {
     };
   }
 
-  // ------------------------------------------------------------------ history / KPIs / audit
 
   private tripSummary(t: Trip) {
     return {
@@ -701,7 +673,6 @@ export class DriversService {
     const completed = trips.filter(t => t.status === 'COMPLETED');
     const aborted = trips.filter(t => t.status === 'ABORTED');
 
-    // on-time: arrival vs latest planned delivery of the trip's shipments (+ tolerance)
     const completedIds = completed.map(t => t.id);
     const links = completedIds.length ? await this.tripShipments.find({ where: { tripId: In(completedIds) } }) : [];
     const shipmentIds = [...new Set(links.map(l => l.shipmentId))];

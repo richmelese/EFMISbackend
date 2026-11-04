@@ -12,7 +12,6 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
 import { HealthController } from './health.controller';
 import { SeedModule } from './database/seeds/seed.module';
 import { DomainEventsModule } from './common/events';
-// Platform (cross-cutting, @Global)
 import { SettingsModule } from './modules/settings/settings.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { UsersModule } from './modules/users/users.module';
@@ -27,7 +26,6 @@ import { AdminUnitsModule } from './modules/admin-units/admin-units.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
 import { StorageModule } from './modules/storage/storage.module';
-// Business domains (requirement sections)
 import { FarmersModule } from './modules/farmers/farmers.module';
 import { DemandModule } from './modules/demand/demand.module';
 import { AggregationModule } from './modules/aggregation/aggregation.module';
@@ -40,7 +38,6 @@ import { ReportsModule } from './modules/reports/reports.module';
 import { UssdModule } from './modules/ussd/ussd.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SchedulerModule } from './modules/scheduler/scheduler.module';
-// Logistics & Driver Management
 import { LogisticsModule } from './modules/logistics/logistics.module';
 
 @Module({
@@ -52,10 +49,8 @@ import { LogisticsModule } from './modules/logistics/logistics.module';
     }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 600 }]),
-    // platform
     DomainEventsModule, SettingsModule, AuditModule, UsersModule, AuthModule, SignaturesModule, NotificationsModule, AlertsModule,
     CommentsModule, ExternalModule, AdminUnitsModule, SeasonsModule, WorkflowModule, OutboxModule, StorageModule,
-    // domains
     FarmersModule, DemandModule, AggregationModule, ReviewsModule, RegionalModule, NationalModule, QuotaModule,
     IntegrationsModule, ReportsModule, UssdModule, DashboardModule, SchedulerModule,
     LogisticsModule,

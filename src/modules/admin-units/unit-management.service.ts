@@ -19,7 +19,6 @@ import {
 } from "./dto/admin-unit.dto";
 import { parseCsv } from "./csv";
 
-/** Parent types each unit type may sit under. */
 export const PARENT_TYPES: Record<AdminUnitType, readonly AdminUnitType[]> = {
   COUNTRY: [],
   REGION: ["COUNTRY"],
@@ -44,10 +43,6 @@ const ID_PREFIX: Record<AdminUnitType, string> = {
   PC: "PC",
 };
 
-/**
- * Legacy hierarchy tables still read by older modules (aggregation, kebele figures, quota) until Phase 8
- * retires them: region/zone/woreda/kebele units are mirrored into them when their parent is mirrored too.
- */
 const LEGACY: Partial<
   Record<AdminUnitType, { table: string; parentColumn: string | null }>
 > = {
@@ -57,9 +52,7 @@ const LEGACY: Partial<
   KEBELE: { table: "kebeles", parentColumn: "woreda_id" },
 };
 
-/** Columns holding a copy of a unit's legacy chain (they would point at the old parent after a move). */
 const CHAIN_COLUMNS = ["region_id", "zone_id", "woreda_id", "kebele_id"];
-/** Tables whose chain columns are the hierarchy itself, or that a move recomputes. */
 const CHAIN_EXEMPT_TABLES = [
   "admin_units",
   "regions",
@@ -71,7 +64,6 @@ const CHAIN_EXEMPT_TABLES = [
 
 const IMPORT_MAX_ROWS = 5000;
 
-/** Write side of the unit tree (REQ-1.7-001): create, edit, deactivate, move and CSV import, all audited. */
 @Injectable()
 export class UnitManagementService {
   constructor(
@@ -80,7 +72,6 @@ export class UnitManagementService {
     private readonly audit: AuditService,
   ) {}
 
-  // ------------------------------------------------------------------ create / edit
 
   async create(
     actor: AuthUser,
@@ -195,7 +186,6 @@ export class UnitManagementService {
     return this.units.toDto(unit);
   }
 
-  // ------------------------------------------------------------------ deactivate / reactivate
 
   async deactivate(
     actor: AuthUser,
@@ -266,13 +256,7 @@ export class UnitManagementService {
     return this.units.toDto(unit);
   }
 
-  // ------------------------------------------------------------------ move
 
-  /**
-   * Re-parent a unit and its whole subtree (paths rewritten in one statement). Refused while other tables hold copies
-   * of the moved units' legacy chain (region_id … kebele_id), which would keep pointing at the old parent; the users'
-   * own chain columns are recomputed.
-   */
   async move(
     actor: AuthUser,
     id: string,
@@ -298,7 +282,6 @@ export class UnitManagementService {
           field: "parentId",
         });
       this.assertParentType(u.type, parent);
-      // Lock the subtree so concurrent edits/moves of the same branch serialise.
       const subtree: Array<{ id: string }> = await m.query(
         `SELECT id FROM admin_units WHERE path <@ CAST($1 AS ltree) ORDER BY id FOR UPDATE`,
         [u.path],
@@ -356,7 +339,6 @@ export class UnitManagementService {
     return this.units.toDto(unit);
   }
 
-  /** Tables (other than the hierarchy and users) with a row whose legacy chain columns name one of the units. */
   private async chainReferences(
     m: EntityManager,
     ids: string[],
@@ -378,7 +360,6 @@ export class UnitManagementService {
     return hits;
   }
 
-  /** users.region_id … kebele_id follow their unit's new chain. */
   private async recomputeUserChains(m: EntityManager, unitIds: string[]) {
     const users: Array<{ id: string; unit: string }> = await m.query(
       `SELECT id, admin_unit_id AS unit FROM users WHERE admin_unit_id = ANY($1)`,
@@ -399,14 +380,7 @@ export class UnitManagementService {
     }
   }
 
-  // ------------------------------------------------------------------ CSV import
 
-  /**
-   * Import unions, PCs, city administrations and special woredas from CSV (header: type,name,parent and optionally
-   * id,code,name_am,name_om,sort). Rows are matched on id, else on type + code; parents may be rows earlier in the
-   * file. All-or-nothing: the rows are written only in apply mode and only when every row is valid. A dry run executes
-   * the same statements and rolls them back, so its report is exactly what applying would do.
-   */
   async import(
     actor: AuthUser,
     csvText: string,
@@ -459,8 +433,6 @@ export class UnitManagementService {
             message: null,
           };
           rows.push(row);
-          // A failed statement aborts a PostgreSQL transaction: each row runs in its own savepoint so one bad row
-          // cannot fail the rows after it.
           await m.query("SAVEPOINT import_row");
           try {
             if (!(IMPORTABLE_UNIT_TYPES as readonly string[]).includes(type)) {
@@ -615,7 +587,6 @@ export class UnitManagementService {
     );
   }
 
-  // ------------------------------------------------------------------ helpers
 
   private async lock(m: EntityManager, id: string): Promise<AdminUnit> {
     const u = await m
@@ -625,7 +596,6 @@ export class UnitManagementService {
     return u;
   }
 
-  /** The unit must be inside the actor's unit (national roles manage every unit). */
   private async assertManageable(
     actor: AuthUser,
     unit: AdminUnit,

@@ -1,5 +1,3 @@
-// File storage on MinIO (MINIO_STORAGE_PLAN.md): buckets, upload/download, repeated files, rollback, write-once
-// retention, refusing to start without MinIO, and the one-off import of the old local files.
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -14,7 +12,7 @@ import { STORAGE_BUCKETS } from '../src/modules/storage/storage.types';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
 import { photo } from './helpers/images';
 
-const FARMER = 'FARM-2026-04821'; // Adama / Wonji kebele
+const FARMER = 'FARM-2026-04821';
 const YEAR_MS = 365.25 * 24 * 3600 * 1000;
 
 const binary = (r: any) => r.buffer(true).parse((res: any, cb: (e: null, b: Buffer) => void) => {
@@ -23,7 +21,6 @@ const binary = (r: any) => r.buffer(true).parse((res: any, cb: (e: null, b: Buff
   res.on('end', () => cb(null, Buffer.concat(chunks)));
 });
 
-/** A small valid JPEG-looking file with unique content (the type check reads the first bytes). */
 const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(256)]);
 
 describe('File storage on MinIO (e2e)', () => {
@@ -80,7 +77,6 @@ describe('File storage on MinIO (e2e)', () => {
     const years = (new Date(String(ret?.retainUntilDate)).getTime() - Date.now()) / YEAR_MS;
     expect(years).toBeGreaterThan(9.9);
     expect(years).toBeLessThan(10.1);
-    // write-once: deleting the version without the governance bypass is refused
     const stat = await storage.client.statObject(storage.bucketName('FARMER_DOCUMENTS'), row.storage_key);
     await expect(storage.client.removeObject(storage.bucketName('FARMER_DOCUMENTS'), row.storage_key, { versionId: stat.versionId ?? undefined })).rejects.toThrow();
   });

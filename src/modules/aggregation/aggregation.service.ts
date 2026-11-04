@@ -20,11 +20,6 @@ export interface ProductSplit {
   OTHER: number;
 }
 
-/**
- * Hierarchical aggregation Kebele -> Woreda -> Zone -> Region -> National (REQ-1.2-001/002, REQ-1.3-001, REQ-INT-006).
- * Kebele-and-above totals are the approved demand rolled up into each unit; the farmer level comes from approved
- * farmer demand lines. Pending/rejected records are excluded from official totals.
- */
 @Injectable()
 export class AggregationService {
   constructor(
@@ -37,7 +32,6 @@ export class AggregationService {
     private readonly settings: SettingsService
   ) {}
 
-  /** Split a total into the NPSB / Urea / other basket used across the UI (58% / 38% / 4%). */
   byType(mt: number): ProductSplit {
     const s = RULES.productSplit;
     return { NPSB: Math.round(mt * s.NPSB), UREA: Math.round(mt * s.UREA), OTHER: Math.round(mt * s.OTHER) };
@@ -52,7 +46,6 @@ export class AggregationService {
     return { demand: Number(r.demand), farmers: Number(r.farmers), kebeles: Number(r.kebeles) };
   }
 
-  /** Approved farmer-level demand by fertilizer (quintals -> MT) within a unit */
   async approvedFarmerDemand(column: 'woredaId' | 'kebeleId' | 'regionId' | null, id?: string) {
     const qb = this.demands.createQueryBuilder('d').innerJoin('d.farmer', 'f').where('f.deleted = false')
       .select('d.type', 'type').addSelect('SUM(COALESCE(d.approvedQtl,0))', 'approved').addSelect('SUM(d.requestedQtl)', 'requested').groupBy('d.type');
@@ -76,11 +69,6 @@ export class AggregationService {
     return out;
   }
 
-  /**
-   * Legacy drill-down from the seeded unit figures and the fixed split, still behind the regional screens (Phase 6) and
-   * the role dashboards (Phase 10), which those phases move onto demand_totals. /api/aggregation/drilldown reads
-   * demand_totals (DrilldownService).
-   */
   async drilldown(levelIn: string = 'NATIONAL', id: string | null = null): Promise<any> {
     const level = levelIn.toUpperCase() as DrillLevel;
     const S = RULES.productSplit;
@@ -162,7 +150,6 @@ export class AggregationService {
     throw Errors.badRequest('level must be NATIONAL, REGION, ZONE, WOREDA or KEBELE');
   }
 
-  /** Gross national demand with reconciliation against the sum of regional approvals (REQ-1.3-001). */
   async nationalSummary() {
     const meta = await this.settings.get<any>('systemMetadata', {});
     const regs = await this.regions.find({ order: { sort: 'ASC' } });

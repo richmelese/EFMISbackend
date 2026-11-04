@@ -48,7 +48,6 @@ import { DailySummaryDate, DailySummaryRecord, LotUnion, ReportRegion, UnionDail
 export const DEMO_PASSWORD = 'Efmis@2026';
 export const DEMO_PIN = '1234';
 
-/** Quota factor inputs per region (REQ-1.4-001): historical uptake, NSIS soil need index, credit arrears. */
 const REGION_FACTORS: Record<string, { hist: number; soil: number; arrears: number }> = {
   'REG-OROMIA': { hist: 1002000, soil: 1.0, arrears: 1_200_000_000 },
   'REG-AMHARA': { hist: 731500, soil: 1.15, arrears: 900_000_000 },
@@ -59,7 +58,6 @@ const REGION_FACTORS: Record<string, { hist: number; soil: number; arrears: numb
   'REG-OTHER': { hist: 29100, soil: 0.9, arrears: 80_000_000 }
 };
 
-// N, P, S, B, Zn, K deficiency %, acidic area %, pH, OM %, drought risk, rainfall anomaly %, NPSB kg/ha, Urea kg/ha, confidence, verified %, soil cores
 const SOIL: Record<string, [number, number, number, number, number, number, number, number, number, string, number, number, number, string, number, number]> = {
   'REG-OROMIA': [72, 81, 64, 38, 29, 6, 31, 5.8, 2.1, 'MODERATE', -8, 100, 120, 'HIGH', 94.2, 6200],
   'REG-AMHARA': [78, 88, 61, 33, 47, 5, 42, 5.5, 1.8, 'MODERATE', -12, 110, 130, 'HIGH', 93.1, 5100],
@@ -70,7 +68,6 @@ const SOIL: Record<string, [number, number, number, number, number, number, numb
   'REG-OTHER': [52, 49, 28, 31, 16, 7, 48, 5.3, 2.4, 'MODERATE', -10, 90, 100, 'LOW', 76.3, 1300]
 };
 
-// [id, name, email, phone, faydaId, role, title, scope]
 const USERS: Array<[string, string, string, string, string | null, string, string, { region?: string; zone?: string; woreda?: string; kebele?: string }]> = [
   ['U-ADMIN-01', 'EFMIS System Administrator', 'admin@efmis.gov.et', '0911000001', null, 'ADMIN', 'Super Admin', {}],
   ['U-MOA-01', 'Dr. Melesse Mekonnen', 'melesse.mekonnen@moa.gov.et', '0911000002', 'FAN-1000-2000-3001', 'MOA', 'State Minister, Ministry of Agriculture (FDRE)', {}],
@@ -95,9 +92,6 @@ const USERS: Array<[string, string, string, string, string | null, string, strin
 
 const STATUS_TO_UNIT: Record<string, string> = { 'Submitted to MoA': 'SUBMITTED', 'Approved by BoA': 'APPROVED', 'Pending Regional Signoff': 'PENDING' };
 
-/**
- * Seeds master/demo data from the frontend's own data files so API responses match what the UI renders today.
- */
 @Injectable()
 export class SeedService {
   private readonly logger = new Logger('Seed');
@@ -123,7 +117,6 @@ export class SeedService {
     return true;
   }
 
-  /** Drop everything and rebuild the schema from migrations. */
   async reset(): Promise<void> {
     await this.ds.dropDatabase();
     await this.ds.runMigrations();
@@ -150,18 +143,14 @@ export class SeedService {
       await this.seedReports(m);
       await this.seedAuditHistory(m);
       await this.seedDemandDocument(m);
-      // data scope of seeded alerts and report regions (same backfill as the migration)
       await backfillAlertUnits(m);
       await backfillReportRegionUnits(m);
     });
-    // Permission catalogue + default role grants (the database is the source of truth for authorisation).
     await this.rbac.syncCatalog();
-    // demand totals of the seeded approved requests (Phase 5 Stage C)
     await this.totals.rebuildAll();
     this.logger.log(`Seed complete. Demo password: ${DEMO_PASSWORD} | e-signature PIN: ${DEMO_PIN}`);
   }
 
-  // ---------------------------------------------------------------------------
   private async seedReference(m: EntityManager) {
     const meta = EFMIS_DATA.systemMetadata;
     const settings: Record<string, unknown> = {
@@ -277,7 +266,6 @@ export class SeedService {
         farmerId: f.id, type: d.type, requestedQtl: d.requestedQtl, recommendedQtl: d.recommendedQtl, approvedQtl: d.approvedQtl, status: d.status
       })));
 
-      // Phase 3 Stage A: Seed demand_submissions and demand_lines
       const subId = f.id.replace(/^FARM-/, 'SUB-');
       const totalReq = Number((f.demands.reduce((s: number, d: any) => s + (d.requestedQtl || 0), 0)).toFixed(2));
       const totalRec = Number((f.demands.reduce((s: number, d: any) => s + (d.recommendedQtl || 0), 0)).toFixed(2));
@@ -358,7 +346,6 @@ export class SeedService {
     }
   }
 
-  /** WoredaZoneReview screen data: 7 kebele adjustments + 2 collaboration notes */
   private async seedReviews(m: EntityManager) {
     const day = nowStamp().slice(0, 10);
     await m.getRepository(Comment).insert([
@@ -367,7 +354,6 @@ export class SeedService {
     ]);
   }
 
-  /** Regional quota lines + East Shewa downward cascade (QuotaAllocation screen) */
   private async seedQuota(m: EntityManager) {
     const season = EFMIS_DATA.systemMetadata.currentSeason;
     for (const [i, r] of (EFMIS_DATA.regions as any[]).entries()) {
@@ -425,7 +411,6 @@ export class SeedService {
     }
   }
 
-  /** Final national demand document signed FTWG Chair -> ATI DG -> MoA State Minister (NationalValidation screen). */
   private async seedDemandDocument(m: EntityManager) {
     const meta = EFMIS_DATA.systemMetadata;
     const gross = meta.nationalTargetMT;

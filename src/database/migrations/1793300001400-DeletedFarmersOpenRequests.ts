@@ -1,10 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Farmers deleted before their requests were removed with them: their open requests (draft, submitted, revision
- * requested) are deleted with their lines, the review cases of those requests cancelled, and their current-season
- * demand lines cleared — what deleting a farmer does from now on (FarmersService.softDelete).
- */
 export class DeletedFarmersOpenRequests1793300001400 implements MigrationInterface {
   name = 'DeletedFarmersOpenRequests1793300001400';
 
@@ -24,6 +19,5 @@ export class DeletedFarmersOpenRequests1793300001400 implements MigrationInterfa
   }
 
   public async down(): Promise<void> {
-    // the deleted requests are not restored
   }
 }

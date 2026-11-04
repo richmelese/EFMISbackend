@@ -1,4 +1,3 @@
-// Stock lots + QC hold, exact decimal ledger, QR chain of custody, security incidents.
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -58,7 +57,7 @@ describe('Lots, QC, custody chain and security incidents (e2e)', () => {
     await api('post', '/v1/inventory/transactions', t.WAREHOUSE_OPERATOR).send({ type: 'RECEIPT', warehouseId: ids['WH-MOJO'], productId: ids.NPSB, quantity: 10, lotNumber: 'LOT-NPSB-B', qcStatus: 'PENDING', notes: 'Awaiting ECAE sampling' }).expect(201);
     const after = (await api('get', `/v1/warehouses/${ids['WH-MOJO']}/inventory`, t.LOGISTICS_MANAGER).expect(200)).body.items.find((i: any) => i.productId === ids.NPSB);
     expect(after.onHand).toBeCloseTo(before.onHand + 40, 3);
-    expect(after.available).toBeCloseTo(before.available + 30, 3); // pending lot excluded
+    expect(after.available).toBeCloseTo(before.available + 30, 3);
     expect(after.qualityBlocked).toBeCloseTo(10, 3);
     const lots = (await api('get', `/v1/warehouses/${ids['WH-MOJO']}/lots?productId=${ids.NPSB}`, t.LOGISTICS_MANAGER).expect(200)).body;
     ids.LOT_A = lots.find((l: any) => l.lotNumber === 'LOT-NPSB-A').id;
@@ -76,7 +75,6 @@ describe('Lots, QC, custody chain and security incidents (e2e)', () => {
     expect(s.body.waybillNumber).toBe('TR-WB-55001');
     const lotA = (await api('get', `/v1/warehouses/${ids['WH-MOJO']}/lots`, t.LOGISTICS_MANAGER).expect(200)).body.find((l: any) => l.id === ids.LOT_A);
     expect(lotA).toMatchObject({ reserved: 25, available: 5 });
-    // a second shipment may not take the pending lot, nor more than lot A has left
     const dup = await api('post', '/v1/shipments', t.DISPATCHER).send({
       originWarehouseId: ids['WH-MOJO'], destinationWarehouseId: ids['WH-NAZRET'], productId: ids.NPSB, waybillNumber: 'TR-WB-55001',
       cargoDescription: 'dup waybill', plannedQuantity: 1, plannedPickupAt: new Date(Date.now() + 3600e3).toISOString(), plannedDeliveryAt: new Date(Date.now() + 8 * 3600e3).toISOString()
@@ -103,7 +101,6 @@ describe('Lots, QC, custody chain and security incidents (e2e)', () => {
     expect(moved).toEqual([expect.objectContaining({ lotNumber: 'LOT-NPSB-A', quantity: 24.5 })]);
     const lotA = (await api('get', `/v1/warehouses/${ids['WH-MOJO']}/lots`, t.LOGISTICS_MANAGER).expect(200)).body.find((l: any) => l.id === ids.LOT_A);
     expect(lotA).toMatchObject({ onHand: 5.5, reserved: 0 });
-    // receipt at the destination keeps the lot number and links the source lot
     const inc = await inventory.receive(ids['WH-NAZRET'], ids.NPSB, 24.3, 'DELIVERY_RECEIPT', { type: 'DELIVERY', id: 'test-delivery' }, 'test', undefined, { fromShipment: { id: ids.SH } });
     expect(inc).toEqual([expect.objectContaining({ lotNumber: 'LOT-NPSB-A', quantity: 24.3 })]);
     const naz = (await api('get', `/v1/warehouses/${ids['WH-NAZRET']}/lots`, t.LOGISTICS_MANAGER).expect(200)).body.find((l: any) => l.lotNumber === 'LOT-NPSB-A');
@@ -134,7 +131,7 @@ describe('Lots, QC, custody chain and security incidents (e2e)', () => {
     const alerts = await api('get', '/v1/alerts', t.LOGISTICS_MANAGER).expect(200);
     expect(JSON.stringify(alerts.body)).toContain('QR lot mismatch');
     const early = await api('post', `/v1/shipments/${ids.SH}/scans`, t.DISPATCHER).send({ scanType: 'CHECKPOINT', lotNumber: 'LOT-NPSB-A' });
-    expect(early.status).toBe(409); // not in transit yet
+    expect(early.status).toBe(409);
     const summary = (await api('get', `/v1/shipments/${inTransit.id}/scans`, t.DISPATCHER).expect(200)).body.summary;
     expect(summary).toMatchObject({ checkpoints: 2, mismatches: 1 });
   });

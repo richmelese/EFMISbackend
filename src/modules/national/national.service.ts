@@ -18,13 +18,8 @@ import { AggregationService } from '../aggregation/aggregation.service';
 import { CarryOverUpdate, NationalFiguresService } from '../aggregation/national-figures.service';
 import { CreateActionItemDto, CreateFtwgSessionDto } from './dto/national.dto';
 
-/** pg advisory lock key serialising demand-document generation (count-based numbering). */
 const DOC_NUMBER_LOCK = 4_242_013;
 
-/**
- * Re-order object keys the way PostgreSQL jsonb stores them (shorter keys first, then bytewise), recursively.
- * The content hash is computed over this form so that it can be recomputed from the jsonb value read back.
- */
 function jsonbOrder(value: any): any {
   if (Array.isArray(value)) return value.map(jsonbOrder);
   if (value && typeof value === 'object') {
@@ -41,7 +36,6 @@ function jsonbOrder(value: any): any {
 
 const contentHashOf = (content: unknown) => 'sha256:' + sha256(content);
 
-/** National validation & demand finalisation (REQ-1.3-001..005): FTWG review and the formal demand document. */
 @Injectable()
 export class NationalService {
   constructor(
@@ -59,24 +53,17 @@ export class NationalService {
     return manager ?? this.ds.manager;
   }
 
-  // ---------------------------------------------------------------- data scope
-  /**
-   * National totals stay visible to every reader; per-region rows are limited to the reader's own area for regional
-   * officers (IMPLEMENTATION_ROADMAP §5 decision 4).
-   */
   private scopeRegions<T extends { regions: Array<{ id: string }>; regionsWithPartialData: Array<{ id: string }> }>(user: AuthUser, s: T): T {
     const own = <R extends { id: string }>(rows: R[]) => visibleRows(user, rows, r => ({ regionId: r.id }));
     return { ...s, regions: own(s.regions), regionsWithPartialData: own(s.regionsWithPartialData) };
   }
 
-  /** The document's regional breakdown, limited to the reader's region (signatures and totals unchanged). */
   private scopeDocument<D extends { content: any } | null>(user: AuthUser, d: D): D {
     const rows = d?.content?.regionalBreakdown;
     if (!d || !Array.isArray(rows)) return d;
     return { ...d, content: { ...d.content, regionalBreakdown: visibleRows(user, rows, (r: { id: string }) => ({ regionId: r.id })) } };
   }
 
-  // ---------------------------------------------------------------- summary / figures
   async summary(user: AuthUser) {
     const latest = await this.ds.getRepository(FtwgSession).find({ order: { createdAt: 'DESC', id: 'DESC' }, take: 1 });
     return {
@@ -108,7 +95,6 @@ export class NationalService {
     return { ...(await this.figures.carryOver()), netImport: await this.figures.netImport() };
   }
 
-  /** Machine-readable / Excel export of the national demand. Returns either CSV text or the JSON body. */
   async exportNational(user: AuthUser, format: string | undefined, ctx: RequestContext): Promise<{ csv: string; filename: string } | Record<string, any>> {
     const s = this.scopeRegions(user, await this.aggregation.nationalSummary());
     await this.audit.record(user, 'DATA_EXPORT', 'NATIONAL_DEMAND', { format: format || 'json' }, ctx);
@@ -124,7 +110,6 @@ export class NationalService {
     return { exportedAt: nowStamp(), exportedBy: user.name, ...s };
   }
 
-  // ---------------------------------------------------------------- FTWG collaborative review (REQ-1.3-003)
   async ftwgSession(id: string, user?: AuthUser, manager?: EntityManager): Promise<any> {
     const m = this.m(manager);
     const s = await m.getRepository(FtwgSession).findOneBy({ id });
@@ -189,7 +174,6 @@ export class NationalService {
     return this.ftwgSession(sessionId, user);
   }
 
-  /** Auto-generated meeting minutes */
   async minutes(sessionId: string) {
     const s = await this.ftwgSession(sessionId);
     const lines = [
@@ -235,7 +219,6 @@ export class NationalService {
     return this.ftwgSession(sessionId, user);
   }
 
-  // ---------------------------------------------------------------- formal demand document (REQ-1.3-005)
   async docToFrontend(doc: DemandDocument, manager?: EntityManager): Promise<any> {
     const sigs = await this.m(manager).getRepository(DocumentSignature).find({ where: { documentId: doc.id }, order: { step: 'ASC' } });
     const signatories: any[] = [];
@@ -319,7 +302,6 @@ export class NationalService {
     return this.docToFrontend((await this.ds.getRepository(DemandDocument).findOneBy({ id }))!);
   }
 
-  /** Sequential signing FTWG Chair -> ATI DG -> MoA State Minister; `reject` returns the document for revision. */
   async signDocument(user: AuthUser, docId: string, cred: SignatureCredentials | null, ctx: RequestContext, opts: { reject?: boolean; comments?: string } = {}) {
     await this.ds.transaction(async m => {
       const d = await m.getRepository(DemandDocument).createQueryBuilder('d').setLock('pessimistic_write').where('d.id = :id', { id: docId }).getOne();
@@ -357,11 +339,9 @@ export class NationalService {
     return this.docToFrontend((await this.ds.getRepository(DemandDocument).findOneBy({ id: docId }))!);
   }
 
-  /** Tamper-evident verification (the QR verification code resolves here). */
   async verifyDocument(id: string) {
     const d = await this.ds.getRepository(DemandDocument).findOneBy({ id });
     if (!d) throw Errors.notFound('Demand document');
-    // jsonb does not preserve key order: accept the hash of the stored form or of its jsonb-canonical form
     const contentIntact = [d.content, jsonbOrder(d.content)].some(c => contentHashOf(c) === d.contentHash);
     const sigs = await this.ds.getRepository(DocumentSignature).find({ where: { documentId: d.id }, order: { step: 'ASC' } });
     const signatures: any[] = [];

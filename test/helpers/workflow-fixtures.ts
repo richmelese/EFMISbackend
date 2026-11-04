@@ -1,8 +1,6 @@
-// Test-only workflow definitions: the engine ships without business workflows (roadmap phases register those).
 import { WorkflowRegistry } from '../../src/modules/workflow/workflow.registry';
 import { WorkflowDefinition } from '../../src/modules/workflow/workflow.types';
 
-/** Per unit + season: woreda → zone, with return to the woreda, deadline and escalation. */
 export const TEST_PACKAGE: WorkflowDefinition = {
   name: 'TEST_PACKAGE_REVIEW',
   shape: 'UNIT_SEASON',
@@ -17,7 +15,6 @@ export const TEST_PACKAGE: WorkflowDefinition = {
   escalation: { everyHours: 24, maxLevel: 2 }
 };
 
-/** Per record: a kebele decision, reminders only. */
 export const TEST_RECORD: WorkflowDefinition = {
   name: 'TEST_RECORD_REVIEW',
   shape: 'RECORD',

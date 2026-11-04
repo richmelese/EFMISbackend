@@ -1,6 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** The farmer approval level after the kebele's approval reads 'Kebele Approved' (the woreda review shows the rest). */
 export class KebeleApprovedLevel1793300002200 implements MigrationInterface {
   name = 'KebeleApprovedLevel1793300002200';
 

@@ -1,7 +1,3 @@
-// Logistics & Driver Management e2e — follows the spec's §22 example scenario end to end:
-// driver onboarding → truck + GPS device → Traccar ingestion → SH 20 MT → eligible assignment (double-booking blocked)
-// → acceptance, checklist, loading, idempotent dispatch → GPS to destination geofence (auto ARRIVED) → 19.8 MT delivered
-// with proof (0.2 MT discrepancy) → inventory reconciled → trip completed, truck & driver released. Plus WebSocket auth & RBAC.
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DataSource } from 'typeorm';
@@ -84,7 +80,7 @@ describe('Logistics & Driver Management (e2e)', () => {
       licenceNumber: 'ET-DL-0999-2024', licenceClass: 'CE', licenceExpiryDate: '2029-12-31', employer: 'ESLSE'
     }).expect(201);
     expect(d.body.verificationStatus).toBe('PENDING_VERIFICATION');
-    expect(d.body.licenceNumber).toBe('ET-DL-0999-2024'); // manager has drivers:sensitive
+    expect(d.body.licenceNumber).toBe('ET-DL-0999-2024');
     expect((await api('post', `/v1/drivers/${d.body.id}/verify`, t.MANAGER).send({})).status).toBe(422);
     const doc = await api('post', `/v1/drivers/${d.body.id}/documents`, t.MANAGER)
       .field('documentType', 'LICENCE').field('expiresAt', '2029-12-31').attach('file', PDF, { filename: 'licence.pdf', contentType: 'application/pdf' }).expect(201);
@@ -92,7 +88,6 @@ describe('Logistics & Driver Management (e2e)', () => {
     const v = await api('post', `/v1/drivers/${d.body.id}/verify`, t.MANAGER).send({}).expect(200);
     expect(v.body.verificationStatus).toBe('VERIFIED');
     expect(v.body.availabilityStatus).toBe('AVAILABLE');
-    // dispatcher can read drivers but not licence numbers
     const asDispatcher = await api('get', `/v1/drivers/${d.body.id}`, t.DISPATCHER).expect(200);
     expect(asDispatcher.body.licenceNumber).toMatch(/^\*+/);
   });
@@ -120,13 +115,12 @@ describe('Logistics & Driver Management (e2e)', () => {
     expect(JSON.stringify((await send(pos(9000, now - 120_000))).body)).toContain('OUT_OF_ORDER');
     expect(JSON.stringify((await send(pos(1, now, '999999999999999'))).body)).toMatch(/REJECTED|UNKNOWN_DEVICE/);
     const live = await api('get', `/v1/tracking/trucks/${ids.TRUCK}`, t.DISPATCHER).expect(200);
-    expect(JSON.stringify(live.body)).toContain('18.52'); // 10 knots = 18.52 km/h
+    expect(JSON.stringify(live.body)).toContain('18.52');
   });
 
   it('real Traccar forwarding: id 0 positions all ingested, webhook + poller copies deduplicated, link close does not flap', async () => {
     const send = (body: object) => api('post', '/v1/integrations/traccar/positions').set('X-Traccar-Secret', SECRET).send(body);
     const base = Date.now() - 30_000;
-    // Traccar pushes before persisting: every forwarded position has id 0
     const fwd = (ms: number, lng: number) => ({
       position: { id: 0, deviceId: 77, latitude: 8.5873, longitude: lng, speed: 20, course: 90, fixTime: new Date(ms).toISOString() },
       device: { id: 77, uniqueId: '352093100777777' }
@@ -134,10 +128,8 @@ describe('Logistics & Driver Management (e2e)', () => {
     const results: string[] = [];
     for (let i = 0; i < 3; i++) results.push(JSON.stringify((await send(fwd(base + i * 5_000, 39.1213 + i * 0.001))).body));
     for (const r of results) expect(r).toContain('ACCEPTED');
-    // the same fix later pulled by the poller with its persisted id → duplicate, not a second row
     const pulled = { ...fwd(base + 10_000, 39.1233), position: { ...fwd(base + 10_000, 39.1233).position, id: 555001 } };
     expect(JSON.stringify((await send(pulled)).body)).toContain('DUPLICATE');
-    // tracker closes its link right after sending → platform says offline → connectivity unchanged
     const ev = await api('post', '/v1/integrations/traccar/events').set('X-Traccar-Secret', SECRET)
       .send({ event: { id: 9901, type: 'deviceOffline', deviceId: 77, eventTime: new Date().toISOString() }, device: { id: 77, uniqueId: '352093100777777' } }).expect(200);
     expect(JSON.stringify(ev.body)).toContain('RECENTLY_SEEN');
@@ -168,7 +160,6 @@ describe('Logistics & Driver Management (e2e)', () => {
     const bad = await api('post', '/v1/trips', t.DISPATCHER).send({ shipmentIds: [ids.SHIPMENT], truckId: ids.TRUCK, driverId: ids.HANA, routeId: ids.ROUTE, plannedStartAt: start });
     expect(bad.status).toBe(422);
     expect(JSON.stringify(bad.body).toLowerCase()).toContain('licence');
-    // assignment modal: eligible trucks for the load, and why the others cannot be selected
     const fits = await api('get', '/v1/trucks/eligible?quantity=20&cargoType=BAGGED_FERTILIZER', t.DISPATCHER).expect(200);
     expect(fits.body.eligible.map((x: any) => x.id)).toContain(ids.TRUCK);
     const tooBig = await api('get', '/v1/trucks/eligible?quantity=35', t.DISPATCHER).expect(200);
@@ -176,13 +167,11 @@ describe('Logistics & Driver Management (e2e)', () => {
     expect(ours.reasons.join(' ')).toContain('capacity');
     const trip = await api('post', '/v1/trips', t.DISPATCHER).send({ shipmentIds: [ids.SHIPMENT], truckId: ids.TRUCK, driverId: ids.SOLOMON, routeId: ids.ROUTE, plannedStartAt: start }).expect(201);
     ids.TRIP = trip.body.id;
-    // reassignment: the trip's own (now RESERVED) truck stays eligible when re-validating that trip
     const own = await api('get', `/v1/trucks/eligible?quantity=20&excludeTripId=${ids.TRIP}`, t.DISPATCHER).expect(200);
     expect(own.body.eligible.map((x: any) => x.id)).toContain(ids.TRUCK);
     const other = await api('get', '/v1/trucks/eligible?quantity=20', t.DISPATCHER).expect(200);
     expect(other.body.eligible.map((x: any) => x.id)).not.toContain(ids.TRUCK);
     expect(trip.body.tripNumber).toMatch(/^TR-\d{4,}$/);
-    // second shipment, same driver + truck → rejected
     const s2 = await api('post', '/v1/shipments', t.DISPATCHER).send({
       originWarehouseId: ids['WH-MOJO'], destinationWarehouseId: ids['WH-NAZRET'], productId: ids.NPSB, cargoDescription: '5 MT NPSB', plannedQuantity: 5,
       plannedPickupAt: start, plannedDeliveryAt: new Date(Date.now() + 5 * 3600e3).toISOString()
@@ -206,7 +195,7 @@ describe('Logistics & Driver Management (e2e)', () => {
     expect(d2.body).toEqual(d1.body);
     const s = await api('get', `/v1/shipments/${ids.SHIPMENT}`, t.DISPATCHER).expect(200);
     expect(s.body.status).toBe('IN_TRANSIT');
-    expect(s.body.waybillNumber).toMatch(/^WB-\d{4}-\d{6}$/); // issued at dispatch
+    expect(s.body.waybillNumber).toMatch(/^WB-\d{4}-\d{6}$/);
   });
 
   it('GPS fixes recorded before dispatch (late upload) do not move the trip lifecycle', async () => {
@@ -236,7 +225,7 @@ describe('Logistics & Driver Management (e2e)', () => {
     expect(trip.body.status).toBe('ARRIVED');
     const types = app.get(RealtimeService).recent.map(e => e.eventType);
     expect(types).toEqual(expect.arrayContaining(['truck.location.updated', 'trip.status.updated', 'geofence.entered']));
-    expect(await app.get(DataSource).getRepository(JobFailure).count()).toBe(0); // tracking processor handled every job
+    expect(await app.get(DataSource).getRepository(JobFailure).count()).toBe(0);
     const milestones = await api('get', `/v1/trips/${ids.TRIP}/milestones`, t.DISPATCHER).expect(200);
     expect(JSON.stringify(milestones.body)).toContain('REACHED');
   });
@@ -245,9 +234,7 @@ describe('Logistics & Driver Management (e2e)', () => {
     const destBefore = items((await api('get', `/v1/warehouses/${ids['WH-ADAMA-UNION']}/inventory`, t.MANAGER).expect(200)).body);
     const onHandBefore = destBefore.find((b: any) => b.productId === ids.NPSB || b.sku === 'NPSB').onHand;
     await api('post', `/v1/trips/${ids.TRIP}/unloading`, t.DISPATCHER).send({}).expect(200);
-    // origin storekeeper is not authorised for the destination warehouse
     expect((await api('post', `/v1/shipments/${ids.SHIPMENT}/delivery-confirmations`, t.STORE_MOJO).field('receiverName', 'X').field('receivedQuantity', '19.8').field('condition', 'GOOD')).status).toBe(403);
-    // discrepancy without proof → 422
     expect((await api('post', `/v1/shipments/${ids.SHIPMENT}/delivery-confirmations`, t.DISPATCHER)
       .field('receiverName', 'Adama Union storekeeper').field('receivedQuantity', '19.8').field('condition', 'SHORT').field('finalDelivery', 'true')).status).toBe(422);
     const confirm = () => api('post', `/v1/shipments/${ids.SHIPMENT}/delivery-confirmations`, t.DISPATCHER).set('Idempotency-Key', 'delivery-e2e-1')
@@ -255,7 +242,6 @@ describe('Logistics & Driver Management (e2e)', () => {
       .field('notes', '4 bags torn').attach('proof', PDF, { filename: 'pod.pdf', contentType: 'application/pdf' });
     const first = await confirm().expect(201);
     expect(JSON.stringify(first.body)).toMatch(/-0\.2\b|-0\.19999/);
-    // the proof lives in the MinIO bucket for delivery proofs, under <shipmentId>/…, and downloads byte for byte
     const deliveryId = first.body.id ?? first.body.delivery?.id;
     const [row] = await app.get(DataSource).query(`SELECT proof_of_delivery_storage_key AS key FROM deliveries WHERE id = $1`, [deliveryId]);
     expect(row.key.startsWith(`${ids.SHIPMENT}/`)).toBe(true);

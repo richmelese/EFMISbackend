@@ -2,11 +2,6 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 import { backfillAlertUnits } from '../../modules/alerts/alert-units';
 import { backfillReportRegionUnits } from '../../modules/reports/report-region-units';
 
-/**
- * Alerts and daily reports get an administrative unit so field and regional officers only see their own area.
- * alerts.unit_id: from area-sourced alerts (kebele/woreda/zone/region); others stay national (null).
- * report_regions.admin_unit_id: report region ids mapped onto admin_units regions.
- */
 export class AreaScopeForAlertsAndReports1793300000400 implements MigrationInterface {
   name = 'AreaScopeForAlertsAndReports1793300000400';
 

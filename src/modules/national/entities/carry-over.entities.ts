@@ -1,6 +1,5 @@
 import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-/** Carry-over stock by facility tier (REQ-1.3-004). */
 @Entity('carry_over_facilities')
 export class CarryOverFacility {
   @PrimaryGeneratedColumn() id: number;
@@ -11,7 +10,6 @@ export class CarryOverFacility {
   @Column({ type: 'int', default: 0 }) sort: number;
 }
 
-/** Carry-over stock by fertilizer type; usable = not expired AND QC passed (REQ-1.3-004). */
 @Entity('carry_over_stocks')
 export class CarryOverStock {
   @PrimaryColumn({ type: 'varchar', length: 20 }) type: string;

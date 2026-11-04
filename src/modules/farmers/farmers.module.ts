@@ -24,7 +24,6 @@ import { Errors } from '../../common/utils/errors';
   imports: [
     TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification, FarmerChangeProposal]),
     DemandModule,
-    // REQ-1.1-002 uploads: memory storage, size limit from config, JPEG/PNG/PDF only
     MulterModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

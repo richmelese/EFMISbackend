@@ -17,7 +17,6 @@ import { AlertsService } from './alerts.service';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { assertInScope, isNational } from '../../common/utils/scope';
 
-// ---------------- DTOs ----------------
 class CreateAlertDto {
   @ApiProperty({ enum: RULES.alertSeverities }) @IsIn(RULES.alertSeverities) severity: AlertSeverity;
   @ApiProperty() @IsString() @MinLength(5) title: string;
@@ -58,10 +57,8 @@ class AlertListQuery extends PageQueryDto {
 
 const SEVERITY_RANK: Record<string, number> = { CRITICAL_RED: 0, HIGH_ORANGE: 1, MEDIUM_YELLOW: 2 };
 
-/** Critical event alerts & PMO SLA centre (REQ-1.2-006, REQ-INT-005). */
 @ApiTags('Critical Alerts (REQ-INT-005)')
 @ApiBearerAuth()
-// Available at /api/alerts (EFMIS) and /api/v1/alerts (Logistics API inventory)
 @Controller({ path: 'alerts', version: [VERSION_NEUTRAL, '1'] })
 export class AlertsController {
   constructor(
@@ -78,14 +75,12 @@ export class AlertsController {
     return a;
   }
 
-  /** An alert the user may see (403 OUT_OF_SCOPE for another area's alert). */
   private async getVisible(user: AuthUser, id: string, m?: EntityManager): Promise<Alert> {
     const a = await this.get(id, m);
     await this.alerts.assertVisible(user, a);
     return a;
   }
 
-  /** Load, mutate (inside a transaction), audit, return the updated alert. */
   private async transition(id: string, action: string, user: AuthUser, details: unknown, ctx: RequestContext,
     mutate: (a: Alert, m: EntityManager) => Promise<unknown>) {
     return this.ds.transaction(async m => {

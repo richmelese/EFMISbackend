@@ -28,38 +28,16 @@ import {
   DemandPackage, DemandPackageAdjustment, DemandPackageLine, DemandPackageMember, DemandPackageVersion, PackageStatus
 } from './entities/demand-package.entity';
 
-/** Comment thread scope of a package (CommentsService). */
 export const PACKAGE_THREAD = 'DEMAND_PACKAGE';
 
-/** Queue level → the packages it reviews. */
 const QUEUE_CHILD_TYPE = { woreda: 'KEBELE', zone: 'WOREDA' } as const;
-/** Officers told about a decision on their package. */
 const OWNER_ROLE: Record<string, string> = { KEBELE: 'KEBELE', WOREDA: 'WOREDA', ZONE: 'ZONE' };
-/** An adjustment above this share of the quantity is flagged on the dashboard. */
 const LARGE_ADJUSTMENT_PCT = 10;
 const WAITING: PackageStatus[] = ['SUBMITTED', 'HELD', 'DISPUTED'];
 
 const isLarge = (a: Pick<DemandPackageAdjustment, 'changePct' | 'toQtl'>) =>
   a.changePct === null ? Number(a.toQtl) > 0 : Math.abs(Number(a.changePct)) > LARGE_ADJUSTMENT_PCT;
 
-/**
- * Woreda and zone review of demand packages (Phase 5 Stage B, REQ-1.2-003 / REQ-1.2-004). The woreda reviews its own
- * package, whose members are the kebele packages submitted to it; the zone reviews its package of woreda packages.
- *  - APPROVE / RETURN the waiting members, PARTIAL_APPROVE (some approved and locked, the others returned),
- *    HOLD (woreda) / DISPUTE (zone, flags the discrepancy for the region) and RESUME. Each member decision is an
- *    action on the member's review case (signature where the step requires it).
- *  - A returned member comes back as a new revision: a kebele resubmits its requests, a woreda package returned by the
- *    zone reopens its kebele packages in the woreda's next package.
- *  - Once every member is approved (decision P3) the reviewer's package is signed and submitted to the next level.
- *  - Adjustments change a waiting member's quantity of one fertilizer type, with a mandatory justification; every
- *    change is versioned and audited.
- */
-/**
- * The queue and its counts leave out a revision returned for revision once the unit has submitted a later one; it stays
- * in the package's revision history. A newer revision still being prepared (OPEN) does not hide it, so the reviewer
- * still sees the unit as returned until it resubmits. An approved revision always stays: a later revision only adds
- * the approvals collected after it was submitted.
- */
 const NOT_SUPERSEDED = `NOT (p.status = 'RETURNED' AND EXISTS (SELECT 1 FROM demand_packages nx WHERE nx.admin_unit_id = p.admin_unit_id
   AND nx.season_id = p.season_id AND nx.revision > p.revision AND nx.status <> 'OPEN'))`;
 
@@ -78,7 +56,6 @@ export class AreaReviewService {
     private readonly comments: CommentsService
   ) {}
 
-  // ------------------------------------------------------------------ reading
 
   async queue(user: AuthUser, query: { level: 'woreda' | 'zone'; seasonId?: string; status?: string }): Promise<PackageQueueItemDto[]> {
     const seasonId = await this.seasonOf(query.seasonId);
@@ -157,7 +134,6 @@ export class AreaReviewService {
     };
   }
 
-  // ------------------------------------------------------------------ decisions
 
   async decide(user: AuthUser, id: string, dto: PackageDecisionDto, ctx: RequestContext = {}): Promise<PackageDecisionResultDto> {
     return this.ds.transaction(async m => {
@@ -167,7 +143,6 @@ export class AreaReviewService {
       if (action === 'HOLD' && level !== 'WOREDA') throw Errors.badRequest('Only a woreda holds a package; the zone disputes it');
       if (action === 'DISPUTE' && level !== 'ZONE') throw Errors.badRequest('Only a zone disputes a package; the woreda holds it');
       const paused: PackageStatus = level === 'WOREDA' ? 'HELD' : 'DISPUTED';
-      // RESUME continues a held package, or held members of an open one (a kebele held on its own)
       if (action === 'RESUME' ? pkg.status !== paused && pkg.status !== 'OPEN' : pkg.status !== 'OPEN') {
         throw Errors.conflict(`${action} is not available while the package is ${pkg.status}`, { status: pkg.status });
       }
@@ -191,7 +166,6 @@ export class AreaReviewService {
         await this.tellOwner(child, step.action, step.comments, pkg, m);
       }
 
-      // holding chosen members (memberIds) pauses only them: the package stays open for the other members
       const wholePackage = action === 'DISPUTE' || action === 'RESUME' || (action === 'HOLD' && !dto.memberIds?.length);
       if (wholePackage && pkg.status !== (action === 'RESUME' ? 'OPEN' : paused)) {
         pkg.status = action === 'RESUME' ? 'OPEN' : paused;
@@ -208,7 +182,6 @@ export class AreaReviewService {
     });
   }
 
-  /** Which member cases get which action. Every member named must be waiting for this review. */
   private planDecision(action: PackageDecision, dto: PackageDecisionDto, members: DemandPackageChildDto[], paused: PackageStatus) {
     const waiting = members.filter(c => c.status === 'SUBMITTED');
     const comments = dto.comments?.trim() || null;
@@ -241,10 +214,6 @@ export class AreaReviewService {
     return [...new Set(ids)].map(packageId => ({ packageId, action, comments }));
   }
 
-  /**
-   * Decision P3: the reviewer's package goes to the next level once every member is approved — a returned member only
-   * counts once a later revision of the same unit is in the package (and approved). Signed with the approver's PIN.
-   */
   private async forwardIfComplete(
     user: AuthUser, pkg: DemandPackage, credential: { pin?: string; password?: string }, ctx: RequestContext, m: EntityManager
   ): Promise<boolean> {
@@ -274,7 +243,6 @@ export class AreaReviewService {
     return true;
   }
 
-  /** The zone returned a woreda package: its kebele packages are reviewed again in the woreda's next package. */
   private async reopenForWoreda(user: AuthUser, woredaPkg: DemandPackage, comments: string, m: EntityManager): Promise<void> {
     const next = await this.packages.ensureReviewPackage(woredaPkg.adminUnitId, woredaPkg.seasonId, 'WOREDA', m);
     const kebelePkgs = (await this.packages.childPackages(woredaPkg.id, m)).filter(c => c.status === 'APPROVED');
@@ -314,7 +282,6 @@ export class AreaReviewService {
     }, m);
   }
 
-  // ------------------------------------------------------------------ adjustments
 
   async adjust(user: AuthUser, id: string, dto: CreatePackageAdjustmentDto, ctx: RequestContext = {}): Promise<PackageAdjustmentDto> {
     return this.ds.transaction(async m => {
@@ -367,9 +334,7 @@ export class AreaReviewService {
     });
   }
 
-  // ------------------------------------------------------------------ export
 
-  /** A package as a file: totals by fertilizer type, its members (packages or farmers) and the adjustments (audited). */
   async exportPackage(user: AuthUser, id: string, format: TableExportFormat, ctx: RequestContext = {}) {
     const p = await this.detail(user, id);
     const review = p.unitType !== 'KEBELE';
@@ -415,7 +380,6 @@ export class AreaReviewService {
     return { body: await renderTableExport(doc, format), type: TABLE_EXPORT_TYPES[format], fileName: `efmis-${p.id}.${format}` };
   }
 
-  // ------------------------------------------------------------------ comments
 
   async addComment(user: AuthUser, id: string, dto: CreatePackageCommentDto, ctx: RequestContext = {}): Promise<PackageCommentDto> {
     return this.ds.transaction(async m => {
@@ -426,7 +390,6 @@ export class AreaReviewService {
     });
   }
 
-  // ------------------------------------------------------------------ helpers
 
   private async seasonOf(seasonId?: string): Promise<string> {
     if (seasonId) return (await this.seasons.byId(seasonId)).id;
@@ -435,7 +398,6 @@ export class AreaReviewService {
     return current.id;
   }
 
-  /** A package inside the user's area (404 / 403 otherwise). */
   private async load(user: AuthUser, id: string, m: EntityManager, lock = false): Promise<DemandPackage> {
     const pkg = await m.getRepository(DemandPackage).findOne({ where: { id }, ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}) });
     if (!pkg) throw Errors.notFound('Demand package');
@@ -443,7 +405,6 @@ export class AreaReviewService {
     return pkg;
   }
 
-  /** A woreda / zone package the user may review (their level's permission). */
   private async loadReviewPackage(user: AuthUser, id: string, m: EntityManager, lock = false): Promise<DemandPackage> {
     const pkg = await this.load(user, id, m, lock);
     if (pkg.unitType === 'KEBELE') {
@@ -482,7 +443,7 @@ export class AreaReviewService {
     if (pkg.status === paused) return ['RESUME'];
     if (pkg.status !== 'OPEN') return [];
     const waiting = members.filter(c => !c.released && c.status === 'SUBMITTED').length;
-    const held = members.some(c => !c.released && c.status === paused); // a member held on its own
+    const held = members.some(c => !c.released && c.status === paused);
     return [
       ...(waiting ? ['APPROVE', 'RETURN', ...(waiting > 1 ? ['PARTIAL_APPROVE'] : []), pkg.unitType === 'WOREDA' ? 'HOLD' : 'DISPUTE'] : []),
       ...(held ? ['RESUME'] : []),

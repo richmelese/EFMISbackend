@@ -63,7 +63,6 @@ export class TrackingController {
     }));
     const results = await this.tracking.ingest(positions, 'SIMULATOR');
     const summary = summarize(results);
-    // one audit entry per simulator run (individual GPS points are never audited)
     await this.audit.record(user, 'GPS_SIMULATION_RUN', truck.id, { fleetCode: truck.fleetCode, points: positions.length, summary }, ctx);
     return { truckId: truck.id, fleetCode: truck.fleetCode, summary, results };
   }

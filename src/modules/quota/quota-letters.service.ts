@@ -20,7 +20,6 @@ import { CreateLettersDto, CreateProcurementRequestDto, ProcurementStatusDto } f
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
 
-/** Electronic quota letters (REQ-1.4-006) and automatic procurement requests / POs to EABC (REQ-1.4-010). */
 @Injectable()
 export class QuotaLettersService {
   constructor(
@@ -37,7 +36,6 @@ export class QuotaLettersService {
     private readonly figures: NationalFiguresService
   ) {}
 
-  // ---------------- Letters ----------------
   async letterToFrontend(l: QuotaLetter) {
     const sig = l.signatureId ? await this.signatures.findById(l.signatureId) : null;
     return this.letterShape(l, sig);
@@ -106,7 +104,6 @@ export class QuotaLettersService {
     return rows.map(l => this.letterShape(l, sigs.find(s => s.id === l.signatureId) || null));
   }
 
-  /** Letters are addressed to a region: readable from inside or below it; `act` (acknowledge) only by the region. */
   private async letterFor(user: AuthUser, id: string, act = false) {
     const l = await this.letters.findOneBy({ id });
     if (!l) throw Errors.notFound('Quota letter');
@@ -123,7 +120,6 @@ export class QuotaLettersService {
     return this.letterToFrontend((await this.letters.findOneBy({ id: l.id }))!);
   }
 
-  /** Print-ready HTML rendering of the letter (browser "Save as PDF" for PDF/A archival copies) */
   async printLetter(user: AuthUser, id: string): Promise<string> {
     const l = await this.letterToFrontend(await this.letterFor(user, id));
     const c = l.content || {};
@@ -155,7 +151,6 @@ export class QuotaLettersService {
     return this.letterToFrontend((await this.letters.findOneBy({ id: l.id }))!);
   }
 
-  // ---------------- Procurement requests / POs (REQ-1.4-010) ----------------
   poToFrontend(p: PurchaseOrder) {
     return {
       id: p.id, controlNo: p.controlNo, season: p.season, status: p.status, priority: p.priority, payload: p.payload, history: p.history || [],
@@ -221,7 +216,6 @@ export class QuotaLettersService {
     return this.poToFrontend(p);
   }
 
-  /** EABC acknowledgement workflow */
   async updateProcurementStatus(user: AuthUser, id: string, dto: ProcurementStatusDto, ctx: RequestContext) {
     const p = await this.orders.findOneBy({ id });
     if (!p) throw Errors.notFound('Procurement request');

@@ -7,20 +7,14 @@ export interface AppConfig {
   corsOrigins: string[];
   db: { host: string; port: number; username: string; password: string; database: string; migrationsRun: boolean; seedOnStart: boolean };
   jwt: { secret: string; expiresIn: string };
-  /** HMAC key for electronic signatures (separate from the JWT secret; replaced by government PKI later). */
   signatures: { secret: string };
   sessionIdleMinutes: number;
-  /** Concurrent signed-in sessions per user; the oldest is ended when a new one would exceed it. */
   sessionMaxPerUser: number;
-  /** Roles (base role or role id) that sign in with password + one-time code. Roles holding user, role or unit administration always do. */
   mfaRoles: string[];
   demoMode: boolean;
-  /** Web sign-in for UNION and PC users (MoA decision 2: off until confirmed; the accounts can be created either way). */
   unionPcLoginEnabled: boolean;
   maxUploadBytes: number;
-  /** Farmer document image checks (REQ-1.1-002 / -005) */
   documents: DocumentChecksConfig;
-  /** MinIO (S3 API) holding every uploaded file — the only file storage (no local filesystem). */
   storage: {
     endPoint: string;
     port: number;
@@ -29,15 +23,12 @@ export interface AppConfig {
     secretKey: string;
     region: string;
     buckets: { farmerDocuments: string; driverDocuments: string; deliveryProofs: string };
-    /** Write-once retention (GOVERNANCE mode); only takes effect on buckets created with it */
     objectLock: boolean;
-    /** Attempts to reach MinIO on start before refusing to start (it may still be booting) */
     connectAttempts: number;
   };
   schedulerEnabled: boolean;
   kebeleEscalationDays: number;
   integrations: { nsisUrl: string; eabcUrl: string; ussdGatewayKey: string };
-  /** National registries (REQ-1.1-003, REQ-1.5-003): an empty url uses the simulated registry */
   registries: Record<'fayda' | 'nrlais' | 'ati', RegistryConfig>;
   redisUrl: string;
   logistics: {
@@ -47,13 +38,10 @@ export interface AppConfig {
 }
 
 export interface DocumentChecksConfig {
-  /** Minimum resolution (longer side × shorter side), REQ-1.1-005: 800 × 600 */
   minWidth: number;
   minHeight: number;
-  /** Mean brightness 0–255 below which an image is "too dark", above which "too bright" */
   minBrightness: number;
   maxBrightness: number;
-  /** Sharpness (variance of the Laplacian on a ≤1024 px greyscale copy) below which an image is "blurry" */
   minSharpness: number;
 }
 
@@ -63,7 +51,6 @@ export interface RegistryConfig {
   clientId: string;
   clientSecret: string;
   timeoutMs: number;
-  /** Simulated registry only: answer "unavailable" to every call */
   simulateOutage: boolean;
 }
 
@@ -152,7 +139,6 @@ export default (): AppConfig => {
     if (cfg.signatures.secret === 'change-me-efmis-dev-signature-secret') throw new Error('SIGNATURE_SECRET must be set in production');
     if (cfg.signatures.secret.length < 32) throw new Error('SIGNATURE_SECRET must be at least 32 characters in production');
     if (cfg.signatures.secret === cfg.jwt.secret) throw new Error('SIGNATURE_SECRET must differ from JWT_SECRET');
-    // Seeding creates demo accounts with a published password — never in production (create the first admin with create-admin).
     if (cfg.db.seedOnStart) throw new Error('DB_SEED_ON_START must be false in production');
     if (cfg.corsOrigins.includes('*')) throw new Error('CORS_ORIGINS must list explicit origins in production');
     if (cfg.demoMode) throw new Error('DEMO_MODE must be false in production');

@@ -8,13 +8,10 @@ import { AdminUnit } from './entities/admin-unit.entity';
 import { AdminUnitDetailDto, AdminUnitDto, AdminUnitTreeDto } from './dto/admin-unit.dto';
 import { COUNTRY_UNIT_ID } from './admin-unit-backfill';
 
-/** Legacy chain column for each of the four original levels. */
 const CHAIN_KEY: Partial<Record<AdminUnit['type'], keyof UnitRef>> = { REGION: 'regionId', ZONE: 'zoneId', WOREDA: 'woredaId', KEBELE: 'kebeleId' };
 
-/** The administrative unit tree. Owner of `admin_units`. */
 @Injectable()
 export class AdminUnitsService {
-  /** id → path; units change rarely (Phase 1 editing calls invalidate()). */
   private readonly paths = new Map<string, string | null>();
 
   constructor(@InjectRepository(AdminUnit) readonly repo: Repository<AdminUnit>) {}
@@ -43,7 +40,6 @@ export class AdminUnitsService {
     return u;
   }
 
-  /** Ancestors from the country down to the parent. */
   async ancestors(unit: AdminUnit, m?: EntityManager): Promise<AdminUnit[]> {
     return this.r(m)
       .createQueryBuilder('a')
@@ -56,7 +52,6 @@ export class AdminUnitsService {
     return this.r(m).find({ where: { parentId }, order: { sort: 'ASC', name: 'ASC' } });
   }
 
-  /** The unit and everything below it, ordered so parents come before children. */
   subtree(unit: AdminUnit, m?: EntityManager): Promise<AdminUnit[]> {
     return this.r(m)
       .createQueryBuilder('a')
@@ -67,7 +62,6 @@ export class AdminUnitsService {
       .getMany();
   }
 
-  /** Scope reference of a unit: its path plus the legacy region/zone/woreda/kebele chain. */
   async unitRef(idOrUnit: string | AdminUnit, m?: EntityManager): Promise<UnitRef | null> {
     const unit = typeof idOrUnit === 'string' ? await this.findById(idOrUnit, m) : idOrUnit;
     if (!unit) return null;
@@ -79,7 +73,6 @@ export class AdminUnitsService {
     return ref;
   }
 
-  /** The unit the user's tree starts at: the country for national roles, otherwise their own unit (or none). */
   async rootFor(user: AuthUser): Promise<AdminUnit | null> {
     if (isNational(user)) return this.findById(COUNTRY_UNIT_ID);
     return user.adminUnitId ? this.findById(user.adminUnitId) : null;
@@ -99,7 +92,6 @@ export class AdminUnitsService {
     return roots;
   }
 
-  /** A unit is readable when it is inside the user's unit, or above it (breadcrumbs, roll-up views). */
   async detail(user: AuthUser, id: string): Promise<AdminUnitDetailDto> {
     const unit = await this.byId(id);
     const ref = (await this.unitRef(unit))!;
@@ -108,7 +100,6 @@ export class AdminUnitsService {
     return { ...this.toDto(unit), ancestors: (await this.ancestors(unit)).map(a => this.toDto(a)), childCount };
   }
 
-  /** Children only inside the user's unit (a unit above it would expose sibling areas). */
   async childrenFor(user: AuthUser, id: string): Promise<AdminUnitDto[]> {
     const ref = await this.unitRef(id);
     if (!ref) throw Errors.notFound(`Administrative unit ${id} not found`);

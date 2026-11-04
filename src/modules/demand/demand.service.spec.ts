@@ -174,7 +174,6 @@ describe('DemandService (Phase 3 Stage C)', () => {
 
   describe('Workflow and Outbox Integration on SUBMITTED', () => {
     it('creates workflow case, publishes event, and enqueues outbox message on SUBMITTED', async () => {
-      // Setup get() response
       mockSubmissionsRepo.findOne.mockImplementation(({ where }) => {
         return Promise.resolve({
           id: 'SUB-2026-001',

@@ -1,14 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 5 Stage A (REQ-1.2-001, REQ-1.2-003): demand packages. A kebele's approved demand leaves the kebele as one
- * package per season (with revisions for later approvals); woreda and zone packages follow in Stage B.
- *  - demand_packages: one row per unit + season + revision; at most one OPEN package per unit and season
- *  - demand_package_members: the requests (kebele) or child packages (woreda / zone); a request is in one package only
- *  - demand_package_lines: package totals per fertilizer type
- * Backfill: one OPEN revision-1 package per kebele + season that already has KEBELE_APPROVED requests (members are
- * taken when the package is submitted).
- */
 export class DemandPackages1793300001700 implements MigrationInterface {
   name = 'DemandPackages1793300001700';
 
@@ -78,7 +69,6 @@ export class DemandPackages1793300001700 implements MigrationInterface {
       )
     `);
 
-    // backfill: an OPEN package for every kebele + season with approved requests
     await q.query(`
       INSERT INTO demand_packages (id, unit_type, admin_unit_id, season_id, revision, status)
       SELECT DISTINCT 'PKG-' || ds.season_id || '-' || ds.admin_unit_id || '-R1', 'KEBELE', ds.admin_unit_id, ds.season_id, 1, 'OPEN'

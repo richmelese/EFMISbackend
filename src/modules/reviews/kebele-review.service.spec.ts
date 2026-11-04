@@ -60,7 +60,6 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
   };
 
   beforeEach(async () => {
-    // the farmer's current demand lines (one per fertilizer, registry names)
     mockFarmerDemandRepo = {
       findOne: jest.fn(async ({ where }: any) => ({ farmerId: where.farmerId, type: where.type, reviewComment: null })),
       save: jest.fn(async (e) => e)
@@ -248,7 +247,6 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
       expect(sub.lines.find((l: any) => l.fertilizerType === 'UREA')).toMatchObject({ status: 'REVISION_REQUESTED', approvedQtl: null, reviewComment: 'Check the farm size' });
       expect(mockSignatures.sign).toHaveBeenCalled();
       expect(mockFarmersRepo.update).toHaveBeenCalledWith({ id: 'FARM-001' }, { approvalLevel: 'Partially Approved • Revision Requested' });
-      // each fertilizer keeps its own note on the farmer's demand lines: none on the approved one
       const saved = mockFarmerDemandRepo.save.mock.calls.map((c: any[]) => c[0]);
       expect(saved.find((d: any) => d.type === 'NPSB')?.reviewComment).toBeNull();
       expect(saved.find((d: any) => d.type === 'UREA')?.reviewComment).toBe('Check the farm size');
@@ -357,7 +355,6 @@ describe('KebeleReviewService (Stage E - reviews module)', () => {
         lines: [{ fertilizerType: 'NPS_B', requestedQtl: 7, approvedQtl: null }]
       }
     ];
-    // fresh copies: a review changes the submissions it is given
     const freshBatch = () => mockBatchSubmissions.map((sub: any) => ({ ...sub, lines: (sub.lines || []).map((l: any) => ({ ...l })) }));
 
     it('approves up to 100 submissions atomically with one PIN signature', async () => {

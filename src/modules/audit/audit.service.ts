@@ -11,18 +11,12 @@ import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { AuditDashboardDto, AuditEntryDto, AuditFilterDto, AuditPageDto } from './dto/audit.dto';
 
 const GENESIS = 'sha256:' + '0'.repeat(64);
-const CHAIN_LOCK = 4_242_001; // pg advisory lock key serialising chain appends
-/** Hash layout written by record(); version 1 rows (before unit / old / new values) are still verified as they were. */
+const CHAIN_LOCK = 4_242_001;
 const HASH_VERSION = 2;
 
-/** Changes to who may do what and where: users, roles and permissions, the unit tree, system configuration. */
 export const PRIVILEGED_ACTIONS = ['USER\\_%', 'ROLE\\_%', 'UNIT\\_%', 'UNITS\\_%', 'SYSTEM_CONFIGURATION_CHANGED'];
 export const FAILED_SIGN_IN = 'LOGIN_FAILED';
 
-/**
- * Old / new values as field → value. Some writers record a single value (the workflow engine: old / new status);
- * it is shown as one field, "value", so every reader can list the changes the same way. Stored rows are unchanged.
- */
 const asValues = (v: unknown): Record<string, unknown> | null =>
   v === null || v === undefined ? null : isPlainObject(v) ? (v as Record<string, unknown>) : { value: v };
 
@@ -30,17 +24,14 @@ export interface Actor {
   id?: string | null;
   name?: string;
   role?: string;
-  /** The actor's unit: where the action happened unless the context names another unit */
   adminUnitId?: string | null;
 }
 
 export interface AuditContext extends RequestContext {
   timestamp?: string;
-  /** Unit the action happened in (the changed unit, the changed user's unit, a farmer's kebele). Default: the actor's unit. */
   unitId?: string | null;
 }
 
-/** Internal lookups by other modules (they apply their own scope to the target first). */
 export interface AuditQuery {
   user?: string;
   action?: string;
@@ -64,10 +55,8 @@ const parse = (s: string | null): unknown => {
     return s;
   }
 };
-/** A date alone means the whole day. */
 const endOf = (to: string) => (to.length === 10 ? `${to} 23:59:59` : to);
 
-/** Immutable, hash-chained audit trail (REQ-1.7-002). */
 @Injectable()
 export class AuditService {
   constructor(@InjectDataSource() private readonly ds: DataSource) {}
@@ -77,11 +66,6 @@ export class AuditService {
     return JSON.stringify(e.hashVersion === HASH_VERSION ? [...v1, e.unitId, e.oldValues, e.newValues, e.hashVersion] : v1);
   }
 
-  /**
-   * Append an entry. Pass `manager` when inside a transaction so the audit row commits atomically with the change.
-   * details typically carries { old, new, reason, ... }: `old` and `new` are stored as the entry's structured old /
-   * new values, the rest as details. `ctx.unitId` names the unit the action happened in (default: the actor's unit).
-   */
   async record(actor: Actor | null, action: string, target: string | null, details: unknown = null, ctx: AuditContext = {}, manager?: EntityManager): Promise<AuditLog> {
     let oldValues: unknown = null;
     let newValues: unknown = null;
@@ -124,7 +108,6 @@ export class AuditService {
     let details = parse(r.details);
     let oldValues = parse(r.oldValues) as Values;
     let newValues = parse(r.newValues) as Values;
-    // Entries written before Stage D kept old / new inside details: show them the same way.
     if (r.hashVersion !== HASH_VERSION && isPlainObject(details) && ('old' in details || 'new' in details)) {
       const { old, new: next, ...rest } = details;
       oldValues = isPlainObject(old) ? old : null;
@@ -150,7 +133,6 @@ export class AuditService {
     return rows.map(r => this.toFrontend(r, names));
   }
 
-  /** Entries about one record, for that record's history (the caller checks the record's scope). */
   async list(q: AuditQuery = {}) {
     const qb = this.ds.getRepository(AuditLog).createQueryBuilder('a');
     applySearch(qb, ['a.userName'], q.user, 'userq');
@@ -164,10 +146,6 @@ export class AuditService {
     return this.present(rows);
   }
 
-  /**
-   * Entries the user may see that match the filters. National roles see the whole trail; anyone else holding
-   * audit:read sees the entries of their own unit and the units below it (entries without a unit are national).
-   */
   private async filtered(user: AuthUser, f: AuditFilterDto): Promise<SelectQueryBuilder<AuditLog>> {
     const qb = this.ds.getRepository(AuditLog).createQueryBuilder('a');
     const s = scopeCondition(user, 'a', 'unitId');
@@ -199,7 +177,6 @@ export class AuditService {
     return { items: await this.present(rows), total, page, pageSize };
   }
 
-  /** Entries for an export, newest first; refuses (422) rather than silently cutting a larger result. */
   async forExport(user: AuthUser, f: AuditFilterDto, limit: number): Promise<AuditEntryDto[]> {
     const qb = await this.filtered(user, f);
     const total = await qb.getCount();
@@ -207,13 +184,11 @@ export class AuditService {
     return this.present(await qb.orderBy('a.seq', 'DESC').getMany());
   }
 
-  /** Action names present in the trail (filter list). */
   async actions(): Promise<string[]> {
     const rows: Array<{ action: string }> = await this.ds.query('SELECT DISTINCT action FROM audit_log ORDER BY action');
     return rows.map(r => r.action);
   }
 
-  /** Auditor dashboard: activity per day and action, privileged changes and failed sign-ins in a period. */
   async dashboard(user: AuthUser, q: { from?: string; to?: string }): Promise<AuditDashboardDto> {
     const to = q.to || nowStamp().slice(0, 10);
     const from = q.from || nowStamp(new Date(Date.now() - 29 * 864e5)).slice(0, 10);
@@ -266,7 +241,6 @@ export class AuditService {
     };
   }
 
-  /** Walk the chain in bounded batches (the log is append-only and unbounded, so never load it all at once); report the first broken link. */
   async verifyChain() {
     const BATCH = 5_000;
     const repo = this.ds.getRepository(AuditLog);

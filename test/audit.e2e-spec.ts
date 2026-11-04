@@ -1,7 +1,3 @@
-// Phase 1 Stage D (REQ-1.7-002): the audit trail records the unit and the old / new values of every user, role, unit
-// and permission change, failed sign-ins and views / exports of sensitive data; an auditor searches it by user, action,
-// unit (with sub-units) and date, exports it to CSV, Excel and PDF, and sees the auditor dashboard. The chain still
-// verifies across entries written before and after the new columns.
 import { DataSource } from 'typeorm';
 import { DEMO_PASSWORD } from '../src/database/seeds/seed.service';
 import { nowStamp, sha256 } from '../src/common/utils/helpers';
@@ -9,7 +5,7 @@ import { AuditService } from '../src/modules/audit/audit.service';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
 
 const TODAY = nowStamp().slice(0, 10);
-const ADAMA_FARMER = 'FARM-2026-04821'; // Wonji kebele (KEB-01), Adama woreda
+const ADAMA_FARMER = 'FARM-2026-04821';
 
 describe('Audit trail: search, export, dashboard (e2e)', () => {
   let t: TestApi;
@@ -24,7 +20,6 @@ describe('Audit trail: search, export, dashboard (e2e)', () => {
     expect(r.status).toBe(200);
     return r.body as { items: any[]; total: number; page: number; pageSize: number };
   };
-  /** Binary body for supertest (xlsx / pdf). */
   const binary = (res: any, cb: (err: Error | null, body: Buffer) => void) => {
     const chunks: Buffer[] = [];
     res.on('data', (c: Buffer) => chunks.push(c));
@@ -37,8 +32,6 @@ describe('Audit trail: search, export, dashboard (e2e)', () => {
     admin = await t.loginAs('ADMIN');
     auditor = await t.loginAs('AUDITOR');
 
-    // Stage A–C activity the auditor will look for: a PC under Wonji kebele, a user there, a role change, a
-    // deactivation, a custom role and failed sign-ins.
     expect((await api('post', '/v1/admin-units', admin).send({ type: 'PC', parentId: 'KEB-01', id: 'PC-AUDIT', name: 'Audit Test Cooperative' })).status).toBe(201);
     expect((await api('patch', '/v1/admin-units/PC-AUDIT', admin).send({ name: 'Audit Test Cooperative Ltd' })).status).toBe(200);
     const pcUser = await api('post', '/users', admin)
@@ -93,7 +86,6 @@ describe('Audit trail: search, export, dashboard (e2e)', () => {
       expect(items.find(e => e.target === ids.da)).toMatchObject({ userId: ids.da, unitId: 'KEB-01', details: { method: 'PASSWORD', reason: 'WRONG_PASSWORD' } });
       expect(items.find(e => e.target === 'nobody@efmis.test')).toMatchObject({ userId: null, user: 'nobody@efmis.test', role: 'ANONYMOUS', details: { reason: 'UNKNOWN_ACCOUNT' } });
       expect(JSON.stringify(items)).not.toContain('Wrong-Password-1');
-      // a deactivated or not-yet-enabled account: union / PC web sign-in is off until MoA decision 2
       const pcLogin = await api('post', `/users/${ids.pcUser}/reactivate`, admin);
       expect(pcLogin.status).toBe(200);
       expect((await t.call('post', '/auth/login').send({ email: 'pc.audit@efmis.test', password: DEMO_PASSWORD })).body.error.code).toBe('LOGIN_DISABLED');
@@ -215,7 +207,6 @@ describe('Audit trail: search, export, dashboard (e2e)', () => {
 
   describe('hash chain', () => {
     it('verifies across entries written before and after the unit / old / new columns', async () => {
-      // An entry as written before Stage D (hash_version 1: the new columns are not hashed), then a new one after it.
       const [head] = await ds.query(`SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1`);
       const legacy = {
         id: 'AUD-LEGACY-1', timestamp: '2026-09-30 10:00:00', userId: 'U-ADM-01', userName: 'System Administrator', role: 'ADMIN',
@@ -229,14 +220,12 @@ describe('Audit trail: search, export, dashboard (e2e)', () => {
       );
       await t.app.get(AuditService).record({ id: 'U-ADM-01', name: 'System Administrator', role: 'ADMIN' }, 'USER_UPDATED', ids.da, { old: { title: 'B' }, new: { title: 'C' } }, { unitId: 'KEB-01' });
       expect((await api('get', '/audit/verify', auditor).expect(200)).body.valid).toBe(true);
-      // the legacy entry is shown like a new one
       const shown = (await search(`target=${ids.da}&action=USER_UPDATED`)).items.find(e => e.id === 'AUD-LEGACY-1');
       expect(shown).toMatchObject({ oldValues: { title: 'A' }, newValues: { title: 'B' }, details: { note: 'legacy' }, unitId: null });
     });
 
     it('detects a change to the unit or the old / new values of a new entry', async () => {
       const [last] = await ds.query(`SELECT seq, unit_id FROM audit_log WHERE hash_version = 2 AND unit_id IS NOT NULL ORDER BY seq DESC LIMIT 1`);
-      // Simulates direct tampering by a database superuser (the application role cannot: the trigger blocks it).
       await ds.query(`ALTER TABLE audit_log DISABLE TRIGGER audit_log_immutable`);
       try {
         await ds.query(`UPDATE audit_log SET unit_id = 'KEB-04' WHERE seq = $1`, [last.seq]);

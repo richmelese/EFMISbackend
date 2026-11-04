@@ -1,14 +1,10 @@
-// Phase 5 Stage C load test (run on request: LOAD_TEST=1 npm run test:e2e -- demand-totals-load). On the seeded test
-// database it adds 2,000 kebeles, 500,000 farmers and 1,000,000 approved demand lines, then checks the targets of
-// REQ-INT-006 / REQ-1.2-001: rebuild < 30 s, drill-down < 2 s per level and < 5 s for the full path, and an approval's
-// event update stays fast.
 import { DataSource } from 'typeorm';
 import { TotalsService } from '../src/modules/aggregation/totals.service';
 import { startTestApi, TestApi } from './helpers/e2e';
 
 const SEASON = 'MEHER-2026';
 const KEBELES = 2_000;
-const FARMERS = 500_000; // two lines each: 1,000,000 demand lines
+const FARMERS = 500_000;
 
 const run = process.env.LOAD_TEST ? describe : describe.skip;
 
@@ -31,7 +27,6 @@ run('Demand totals under load (1 million demand lines)', () => {
     totals = t.app.get(TotalsService);
     token = await t.loginAs('MOA');
     await timed('generate data', async () => {
-      // kebeles spread over every seeded woreda
       await ds.query(
         `INSERT INTO admin_units (id, type, parent_id, name, path, active, sort)
          SELECT 'LT-KEB-' || n, 'KEBELE', w.id, 'Load kebele ' || n, (w.path::text || '.LT_KEB_' || n)::ltree, true, 1000 + n
@@ -71,7 +66,6 @@ run('Demand totals under load (1 million demand lines)', () => {
     expect(timings.rebuild).toBeLessThan(30_000);
     expect(check.rowCount).toBeGreaterThan(KEBELES);
     const [et] = await ds.query(`SELECT quintals FROM demand_totals WHERE season_id = $1 AND unit_id = 'ET' AND stage = 'KEBELE_APPROVED' AND fertilizer_type = 'ALL'`, [SEASON]);
-    // 90 % of the generated requests approved at 4.4 qtl, plus the seeded ones
     expect(Number(et.quintals)).toBeGreaterThanOrEqual(FARMERS * 0.9 * 4.4);
   }, 120_000);
 

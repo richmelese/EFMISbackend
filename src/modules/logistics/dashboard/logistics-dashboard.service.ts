@@ -11,13 +11,11 @@ import { Delivery, Shipment, Trip, TripShipment } from '../shipments/entities/sh
 import { InventoryTransaction, Product, Warehouse } from '../warehouses/entities/warehouse.entities';
 import { connectivityOf, LogisticsViewService } from './logistics-view.service';
 
-/** Alert categories counted as "logistics" on the control tower. */
 export const LOGISTICS_ALERT_PREFIXES = ['Logistics', 'Fleet & GPS', 'Driver Compliance', 'Inventory', 'Theft/Diversion Risk'];
 const OPEN_SHIPMENT_STATES = ['DRAFT', 'PLANNED', 'ASSIGNED', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'ON_HOLD', 'DELIVERY_FAILED'];
 const DISCREPANCY_TYPES = ['LOADING_DISCREPANCY', 'DAMAGE', 'ADJUSTMENT'];
 const MAX_PERIOD_DAYS = 366;
 
-// type alias (not interface) so it can be passed directly as query parameters
 export type Period = {
   from: Date;
   to: Date;
@@ -29,18 +27,16 @@ const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : nul
 const pct = (num: number, den: number) => (den > 0 ? round((num / den) * 100, 1) : null);
 const countBy = (rows: Array<{ k: string; c: string }>) => Object.fromEntries(rows.map(r => [r.k, Number(r.c)]));
 
-/** Bucket key of a date (UTC). */
 function bucketOf(d: Date, g: Granularity): string {
   const x = new Date(d);
   if (g === 'month') return x.toISOString().slice(0, 7);
   if (g === 'week') {
-    const day = (x.getUTCDay() + 6) % 7; // Monday = 0
+    const day = (x.getUTCDay() + 6) % 7;
     x.setUTCDate(x.getUTCDate() - day);
   }
   return x.toISOString().slice(0, 10);
 }
 
-/** Operations Control Tower KPIs and logistics reports (Logistics doc §15 Dashboard summary, §17 Reports). */
 @Injectable()
 export class LogisticsDashboardService {
   constructor(
@@ -60,7 +56,6 @@ export class LogisticsDashboardService {
     private readonly view: LogisticsViewService
   ) {}
 
-  /** Parse ?from&to (ISO); default = last 30 days. */
   period(from?: string, to?: string): Period {
     const end = to ? new Date(to) : new Date();
     const start = from ? new Date(from) : new Date(end.getTime() - 30 * 864e5);
@@ -70,7 +65,6 @@ export class LogisticsDashboardService {
     return { from: start, to: end };
   }
 
-  // ---------------- GET /dashboard/summary ----------------
   async summary() {
     const th = await this.view.thresholds();
     const now = new Date();
@@ -137,7 +131,6 @@ export class LogisticsDashboardService {
     };
   }
 
-  /** Delivered shipments in the period (last delivery confirmation) and how many met plannedDeliveryAt (+ tolerance). */
   private async onTimeDelivery(p: Period, toleranceMin: number) {
     const rows = await this.deliveries.createQueryBuilder('d')
       .innerJoin(Shipment, 's', 's.id = d.shipmentId')
@@ -151,8 +144,6 @@ export class LogisticsDashboardService {
     return { delivered: rows.length, onTime, late: rows.length - onTime, ratePercent: pct(onTime, rows.length) };
   }
 
-  // ---------------- GET /reports/trips ----------------
-  /** Trip completion & delivery timeliness per period bucket (by planned start). */
   async tripsReport(p: Period, granularity: Granularity = 'day') {
     const th = await this.view.thresholds();
     const trips = await this.trips.createQueryBuilder('t').where('t.plannedStartAt >= :from AND t.plannedStartAt <= :to', p).orderBy('t.plannedStartAt', 'ASC').getMany();
@@ -198,8 +189,6 @@ export class LogisticsDashboardService {
     };
   }
 
-  // ---------------- GET /reports/utilization ----------------
-  /** Truck utilisation % = time on trip (dispatch → arrival/completion, clipped to the period) / period length. */
   async utilizationReport(p: Period) {
     const trucks = await this.trucks.find({ order: { fleetCode: 'ASC' } });
     const trips = await this.trips.createQueryBuilder('t')
@@ -235,8 +224,6 @@ export class LogisticsDashboardService {
     };
   }
 
-  // ---------------- GET /reports/gps-uptime ----------------
-  /** Per device: % of hours in the period with at least one position. */
   async gpsUptimeReport(p: Period) {
     const devices = await this.devices.find({ where: { deviceStatus: In(['REGISTERED', 'ACTIVE']) } });
     const hours = Math.max(1, Math.ceil((p.to.getTime() - p.from.getTime()) / 36e5));
@@ -268,7 +255,6 @@ export class LogisticsDashboardService {
     };
   }
 
-  // ---------------- GET /reports/stock-discrepancies ----------------
   async stockDiscrepancyReport(p: Period, warehouseId?: string) {
     const qb = this.ledger.createQueryBuilder('t').where('t.type IN (:...types)', { types: DISCREPANCY_TYPES })
       .andWhere('t.createdAt >= :from AND t.createdAt <= :to', p);

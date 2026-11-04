@@ -20,7 +20,6 @@ const iso = (d?: Date | null) => (d ? new Date(d).toISOString() : null);
 const INCIDENT_LOCK = 734_221;
 const THEFT_LIKE = ['THEFT', 'DIVERSION', 'ROBBERY', 'TAMPERING'];
 const SEVERITY_TO_ALERT: Record<string, AlertSeverity> = { CRITICAL: 'CRITICAL_RED', HIGH: 'HIGH_ORANGE', MEDIUM: 'MEDIUM_YELLOW', LOW: 'LOW_BLUE' };
-/** Shipment statuses in which each custody point makes sense */
 const SCAN_WINDOW: Record<string, string[]> = {
   DISPATCH_ORIGIN: ['ASSIGNED', 'READY_FOR_DISPATCH', 'IN_TRANSIT'],
   CHECKPOINT: ['IN_TRANSIT'],
@@ -28,10 +27,6 @@ const SCAN_WINDOW: Record<string, string[]> = {
   RECEIVE_DESTINATION: ['IN_TRANSIT', 'ARRIVED', 'DELIVERED']
 };
 
-/**
- * Chain of custody (QR scans at origin, checkpoints, handover, destination) and security incidents (theft, diversion,
- * robbery, tampering, accident, unauthorised stop) with police references and resolution.
- */
 @Injectable()
 export class CustodyService {
   constructor(
@@ -56,7 +51,6 @@ export class CustodyService {
     return row?.id ?? null;
   }
 
-  /** Lot numbers that legitimately belong to the shipment: reserved/loaded lots, plus its declared QR lot. */
   private async expectedLots(s: Shipment): Promise<Set<string>> {
     const allocs = await this.ds.getRepository(InventoryAllocation).find({ where: { referenceType: 'SHIPMENT', referenceId: s.id } });
     const lots = allocs.length ? await this.ds.getRepository(InventoryLot).findBy({ id: In(allocs.map(a => a.lotId)) }) : [];
@@ -65,7 +59,6 @@ export class CustodyService {
     return set;
   }
 
-  // ------------------------------------------------------------------ scans
 
   scanToFrontend(e: ShipmentScanEvent) {
     return {
@@ -89,7 +82,6 @@ export class CustodyService {
     if (!SCAN_WINDOW[dto.scanType].includes(s.status)) {
       throw Errors.conflict(`A ${dto.scanType.replace(/_/g, ' ').toLowerCase()} scan is not valid while the shipment is ${s.status}`, { allowed: SCAN_WINDOW[dto.scanType] });
     }
-    // Warehouse operators scan at their own warehouse only (dispatch at the origin, receipt at the destination).
     const warehouseId = dto.scanType === 'DISPATCH_ORIGIN' ? s.originWarehouseId : dto.scanType === 'RECEIVE_DESTINATION' ? s.destinationWarehouseId : null;
     if (user.role === 'WAREHOUSE_OPERATOR' && warehouseId && user.warehouseId !== warehouseId) {
       throw Errors.forbidden('Scan at your own warehouse only');
@@ -120,7 +112,6 @@ export class CustodyService {
     return this.scanToFrontend(saved);
   }
 
-  /** Custody chain of a shipment with a summary (scanned out, checkpoints, received, mismatches). */
   async listScans(user: AuthUser, shipmentId: string) {
     const s = await this.visibleShipment(user, shipmentId);
     const rows = await this.ds.getRepository(ShipmentScanEvent).find({ where: { shipmentId: s.id }, order: { scannedAt: 'ASC' } });
@@ -138,7 +129,6 @@ export class CustodyService {
     };
   }
 
-  // ------------------------------------------------------------------ incidents
 
   async incidentToFrontend(i: SecurityIncident) {
     const s = i.shipmentId ? await this.ds.getRepository(Shipment).findOne({ where: { id: i.shipmentId }, select: { id: true, shipmentNumber: true } }) : null;

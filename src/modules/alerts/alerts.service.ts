@@ -24,19 +24,14 @@ export interface RaiseAlertInput {
   actionRequired?: string | null;
   sourceType?: string | null;
   sourceId?: string | null;
-  /** Same key => no duplicate alert (automated conditions) */
   dedupeKey?: string | null;
-  /** Administrative unit the alert concerns (default: the source when it is a kebele/woreda/zone/region; else national) */
   unitId?: string | null;
   slaHours?: number;
-  /** Override the notified roles (default: MoA, plus PMO for CRITICAL; logistics categories go to logistics roles) */
   notifyRoles?: string[];
 }
 
-/** Categories handled by the logistics operations team rather than MoA. */
 const LOGISTICS_CATEGORIES = ['Logistics', 'Logistics Delays', 'Logistics & Warehousing', 'Fleet & GPS', 'Driver Compliance', 'Inventory', 'Theft/Diversion Risk'];
 
-/** Critical event alerts with SLA tracking (REQ-1.2-006, REQ-INT-005). */
 @Injectable()
 export class AlertsService implements OnModuleInit {
   constructor(
@@ -46,10 +41,6 @@ export class AlertsService implements OnModuleInit {
     private readonly units: AdminUnitsService
   ) {}
 
-  /**
-   * Data scope: field officers see alerts of units inside or above theirs; alerts without a unit (vessels, quality,
-   * trucks, messaging …) are operational and go to national roles only.
-   */
   async visibleTo<T extends { unitId: string | null }>(user: AuthUser, rows: T[]): Promise<T[]> {
     if (isNational(user)) return rows;
     const paths = new Map<string, string | null>();
@@ -79,7 +70,6 @@ export class AlertsService implements OnModuleInit {
     return Math.round(((new Date(deadline).getTime() - Date.now()) / 36e5) * 10) / 10;
   }
 
-  /** Frontend shape (EFMIS_DATA.criticalAlerts) + workflow fields */
   toFrontend(r: Alert) {
     const remaining = this.hoursRemaining(r.slaDeadline);
     return {
@@ -109,13 +99,11 @@ export class AlertsService implements OnModuleInit {
     };
   }
 
-  /** Collision-free ids from the alert_seq sequence (see migration AlertSequence). */
   private async nextId(manager?: EntityManager): Promise<string> {
     const [{ n }] = await (manager ?? this.repo.manager).query(`SELECT nextval('alert_seq') AS n`);
     return `ALT-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
   }
 
-  /** Raise an alert and route notifications per severity (Critical: PMO+MoA via all channels). */
   async raise(input: RaiseAlertInput, manager?: EntityManager) {
     const repo = manager ? manager.getRepository(Alert) : this.repo;
     if (input.dedupeKey) {

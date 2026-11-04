@@ -1,13 +1,3 @@
-// Phase 2: the farmer registry (REQ-1.1-001, -003, -004; REQ-1.5-003).
-// Stage A: a farmer is one identity with one or more farms, placed on the unit tree — farms migration, farm add / edit
-// / remove with their rules, kebeles under a special woreda, list filters.
-// Stage B: identity and land checks — look-up, every Fayda / NRLAIS / ATI outcome at registration, the verification
-// log. The simulated registries' fixed answers are listed in src/modules/external/connectors/simulated.ts.
-// Stage C: documents — consent, file checks (type, resolution, light, focus), replacement, removal, withdrawal of
-// consent and deletion after retention, the re-hash of existing documents.
-// Stage D: re-verification when the registries are back, changes reported by Fayda as proposals to accept or reject,
-// the list of farmers needing follow-up, the reconciliation report and its exports.
-// Wrong-unit cases for the same endpoints are in scope.e2e-spec.ts.
 import { createHash } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -67,7 +57,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
         size_ha: '3.75', irrigation: true, irrigation_type: 'River', irrigation_detail: 'Awash River Basin Canal', admin_unit_id: 'KEB-01'
       });
 
-      // undo every migration back to and including the first of Phase 2 (FarmerFarms)
       for (;;) {
         const [last] = await ds.query(`SELECT name FROM typeorm_migrations ORDER BY timestamp DESC LIMIT 1`);
         await ds.undoLastMigration({ transaction: 'all' });
@@ -96,7 +85,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
         })
       ]);
       expect(r.body).toMatchObject({ farmSizeHa: 1.26, landTenure: 'Owner', irrigationAccess: 'Yes (River / Canal)' });
-      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(1.26); // 1.26 ha × Oromia NSIS 1.0 qtl/ha
+      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(1.26);
       expect(await lastAudit('FARMER_REGISTERED', id)).toMatchObject({ unitId: 'KEB-01', new: { farms: [expect.objectContaining({ sizeHa: 1.26 })] } });
     });
 
@@ -105,7 +94,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(r.status).toBe(201);
       expect(r.body.farms).toHaveLength(2);
       expect(r.body.farmSizeHa).toBe(2);
-      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(2); // 2 ha × 1.0
+      expect(r.body.demands.find((d: any) => d.type === 'NPSB').recommendedQtl).toBe(2);
       expect(r.body.approvalLevel).toBe('Pending Kebele Review');
       const added = r.body.farms.find((f: any) => f.landCertNumber === 'NRLAIS-OR-AD-70001-2026');
       expect(added).toMatchObject({ landCertVerified: true, tenure: 'Tenant', irrigationType: 'Well' });
@@ -131,7 +120,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(r.status).toBe(200);
       expect(r.body.farmSizeHa).toBe(3);
       expect(r.body.farms.find((f: any) => f.id === farm.id)).toMatchObject({ sizeHa: 1.74, irrigation: false, irrigationType: null, version: farm.version + 1 });
-      expect(r.body.demands.find((d: any) => d.type === 'UREA').recommendedQtl).toBe(3.6); // 3 ha × Oromia NSIS 1.2 qtl/ha
+      expect(r.body.demands.find((d: any) => d.type === 'UREA').recommendedQtl).toBe(3.6);
       expect(await lastAudit('FARM_UPDATED', id)).toMatchObject({ old: { sizeHa: 0.74, irrigation: true }, new: { sizeHa: 1.74, irrigation: false } });
     });
 
@@ -160,7 +149,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
     });
 
     it('farms of a record past kebele review cannot change', async () => {
-      // FARM-2026-04821 is "Woreda Approved" in the seed
       const r = await api('post', '/farmers/FARM-2026-04821/farms').send({ landCertNumber: 'NRLAIS-OR-AD-70004-2026', sizeHa: 1 });
       expect(r.status).toBe(409);
       expect((await api('patch', '/farmers/FARM-2026-04821/farms/PLOT-2026-04821').send({ sizeHa: 2 })).status).toBe(409);
@@ -201,7 +189,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
 
   describe('identity and land checks', () => {
     let n = 100;
-    /** A registration whose name and gender match what (simulated) Fayda holds for the ID. */
     const withFayda = (faydaId: string, extra: Record<string, unknown> = {}) => {
       const c = simulatedCitizen(faydaId);
       return newFarmer(++n, { faydaId, firstName: c.firstName, gender: c.gender ?? undefined, ...extra });
@@ -215,14 +202,14 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       const c = simulatedCitizen('FAN-1234-5678-9012');
       expect(r.body.fayda).toMatchObject({ status: 'VERIFIED', message: null, missing: [], record: { firstName: c.firstName, gender: c.gender, dateOfBirth: c.dateOfBirth } });
       expect(r.body.fayda.record.ageGroup).toMatch(/^\d{2}-\d{2}$|^65\+$/);
-      expect(r.body.fayda.record).not.toHaveProperty('placeOfBirth'); // data minimisation
+      expect(r.body.fayda.record).not.toHaveProperty('placeOfBirth');
       expect(r.body.land).toMatchObject({ status: 'VERIFIED', registeredAreaHa: expect.any(Number) });
       expect(r.body.ati).toEqual({ status: 'NO_MATCH', message: null, record: null });
       expect(r.body.duplicates).toEqual({ byFaydaId: null, byLandCertificate: null, byAti: null });
 
       const known = await api('post', '/farmers/lookup').send({ faydaId: 'FAN-9482-1049-3821', landCertNumber: 'NRLAIS-OR-LU-38291-2025' });
       expect(known.body.duplicates.byFaydaId).toEqual({ id: 'FARM-2026-04821', name: 'Girma Wolde Aragaw', kebele: 'Wonji Gefersa', inScope: true });
-      expect(known.body.duplicates.byLandCertificate).toMatchObject({ id: 'FARM-2026-04823', inScope: false }); // Lume woreda
+      expect(known.body.duplicates.byLandCertificate).toMatchObject({ id: 'FARM-2026-04823', inScope: false });
     });
 
     it('look-up answers: invalid, unavailable, partial, not in NRLAIS, ATI elsewhere / here / unavailable', async () => {
@@ -304,7 +291,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(here.status).toBe(201);
       expect(here.body).toMatchObject({ atiStatus: 'LINKED', atiFarmerId: expect.stringMatching(/^ATI-\d{7}$/) });
 
-      // another farmer already holding that ATI record (e.g. linked by hand) blocks a second link
       const other = await api('post', '/farmers').send(withFayda('FAN-2222-3334-5555'));
       expect(other.status).toBe(201);
       const atiId = (await api('post', '/farmers/lookup').send({ faydaId: 'FAN-2222-3335-5555' })).body.ati.record.atiFarmerId;
@@ -394,7 +380,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(foreign.status).toBe(422);
       const named = await upload(farmerId, await photo(), { docType: 'LAND_CERTIFICATE', farmId: second });
       expect(named.status).toBe(201);
-      // one certificate per farm: the first farm's PDF stays active
       expect((await list(farmerId)).filter(d => d.docType === 'LAND_CERTIFICATE' && d.status === 'ACTIVE')).toHaveLength(2);
     });
 
@@ -406,7 +391,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(docs.find(d => d.id === first.id)).toMatchObject({ status: 'REPLACED', replacedBy: newer.body.id });
       expect(docs.filter(d => d.docType === 'PHOTO' && d.status === 'ACTIVE').map(d => d.id)).toEqual([newer.body.id]);
       expect(await lastAudit('FARMER_DOCUMENT_UPLOADED', farmerId)).toMatchObject({ details: { documentId: newer.body.id, replaced: first.id } });
-      // the replaced version can still be opened
       expect((await api('get', `/farmers/${farmerId}/documents/${first.id}/file`)).status).toBe(200);
     });
 
@@ -442,12 +426,9 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       const docs = t.app.get(FarmerDocumentsService);
       const storage = t.app.get(StorageService);
       await storage.applyPendingRetention();
-      // nothing is due while the retention runs
       expect(await docs.purgeWithdrawn()).toEqual({ deleted: 0, failed: 0 });
-      // write-once is never bypassed: even when the date has passed in EFMIS, a version still locked in storage stays
       await ds.query(`UPDATE farmer_documents SET retain_until = now() - interval '1 day' WHERE id = $1`, [before[0]]);
       expect(await docs.purgeWithdrawn()).toEqual({ deleted: 0, failed: 1 });
-      // once storage allows it, the file is deleted and the document marked DELETED (audited)
       const spy = jest.spyOn(storage, 'deleteAllVersions').mockResolvedValue(1);
       try {
         expect(await docs.purgeWithdrawn()).toEqual({ deleted: 1, failed: 0 });
@@ -458,7 +439,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(row.status).toBe('DELETED');
       expect(await lastAudit('FARMER_DOCUMENT_DELETED', farmerId)).toMatchObject({ details: { documentId: before[0] } });
 
-      // new consent with a new upload starts again
       expect((await upload(farmerId, await photo())).status).toBe(201);
       expect((await api('get', `/farmers/${farmerId}`)).body.photoUrl).not.toBeNull();
     });
@@ -487,7 +467,6 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
     let kebele: string;
     let region: string;
     const ids: Record<string, string> = {};
-    /** The simulated registries' whole-service outage switches (read on every call). */
     const outage = (on: boolean) => {
       for (const r of ['fayda', 'nrlais', 'ati']) t.app.get(ConfigService).get<RegistryConfig>(`registries.${r}`)!.simulateOutage = on;
     };
@@ -502,20 +481,17 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
     beforeAll(async () => {
       kebele = await t.loginAsUser(SEED_USERS.WONJI_KEBELE);
       region = await t.loginAsUser(SEED_USERS.OROMIA_REGION);
-      // registered while every registry is down: all three checks pending
       outage(true);
       try {
         const c = simulatedCitizen('FAN-4444-5555-6666');
         const a = await register('back', { faydaId: 'FAN-4444-5555-6666', firstName: c.firstName, gender: c.gender });
         expect(a).toMatchObject({ faydaStatus: 'FAYDA_VERIFICATION_PENDING', atiStatus: 'PENDING' });
         expect(a.farms[0].landCertStatus).toBe('PENDING');
-        // ... and ones the registries will not confirm
         await register('unknown', { faydaId: 'FAN-4444-5555-0000', landCertNumber: 'LAND-UNKNOWN-1' });
         await register('elsewhere', { faydaId: 'FAN-4444-5555-7777' });
       } finally {
         outage(false);
       }
-      // verified at registration, but the DA typed father's and grandfather's names differently from Fayda
       const d = simulatedCitizen('FAN-4444-5555-1234');
       await register('changed', { faydaId: 'FAN-4444-5555-1234', firstName: d.firstName, gender: d.gender, middleName: 'Typed', lastName: 'Differently' });
     });
@@ -557,9 +533,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
 
       const issues = (await t.call('get', '/farmers/verification/issues', kebele)).body;
       expect(issues.find((i: any) => i.farmerId === ids.unknown).issues).toEqual(['FAYDA_FAILED', 'LAND_NOT_FOUND']);
-      // registered during the outage with names Fayda holds differently: changes to review as well
       expect(issues.find((i: any) => i.farmerId === ids.elsewhere).issues).toEqual(['ATI_CONFLICT', 'CHANGES_TO_REVIEW']);
-      // its checks are complete; only the names it was registered with differ from Fayda
       expect(issues.find((i: any) => i.farmerId === ids.back).issues).toEqual(['CHANGES_TO_REVIEW']);
     });
 
@@ -573,7 +547,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
 
       const last = changes.find((c: any) => c.field === 'lastName');
       const middle = changes.find((c: any) => c.field === 'middleName');
-      expect((await api('post', `/farmers/${ids.changed}/changes/${last.id}/decision`).send({ accept: true })).status).toBe(403); // DA
+      expect((await api('post', `/farmers/${ids.changed}/changes/${last.id}/decision`).send({ accept: true })).status).toBe(403);
       const ok = await t.call('post', `/farmers/${ids.changed}/changes/${last.id}/decision`, kebele).send({ accept: true, comment: 'Matches the ID card' });
       expect(ok.status).toBe(200);
       expect(ok.body).toMatchObject({ status: 'ACCEPTED', farmerName: `${d.firstName} Typed ${d.lastName}` });
@@ -607,7 +581,7 @@ describe('Farmer registry: farmers & farms (e2e)', () => {
       expect(r.totals.farmers).toBe(inOromia);
 
       const kebeleView = (await t.call('get', '/farmers/verification/report', kebele)).body;
-      expect(kebeleView.rows).toHaveLength(1); // a kebele has no unit below: its own row
+      expect(kebeleView.rows).toHaveLength(1);
       expect((await t.call('get', '/farmers/verification/report?unitId=REG-AMHARA', region)).status).toBe(403);
 
       const csv = await t.call('get', '/farmers/verification/report/export?format=csv', region);

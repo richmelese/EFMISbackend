@@ -1,8 +1,6 @@
 import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-// Read-only partner feeds (Section 3 Integration Framework). MoA consumes; only the source institution writes.
 
-/** EABC tender / contract / LC / forex status (REQ-INT-001) */
 @Entity('tenders')
 export class Tender {
   @PrimaryColumn({ type: 'varchar', length: 60 }) tenderNo: string;
@@ -19,7 +17,6 @@ export class Tender {
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }
 
-/** Vessel tracking (REQ-INT-001 delivery schedule / Section 3.3) */
 @Entity('vessels')
 export class Vessel {
   @PrimaryColumn({ type: 'varchar', length: 20 }) imo: string;
@@ -35,18 +32,15 @@ export class Vessel {
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }
 
-/** ECAE lab inspection / CoC (REQ-INT-002). `data` holds product-specific lab parameters as received. */
 @Entity('quality_inspections')
 export class QualityInspection {
   @PrimaryColumn({ type: 'varchar', length: 40 }) sampleId: string;
   @Column({ type: 'jsonb' }) data: any;
-  /** PASSED_CONFORMITY | REJECTED_IMPOUNDED | HOLD | PENDING */
   @Column({ type: 'varchar', length: 30 }) verdict: string;
   @Column({ type: 'varchar', length: 20, nullable: true }) inspectionDate: string | null;
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }
 
-// Trucks/GPS and warehouses now live in the Logistics module (modules/logistics/fleet, modules/logistics/warehouses).
 
 @Entity('logistics_bottlenecks')
 export class LogisticsBottleneck {
@@ -56,7 +50,6 @@ export class LogisticsBottleneck {
   @Column({ type: 'text', nullable: true }) cause: string | null;
 }
 
-/** ECX market prices (REQ-INT-004) */
 @Entity('ecx_prices')
 export class EcxPrice {
   @PrimaryColumn({ type: 'varchar', length: 160 }) commodity: string;

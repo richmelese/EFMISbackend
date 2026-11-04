@@ -4,18 +4,15 @@ import type { Request, Response } from 'express';
 export const sha256 = (input: unknown): string =>
   crypto.createHash('sha256').update(typeof input === 'string' ? input : JSON.stringify(input)).digest('hex');
 
-/** Local "YYYY-MM-DD HH:mm:ss" — the timestamp format used across the frontend data. */
 export function nowStamp(date: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())} ${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}`;
 }
 
-/** Format a Date (or null) as "YYYY-MM-DD HH:mm:ss" for API output. */
 export const stamp = (d?: Date | null): string | null => (d ? nowStamp(new Date(d)) : null);
 
 export const today = (): string => nowStamp().slice(0, 10);
 
-/** Parse "YYYY-MM-DD HH:mm[:ss]" (local) or ISO into a Date. */
 export const parseStamp = (s: string): Date => new Date(s.includes('T') ? s : s.replace(' ', 'T'));
 
 export const randomDigits = (n: number): string => Array.from({ length: n }, () => crypto.randomInt(0, 10)).join('');
@@ -26,10 +23,6 @@ export const round = (v: unknown, d = 2): number => Math.round((Number(v) || 0) 
 
 export const fmtMT = (n: number): string => `${Math.round(n).toLocaleString('en-US')} MT`;
 
-/**
- * Optional server-side paging. The body stays an array (matching the frontend data shapes);
- * totals are exposed through X-Total-Count / X-Page / X-Page-Size headers.
- */
 export function paginate<T>(req: Request, res: Response, items: T[]): T[] {
   const page = parseInt(String(req.query.page ?? ''), 10);
   if (!page) return items;

@@ -1,9 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Phase 1 Stage C: server-side sessions (inactivity timeout, concurrent-session limit, "my sessions"). Tokens issued
- * before this migration have no session row, so their holders sign in again once.
- */
 export class UserSessions1793300000600 implements MigrationInterface {
   name = 'UserSessions1793300000600';
 

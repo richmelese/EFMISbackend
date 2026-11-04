@@ -1,6 +1,3 @@
-// Ethiopian Fertilizer Supply Chain Management Information System (EFMIS)
-// Master Data for Daily Fertilizer Summary Report & Regional Vessel Dispatch Report
-
 export const DAILY_SUMMARY_DATES: any = [
   { id: '25.03.2016', label: '25.03.2016 (ህዳር 25)', isLatest: false },
   { id: '26.03.2016', label: '26.03.2016 (ህዳር 26)', isLatest: false },
@@ -121,7 +118,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
       hubCumulativeMT: 0
     },
 
-    // Amhara Region
     {
       regionId: 'amhara',
       regionName: 'አማራ (Amhara)',
@@ -228,7 +224,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
       hubCumulativeMT: 0
     },
 
-    // South Ethiopia Region
     {
       regionId: 'southEthiopia',
       regionName: 'ደቡብ ኢትዮጵያ (South Ethiopia)',
@@ -320,7 +315,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
       hubCumulativeMT: 0
     },
 
-    // Sidama Region
     {
       regionId: 'sidama',
       regionName: 'ሲዳማ (Sidama)',
@@ -352,7 +346,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
       hubCumulativeMT: 2900.00
     },
 
-    // Central Ethiopia Region
     {
       regionId: 'centralEthiopia',
       regionName: 'ማዕከላዊ ኢትዮጵያ (Central Ethiopia)',
@@ -384,7 +377,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
       hubCumulativeMT: 4800.00
     },
 
-    // Tigray Region
     {
       regionId: 'tigray',
       regionName: 'ትግራይ (Tigray)',
@@ -416,7 +408,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
       hubCumulativeMT: 5800.00
     },
 
-    // Benishangul-Gumuz
     {
       regionId: 'benishangul',
       regionName: 'ቤንሻንጉል ጉሙዝ (Benishangul)',
@@ -450,7 +441,6 @@ export const INITIAL_DAILY_SUMMARY_RECORDS: any = {
   ]
 };
 
-// Regional Vessel Dispatch & Union Loading Master Data
 export const REGIONAL_REPORT_REGIONS: any = [
   { id: 'southEthiopia', name: 'South Ethiopia', amharic: 'ደቡብ ኢትዮጵያ', color: 'border-emerald-500' },
   { id: 'southWestEthiopia', name: 'South West Ethiopia', amharic: 'ደቡብ ምዕራብ ኢትዮጵያ', color: 'border-indigo-500' },

@@ -7,7 +7,6 @@ import { InventoryBalance, Warehouse } from '../logistics/warehouses/entities/wa
 import { UssdService } from './ussd.service';
 import { UssdController } from './ussd.controller';
 
-/** *804# USSD gateway for feature phones (REQ-1.4-008). */
 @Module({
   imports: [TypeOrmModule.forFeature([UssdSession, QuotaAllocation, Vessel, Warehouse, InventoryBalance])],
   controllers: [UssdController],

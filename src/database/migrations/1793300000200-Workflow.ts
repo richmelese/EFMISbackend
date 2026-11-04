@@ -1,9 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Stage B4: generic workflow engine tables. `workflow_actions` is write-once (same trigger function as audit_log and
- * approval_actions). Legacy `approval_actions` stays read-only; WorkflowService.history() merges both.
- */
 export class Workflow1793300000200 implements MigrationInterface {
   name = 'Workflow1793300000200';
 

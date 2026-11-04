@@ -1,4 +1,3 @@
-// Backend architecture Stage A: realtime tickets, separate signature key, domain events wiring, OpenAPI export.
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -26,7 +25,6 @@ describe('Architecture Stage A (e2e)', () => {
   const openSocket = (token: string) =>
     new Promise<{ event: string; payload: any }>(resolve => {
       const socket = io(`${t.baseUrl}/realtime`, { auth: { token }, transports: ['websocket'], forceNew: true, reconnection: false });
-      // Resolve before closing: close() fires 'disconnect' synchronously.
       const done = (event: string) => (payload: any) => {
         resolve({ event, payload });
         socket.close();
@@ -100,7 +98,6 @@ describe('Architecture Stage A (e2e)', () => {
   });
 
   it('DTO class names are unique: Swagger merges same-named schemas, so one silently replaces the other', () => {
-    // known pair, to rename by its owners (users vs logistics shipments)
     const KNOWN_DUPLICATES = ['ReasonDto'];
     const names = new Map<string, string[]>();
     const walk = (dir: string) => {

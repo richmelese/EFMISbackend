@@ -16,16 +16,6 @@ import { FLEET_ROOM, RealtimeService, rooms } from './realtime.service';
 
 type SubscribeTarget = { type: 'truck' | 'trip' | 'shipment'; id: string };
 
-/**
- * Live logistics WebSocket (Socket.IO) at namespace /realtime.
- * Auth: JWT in `auth.token` (or `?token=`) during the handshake — a session token or a short-lived realtime ticket
- * (POST /api/v1/auth/realtime-ticket); revoked sessions are rejected for both.
- * Authorisation (Logistics doc §16 "do not broadcast all vehicles to every user"):
- *   - fleet-wide roles (Logistics Manager, Dispatcher, Fleet Manager, MoA, PMO, EABC, Admin, Auditor) join `fleet:all`
- *   - DRIVER joins `driver:<id>` (only their own assignments/trips)
- *   - WAREHOUSE_OPERATOR joins `warehouse:<id>` (shipments to/from their warehouse)
- *   - `subscribe` to a truck/trip/shipment room is checked against the same rules.
- */
 @WebSocketGateway({ namespace: '/realtime', cors: { origin: true, credentials: true } })
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
   private readonly logger = new Logger('RealtimeGateway');
@@ -76,7 +66,6 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     client.emit('connected', { userId: user.id, role: user.role, rooms: joined });
   }
 
-  /** Can this socket see the given truck/trip/shipment? */
   private async authorize(client: Socket, target: SubscribeTarget): Promise<boolean> {
     const user = client.data.user as AuthUser;
     if (FLEET_WIDE_ROLES.includes(user.role)) return true;

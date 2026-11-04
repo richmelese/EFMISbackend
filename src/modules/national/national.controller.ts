@@ -16,7 +16,6 @@ import {
 export class NationalController {
   constructor(private readonly national: NationalService) {}
 
-  // ---------------------------------------------------------------- figures
   @Get('summary')
   @RequirePermissions('national:read', 'ftwg:participate')
   @ApiOperation({ summary: 'Everything the National Validation screen needs in one call' })
@@ -64,7 +63,6 @@ export class NationalController {
     return out;
   }
 
-  // ---------------------------------------------------------------- FTWG collaborative review (REQ-1.3-003)
   @Get('ftwg/sessions')
   @RequirePermissions('ftwg:participate', 'national:read')
   @ApiOperation({ summary: 'List FTWG review sessions (newest first)' })
@@ -128,7 +126,6 @@ export class NationalController {
     return this.national.updateActionItem(user, itemId, dto.status, ctx);
   }
 
-  // ---------------------------------------------------------------- formal demand document (REQ-1.3-005)
   @Get('documents')
   @RequirePermissions('national:read', 'ftwg:participate')
   @ApiOperation({ summary: 'List demand documents (newest first)' })

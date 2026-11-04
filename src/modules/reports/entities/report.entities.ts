@@ -1,8 +1,6 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 
-// Daily operational reports (frontend Daily Reports Hub).
 
-/** Report date in the Ethiopian calendar, e.g. "03.04.2016" */
 @Entity('daily_summary_dates')
 export class DailySummaryDate {
   @PrimaryColumn({ type: 'varchar', length: 12 }) id: string;
@@ -10,7 +8,6 @@ export class DailySummaryDate {
   @Column({ type: 'int' }) sort: number;
 }
 
-/** Daily Fertilizer Summary row: date x region x fertilizer type */
 @Entity('daily_summary_records')
 export class DailySummaryRecord {
   @PrimaryColumn({ type: 'varchar', length: 12 }) dateId: string;
@@ -39,11 +36,9 @@ export class ReportRegion {
   @Column({ type: 'varchar', length: 120, nullable: true }) amharic: string | null;
   @Column({ type: 'varchar', length: 40, nullable: true }) color: string | null;
   @Column({ type: 'int' }) sort: number;
-  /** admin_units region this report region belongs to (data scope); null = national-only */
   @Column({ type: 'varchar', length: 40, nullable: true }) adminUnitId: string | null;
 }
 
-/** Vessel lot dispatched to a region's unions */
 @Entity('vessel_lots')
 @Index(['regionId'])
 export class VesselLot {
@@ -57,7 +52,6 @@ export class VesselLot {
   @Column({ type: 'int', default: 0 }) sort: number;
 }
 
-/** Union share within a lot. id is "<lotId>:<unionShortId>" (frontend ids like "u1" are unique per lot only). */
 @Entity('lot_unions')
 @Index(['lotId'])
 export class LotUnion {

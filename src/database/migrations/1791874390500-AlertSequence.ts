@@ -1,6 +1,5 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Collision-free alert ids (ALT-<year>-<n>). Seeded alerts use 0091–0094, so the sequence starts at 95. */
 export class AlertSequence1791874390500 implements MigrationInterface {
   name = 'AlertSequence1791874390500';
 
