@@ -5010,6 +5010,132 @@
         ]
       }
     },
+    "/api/reviews/packages": {
+      "get": {
+        "operationId": "DemandPackagesController_queue",
+        "parameters": [
+          {
+            "name": "level",
+            "required": true,
+            "in": "query",
+            "description": "woreda: kebele packages under woreda review; zone: woreda packages under zone review",
+            "schema": {
+              "example": "woreda",
+              "type": "string",
+              "enum": [
+                "woreda",
+                "zone"
+              ]
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the current season",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "SUBMITTED = waiting for review",
+            "schema": {
+              "example": "SUBMITTED",
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "SUBMITTED",
+                "UNDER_REVIEW",
+                "APPROVED",
+                "RETURNED",
+                "PARTIALLY_APPROVED",
+                "HELD",
+                "DISPUTED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PackageQueueItemDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review queue: the kebele packages (level=woreda) or woreda packages (level=zone) submitted in your area",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
+    "/api/reviews/packages/metrics": {
+      "get": {
+        "operationId": "DemandPackagesController_metrics",
+        "parameters": [
+          {
+            "name": "level",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "woreda",
+              "type": "string",
+              "enum": [
+                "woreda",
+                "zone"
+              ]
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the current season",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageMetricsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review dashboard figures: waiting packages, status counts, approval time per unit, large adjustments",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
     "/api/reviews/packages/kebele/current": {
       "get": {
         "operationId": "DemandPackagesController_current",
@@ -5054,7 +5180,43 @@
         ],
         "summary": "A kebele's demand package for a season: the open one with the approved requests it would submit, or the latest revision",
         "tags": [
-          "Demand Packages (REQ-1.2-001, REQ-1.2-003)"
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
+    "/api/reviews/packages/{id}": {
+      "get": {
+        "operationId": "DemandPackagesController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A package with its members, lines, adjustments, version history, comments and the actions open to you",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
         ]
       }
     },
@@ -5100,7 +5262,145 @@
         ],
         "summary": "Submit an open kebele package to the woreda, signed with the officer PIN",
         "tags": [
-          "Demand Packages (REQ-1.2-001, REQ-1.2-003)"
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
+    "/api/reviews/packages/{id}/decision": {
+      "post": {
+        "operationId": "DemandPackagesController_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDecisionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decide on the members of a woreda / zone package: approve, return, partial approval, hold (woreda), dispute (zone), resume",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
+    "/api/reviews/packages/{id}/adjustments": {
+      "post": {
+        "operationId": "DemandPackagesController_adjust",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePackageAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageAdjustmentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Adjust a waiting member's quantity of one fertilizer type (justification required; versioned and audited)",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
+    "/api/reviews/packages/{id}/comments": {
+      "post": {
+        "operationId": "DemandPackagesController_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePackageCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageCommentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Comment on a package (@mentions notify the officers named)",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
         ]
       }
     },
@@ -18636,6 +18936,275 @@
           "results"
         ]
       },
+      "PackageQueueItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1"
+          },
+          "unitType": {
+            "type": "string",
+            "example": "KEBELE"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "unitName": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "revision": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "SUBMITTED",
+              "UNDER_REVIEW",
+              "APPROVED",
+              "RETURNED",
+              "PARTIALLY_APPROVED",
+              "HELD",
+              "DISPUTED"
+            ],
+            "example": "SUBMITTED"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "autoSubmitted": {
+            "type": "boolean",
+            "example": false
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "memberCount": {
+            "type": "number",
+            "example": 12,
+            "description": "Farmer requests (kebele package) or kebele packages (woreda package)"
+          },
+          "totalApprovedQtl": {
+            "type": "number",
+            "example": 180.5
+          },
+          "totalFinalQtl": {
+            "type": "number",
+            "example": 175,
+            "description": "After adjustments"
+          },
+          "parentPackageId": {
+            "type": "string",
+            "nullable": true,
+            "example": "PKG-MEHER-2026-WOR-OR-ADAMA-R1",
+            "description": "The reviewer’s package to decide on"
+          },
+          "pendingHours": {
+            "type": "number",
+            "nullable": true,
+            "example": 26.5,
+            "description": "Hours since submission while it waits (SUBMITTED, HELD, DISPUTED)"
+          }
+        },
+        "required": [
+          "id",
+          "unitType",
+          "adminUnitId",
+          "unitName",
+          "revision",
+          "status",
+          "autoSubmitted",
+          "memberCount",
+          "totalApprovedQtl",
+          "totalFinalQtl"
+        ]
+      },
+      "UnitApprovalTimeDto": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "unitName": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "submitted": {
+            "type": "number",
+            "example": 2
+          },
+          "approved": {
+            "type": "number",
+            "example": 1
+          },
+          "avgApprovalHours": {
+            "type": "number",
+            "nullable": true,
+            "example": 20.5
+          }
+        },
+        "required": [
+          "unitId",
+          "unitName",
+          "submitted",
+          "approved"
+        ]
+      },
+      "PackageAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7"
+          },
+          "packageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-WOR-OR-ADAMA-R1",
+            "description": "Package under review"
+          },
+          "memberPackageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1",
+            "description": "Member whose line changed"
+          },
+          "memberUnitName": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA"
+          },
+          "fromQtl": {
+            "type": "number",
+            "example": 130
+          },
+          "toQtl": {
+            "type": "number",
+            "example": 117
+          },
+          "changePct": {
+            "type": "number",
+            "nullable": true,
+            "example": -10,
+            "description": "null when the line was 0 before"
+          },
+          "justification": {
+            "type": "string",
+            "example": "Flooding destroyed part of the lowland plots"
+          },
+          "level": {
+            "type": "string",
+            "example": "WOREDA"
+          },
+          "version": {
+            "type": "number",
+            "example": 2,
+            "description": "Version of the member after this change"
+          },
+          "authorName": {
+            "type": "string",
+            "example": "Adama Woreda Agronomist"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "packageId",
+          "memberPackageId",
+          "memberUnitName",
+          "fertilizerType",
+          "fromQtl",
+          "toQtl",
+          "justification",
+          "level",
+          "version",
+          "authorName",
+          "createdAt"
+        ]
+      },
+      "PackageMetricsDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "example": "woreda"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "pendingCount": {
+            "type": "number",
+            "example": 3,
+            "description": "Packages waiting for review (SUBMITTED)"
+          },
+          "statusCounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "SUBMITTED": 3,
+              "APPROVED": 10,
+              "RETURNED": 1,
+              "HELD": 0,
+              "DISPUTED": 0
+            }
+          },
+          "avgApprovalHours": {
+            "type": "number",
+            "nullable": true,
+            "example": 30.2,
+            "description": "Submission to approval, hours"
+          },
+          "byUnit": {
+            "description": "Per kebele (woreda level) or woreda (zone level)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitApprovalTimeDto"
+            }
+          },
+          "adjustmentCount": {
+            "type": "number",
+            "example": 4
+          },
+          "largeAdjustmentCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Adjustments of more than 10 % (or from 0)"
+          },
+          "largeAdjustments": {
+            "description": "The latest large adjustments (at most 20)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageAdjustmentDto"
+            }
+          }
+        },
+        "required": [
+          "level",
+          "seasonId",
+          "pendingCount",
+          "statusCounts",
+          "byUnit",
+          "adjustmentCount",
+          "largeAdjustmentCount",
+          "largeAdjustments"
+        ]
+      },
       "DemandPackageLineDto": {
         "type": "object",
         "properties": {
@@ -18703,6 +19272,105 @@
           "farmerName",
           "approvedQtl",
           "lines"
+        ]
+      },
+      "DemandPackageChildDto": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1"
+          },
+          "unitType": {
+            "type": "string",
+            "enum": [
+              "KEBELE",
+              "WOREDA",
+              "ZONE"
+            ],
+            "example": "KEBELE"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "unitName": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "revision": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "SUBMITTED",
+              "UNDER_REVIEW",
+              "APPROVED",
+              "RETURNED",
+              "PARTIALLY_APPROVED",
+              "HELD",
+              "DISPUTED"
+            ],
+            "example": "SUBMITTED",
+            "description": "SUBMITTED = waiting for this review"
+          },
+          "approvedQtl": {
+            "type": "number",
+            "example": 180.5,
+            "description": "Approved when the member was submitted"
+          },
+          "finalQtl": {
+            "type": "number",
+            "example": 175,
+            "description": "After the reviewers’ adjustments"
+          },
+          "lines": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "NPS_B": 100,
+              "UREA": 75
+            },
+            "description": "Final quintals per fertilizer type"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "autoSubmitted": {
+            "type": "boolean",
+            "example": false
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When this review approved or returned it"
+          },
+          "released": {
+            "type": "boolean",
+            "example": false,
+            "description": "Given back when this package was returned (it is reviewed again in the next revision)"
+          }
+        },
+        "required": [
+          "packageId",
+          "unitType",
+          "adminUnitId",
+          "unitName",
+          "revision",
+          "status",
+          "approvedQtl",
+          "finalQtl",
+          "lines",
+          "autoSubmitted",
+          "released"
         ]
       },
       "DemandPackageSummaryDto": {
@@ -18848,7 +19516,24 @@
             "type": "string",
             "nullable": true,
             "example": "WFC-…",
-            "description": "DEMAND_PACKAGE_REVIEW case at the woreda"
+            "description": "Review case one level up (DEMAND_PACKAGE_REVIEW at the woreda, …)"
+          },
+          "parentPackageId": {
+            "type": "string",
+            "nullable": true,
+            "example": "PKG-MEHER-2026-WOR-OR-ADAMA-R1",
+            "description": "The reviewer’s package this one is a member of"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When the reviewer one level up approved or returned it"
+          },
+          "totalFinalQtl": {
+            "type": "number",
+            "example": 175,
+            "description": "Sum of the final (adjusted) quintals"
           },
           "lines": {
             "type": "array",
@@ -18857,10 +19542,17 @@
             }
           },
           "members": {
-            "description": "Open package: the approved requests it would submit now. Submitted package: the snapshot taken at submission",
+            "description": "Kebele package: the farmers’ requests — while open, the ones it would submit now; once submitted, the snapshot",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DemandPackageMemberDto"
+            }
+          },
+          "childPackages": {
+            "description": "Woreda / zone package: the kebele / woreda packages submitted to it",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageChildDto"
             }
           },
           "revisions": {
@@ -18884,9 +19576,319 @@
           "seasonId",
           "seasonName",
           "collectionDeadline",
+          "totalFinalQtl",
           "lines",
           "members",
+          "childPackages",
           "revisions"
+        ]
+      },
+      "PackageVersionDto": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1"
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          },
+          "reason": {
+            "type": "string",
+            "example": "ADJUSTMENT"
+          },
+          "adjustmentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "7"
+          },
+          "linesBefore": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "UREA": 130,
+              "NPS_B": 100
+            }
+          },
+          "linesAfter": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "UREA": 117,
+              "NPS_B": 100
+            }
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Adama Woreda Agronomist"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "packageId",
+          "version",
+          "reason",
+          "linesBefore",
+          "linesAfter",
+          "createdByName",
+          "createdAt"
+        ]
+      },
+      "PackageCommentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 12
+          },
+          "author": {
+            "type": "string",
+            "example": "Adama Woreda Agronomist"
+          },
+          "text": {
+            "type": "string",
+            "example": "Please check the Urea figures"
+          },
+          "time": {
+            "type": "string",
+            "example": "09:30"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-11-04 09:30:00"
+          },
+          "parentId": {
+            "type": "number",
+            "nullable": true
+          },
+          "mentions": {
+            "example": [
+              "Wonji Gefersa Kebele Officer"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "text",
+          "time",
+          "createdAt",
+          "mentions"
+        ]
+      },
+      "PackageDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1"
+          },
+          "revision": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "SUBMITTED",
+              "UNDER_REVIEW",
+              "APPROVED",
+              "RETURNED",
+              "PARTIALLY_APPROVED",
+              "HELD",
+              "DISPUTED"
+            ],
+            "example": "SUBMITTED"
+          },
+          "memberCount": {
+            "type": "number",
+            "example": 12
+          },
+          "totalApprovedQtl": {
+            "type": "number",
+            "example": 180.5
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "example": "2026-03-30T08:00:00.000Z"
+          },
+          "autoSubmitted": {
+            "type": "boolean",
+            "example": false,
+            "description": "Submitted by the system at the collection deadline"
+          },
+          "unitType": {
+            "type": "string",
+            "enum": [
+              "KEBELE",
+              "WOREDA",
+              "ZONE"
+            ],
+            "example": "KEBELE"
+          },
+          "adminUnitId": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "unitName": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "seasonName": {
+            "type": "string",
+            "example": "Meher 2026"
+          },
+          "collectionDeadline": {
+            "type": "string",
+            "example": "2026-03-31",
+            "format": "date",
+            "description": "Open packages are submitted automatically after this day"
+          },
+          "submittedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "USR-KEB-01"
+          },
+          "signatureId": {
+            "type": "string",
+            "nullable": true,
+            "example": "SIG-…"
+          },
+          "workflowCaseId": {
+            "type": "string",
+            "nullable": true,
+            "example": "WFC-…",
+            "description": "Review case one level up (DEMAND_PACKAGE_REVIEW at the woreda, …)"
+          },
+          "parentPackageId": {
+            "type": "string",
+            "nullable": true,
+            "example": "PKG-MEHER-2026-WOR-OR-ADAMA-R1",
+            "description": "The reviewer’s package this one is a member of"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When the reviewer one level up approved or returned it"
+          },
+          "totalFinalQtl": {
+            "type": "number",
+            "example": 175,
+            "description": "Sum of the final (adjusted) quintals"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageLineDto"
+            }
+          },
+          "members": {
+            "description": "Kebele package: the farmers’ requests — while open, the ones it would submit now; once submitted, the snapshot",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageMemberDto"
+            }
+          },
+          "childPackages": {
+            "description": "Woreda / zone package: the kebele / woreda packages submitted to it",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageChildDto"
+            }
+          },
+          "revisions": {
+            "description": "Every revision of this unit’s package for the season",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DemandPackageSummaryDto"
+            }
+          },
+          "reviewLevel": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "WOREDA",
+              "ZONE"
+            ],
+            "description": "Woreda / zone package: the level reviewing its members"
+          },
+          "availableActions": {
+            "example": [
+              "APPROVE",
+              "RETURN",
+              "PARTIAL_APPROVE",
+              "HOLD",
+              "ADJUST"
+            ],
+            "description": "What you can do on this package now",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "adjustments": {
+            "description": "Adjustments made in this package’s review, and adjustments of this package as a member",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageAdjustmentDto"
+            }
+          },
+          "versions": {
+            "description": "This package’s lines before and after each change",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageVersionDto"
+            }
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageCommentDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "status",
+          "memberCount",
+          "totalApprovedQtl",
+          "autoSubmitted",
+          "unitType",
+          "adminUnitId",
+          "unitName",
+          "seasonId",
+          "seasonName",
+          "collectionDeadline",
+          "totalFinalQtl",
+          "lines",
+          "members",
+          "childPackages",
+          "revisions",
+          "availableActions",
+          "adjustments",
+          "versions",
+          "comments"
         ]
       },
       "SubmitPackageDto": {
@@ -18900,6 +19902,150 @@
         },
         "required": [
           "pin"
+        ]
+      },
+      "DecisionMemberDto": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1",
+            "description": "A member package waiting for review"
+          },
+          "decision": {
+            "enum": [
+              "APPROVE",
+              "RETURN"
+            ],
+            "type": "string"
+          },
+          "comments": {
+            "type": "string",
+            "maxLength": 2000,
+            "example": "Urea far above last season; check with the DAs",
+            "description": "Note for a returned member (defaults to the decision comments)"
+          }
+        },
+        "required": [
+          "packageId",
+          "decision"
+        ]
+      },
+      "PackageDecisionDto": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "APPROVE",
+              "RETURN",
+              "PARTIAL_APPROVE",
+              "HOLD",
+              "RESUME",
+              "DISPUTE"
+            ],
+            "type": "string",
+            "example": "APPROVE",
+            "description": "APPROVE / RETURN the waiting members (all, or memberIds); PARTIAL_APPROVE decides each waiting member (members); HOLD (woreda) or DISPUTE (zone) pauses the package; RESUME continues it"
+          },
+          "pin": {
+            "type": "string",
+            "example": "1234",
+            "description": "Electronic signature PIN (APPROVE, PARTIAL_APPROVE)"
+          },
+          "comments": {
+            "type": "string",
+            "maxLength": 2000,
+            "example": "Figures checked against last season",
+            "description": "Required for RETURN, PARTIAL_APPROVE, HOLD and DISPUTE"
+          },
+          "memberIds": {
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "APPROVE / RETURN only these waiting members (default: all waiting members)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "members": {
+            "maxItems": 500,
+            "description": "PARTIAL_APPROVE: a decision for every waiting member, at least one of each",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionMemberDto"
+            }
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "PackageDecisionResultDto": {
+        "type": "object",
+        "properties": {
+          "forwarded": {
+            "type": "boolean",
+            "example": true,
+            "description": "Every member is approved: the package went to the next level"
+          },
+          "package": {
+            "$ref": "#/components/schemas/PackageDetailDto"
+          }
+        },
+        "required": [
+          "forwarded",
+          "package"
+        ]
+      },
+      "CreatePackageAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "memberPackageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1",
+            "description": "The member package (kebele package for a woreda, woreda package for a zone)"
+          },
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA"
+          },
+          "newQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 120.5,
+            "description": "New quantity in quintals"
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000,
+            "example": "Flooding destroyed part of the lowland plots",
+            "description": "Why the quantity changes (mandatory)"
+          }
+        },
+        "required": [
+          "memberPackageId",
+          "fertilizerType",
+          "newQtl",
+          "justification"
+        ]
+      },
+      "CreatePackageCommentDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "example": "Please check @Adama Woreda Agronomist figures for Urea"
+          },
+          "parentId": {
+            "type": "number",
+            "example": 12,
+            "description": "Reply to this comment"
+          }
+        },
+        "required": [
+          "text"
         ]
       },
       "CreateAdjustmentDto": {

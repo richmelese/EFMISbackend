@@ -98,6 +98,14 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
   const outOfScope = (r: { status: number; body: any }) => {
     expect({ status: r.status, code: r.body?.error?.code }).toEqual({ status: 403, code: 'OUT_OF_SCOPE' });
   };
+  /** Wonji's kebele package, submitted (once) to Adama woreda, and the woreda package it joined. */
+  const adamaPackages = async (): Promise<{ kebele: string; woreda: string }> => {
+    const current = () => api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'WONJI');
+    const k = (await current()).body;
+    if (k.status === 'OPEN') expect((await api('post', `/reviews/packages/${k.id}/submit`, 'WONJI').send({ pin: PIN })).status).toBe(200);
+    const submitted = (await current()).body;
+    return { kebele: submitted.id, woreda: submitted.parentPackageId };
+  };
 
   beforeAll(async () => {
     t = await startTestApi();
@@ -404,6 +412,36 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       const pkg = (await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'WONJI')).body;
       outOfScope(await api('post', `/reviews/packages/${pkg.id}/submit`, 'KOKA').send({ pin: PIN }));
       expect((await api('get', '/reviews/packages/kebele/current?unitId=KEB-01', 'WONJI')).body.status).toBe(pkg.status);
+    },
+
+    'GET /api/reviews/packages': async () => {
+      const { kebele } = await adamaPackages();
+      expect((await api('get', '/reviews/packages?level=woreda', 'ADAMA')).body.map((p: any) => p.id)).toContain(kebele);
+      expect((await api('get', '/reviews/packages?level=woreda', 'LUME')).body.filter((p: any) => p.adminUnitId === 'KEB-01')).toEqual([]);
+    },
+    'GET /api/reviews/packages/metrics': async () => {
+      await adamaPackages();
+      expect((await api('get', '/reviews/packages/metrics?level=woreda', 'ADAMA')).body.byUnit.map((u: any) => u.unitId)).toContain('KEB-01');
+      expect((await api('get', '/reviews/packages/metrics?level=woreda', 'LUME')).body.byUnit.map((u: any) => u.unitId)).not.toContain('KEB-01');
+    },
+    'GET /api/reviews/packages/{id}': async () => {
+      const { kebele, woreda } = await adamaPackages();
+      expect((await api('get', `/reviews/packages/${woreda}`, 'ADAMA')).status).toBe(200);
+      outOfScope(await api('get', `/reviews/packages/${woreda}`, 'LUME'));
+      outOfScope(await api('get', `/reviews/packages/${kebele}`, 'KOKA'));
+    },
+    'POST /api/reviews/packages/{id}/decision': async () => {
+      const { woreda } = await adamaPackages();
+      outOfScope(await api('post', `/reviews/packages/${woreda}/decision`, 'LUME').send({ action: 'RETURN', comments: 'Scope test' }));
+    },
+    'POST /api/reviews/packages/{id}/adjustments': async () => {
+      const { kebele, woreda } = await adamaPackages();
+      outOfScope(await api('post', `/reviews/packages/${woreda}/adjustments`, 'LUME')
+        .send({ memberPackageId: kebele, fertilizerType: 'UREA', newQtl: 1, justification: 'Scope test' }));
+    },
+    'POST /api/reviews/packages/{id}/comments': async () => {
+      const { kebele } = await adamaPackages();
+      outOfScope(await api('post', `/reviews/packages/${kebele}/comments`, 'KOKA').send({ text: 'Scope test' }));
     },
 
     // ---------------------------------------------------------------- woreda & zone review

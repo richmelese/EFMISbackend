@@ -347,6 +347,7 @@ export class WorkflowService {
    * actions; national roles are only addressed when the case sits at the country level.
    */
   private async notifyRoles(def: WorkflowDefinition, c: WorkflowCase, unitId: string, title: string, message: string, m: EntityManager) {
+    if (def.notifyChannels && !def.notifyChannels.length) return; // the owning module notifies
     const perms = [...new Set(def.transitions.filter(t => t.from.includes(c.status)).map(t => t.permission))];
     if (!perms.length) return;
     const rows: Array<{ base: string }> = await m.query(

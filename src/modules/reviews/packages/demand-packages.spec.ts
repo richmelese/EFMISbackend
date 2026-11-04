@@ -1,6 +1,6 @@
 import { DemandSubmission } from '../../demand/entities/demand-submission.entity';
 import { validateDefinition } from '../../workflow/workflow.types';
-import { DEMAND_PACKAGE_REVIEW_WORKFLOW } from './demand-package-review.workflow';
+import { LEVEL_CONFIG, PACKAGE_REVIEW_WORKFLOWS, REVIEW_LEVEL } from './demand-package-review.workflow';
 import { snapshotOf, sumLines } from './demand-packages.service';
 import { packageId } from './entities/demand-package.entity';
 
@@ -37,7 +37,22 @@ describe('demand packages', () => {
     expect(packageId('MEHER-2026', 'KEB-01', 2)).toBe('PKG-MEHER-2026-KEB-01-R2');
   });
 
-  it('the review workflow definition is valid', () => {
-    expect(() => validateDefinition(DEMAND_PACKAGE_REVIEW_WORKFLOW)).not.toThrow();
+  it('the review workflow definitions are valid and leave notifications to the package module', () => {
+    for (const def of PACKAGE_REVIEW_WORKFLOWS) {
+      expect(() => validateDefinition(def)).not.toThrow();
+      expect(def.notifyChannels).toEqual([]);
+    }
+  });
+
+  it('each review level acts with its own permission only', () => {
+    expect(LEVEL_CONFIG.WOREDA.workflow.transitions.filter(t => t.action !== 'REOPEN').every(t => t.permission === 'woreda:review')).toBe(true);
+    expect(LEVEL_CONFIG.ZONE.workflow.transitions.every(t => t.permission === 'zone:review')).toBe(true);
+    // the zone only reopens kebele packages of a woreda package it returned
+    expect(LEVEL_CONFIG.WOREDA.workflow.transitions.find(t => t.action === 'REOPEN')).toMatchObject({ from: ['APPROVED'], permission: 'zone:review' });
+  });
+
+  it('special woredas review like woredas, city administrations like zones', () => {
+    expect([REVIEW_LEVEL.SPECIAL_WOREDA, REVIEW_LEVEL.CITY_ADMIN, REVIEW_LEVEL.REGION]).toEqual(['WOREDA', 'ZONE', 'REGION']);
+    expect(REVIEW_LEVEL.KEBELE).toBeUndefined();
   });
 });

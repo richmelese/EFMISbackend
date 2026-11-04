@@ -2,14 +2,39 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/com
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../../common/decorators';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
+import { AreaReviewService } from './area-review.service';
 import { DemandPackagesService } from './demand-packages.service';
+import {
+  CreatePackageAdjustmentDto, CreatePackageCommentDto, PackageAdjustmentDto, PackageCommentDto, PackageDecisionDto, PackageDecisionResultDto,
+  PackageDetailDto, PackageMetricsDto, PackageMetricsQueryDto, PackageQueueItemDto, PackageQueueQueryDto
+} from './dto/area-review.dto';
 import { CurrentKebelePackageQueryDto, DemandPackageDto, SubmitPackageDto } from './dto/demand-package.dto';
 
-@ApiTags('Demand Packages (REQ-1.2-001, REQ-1.2-003)')
+// static paths first: they must win over :id
+@ApiTags('Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)')
 @ApiBearerAuth()
 @Controller('reviews/packages')
 export class DemandPackagesController {
-  constructor(private readonly packages: DemandPackagesService) {}
+  constructor(
+    private readonly packages: DemandPackagesService,
+    private readonly review: AreaReviewService
+  ) {}
+
+  @Get()
+  @RequirePermissions('woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'Review queue: the kebele packages (level=woreda) or woreda packages (level=zone) submitted in your area' })
+  @ApiOkResponse({ type: PackageQueueItemDto, isArray: true })
+  queue(@Query() query: PackageQueueQueryDto, @CurrentUser() user: AuthUser) {
+    return this.review.queue(user, query);
+  }
+
+  @Get('metrics')
+  @RequirePermissions('woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'Review dashboard figures: waiting packages, status counts, approval time per unit, large adjustments' })
+  @ApiOkResponse({ type: PackageMetricsDto })
+  metrics(@Query() query: PackageMetricsQueryDto, @CurrentUser() user: AuthUser) {
+    return this.review.metrics(user, query);
+  }
 
   @Get('kebele/current')
   @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
@@ -21,6 +46,14 @@ export class DemandPackagesController {
     return this.packages.current(user, query);
   }
 
+  @Get(':id')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'A package with its members, lines, adjustments, version history, comments and the actions open to you' })
+  @ApiOkResponse({ type: PackageDetailDto })
+  detail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.review.detail(user, id);
+  }
+
   @Post(':id/submit')
   @HttpCode(200)
   @RequirePermissions('kebele:review')
@@ -28,5 +61,30 @@ export class DemandPackagesController {
   @ApiOkResponse({ type: DemandPackageDto })
   submit(@Param('id') id: string, @Body() dto: SubmitPackageDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.packages.submit(user, id, dto.pin, ctx);
+  }
+
+  @Post(':id/decision')
+  @HttpCode(200)
+  @RequirePermissions('woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'Decide on the members of a woreda / zone package: approve, return, partial approval, hold (woreda), dispute (zone), resume' })
+  @ApiOkResponse({ type: PackageDecisionResultDto })
+  decide(@Param('id') id: string, @Body() dto: PackageDecisionDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.review.decide(user, id, dto, ctx);
+  }
+
+  @Post(':id/adjustments')
+  @RequirePermissions('woreda:review', 'zone:review')
+  @ApiOperation({ summary: "Adjust a waiting member's quantity of one fertilizer type (justification required; versioned and audited)" })
+  @ApiOkResponse({ type: PackageAdjustmentDto })
+  adjust(@Param('id') id: string, @Body() dto: CreatePackageAdjustmentDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.review.adjust(user, id, dto, ctx);
+  }
+
+  @Post(':id/comments')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'Comment on a package (@mentions notify the officers named)' })
+  @ApiOkResponse({ type: PackageCommentDto })
+  comment(@Param('id') id: string, @Body() dto: CreatePackageCommentDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.review.addComment(user, id, dto, ctx);
   }
 }

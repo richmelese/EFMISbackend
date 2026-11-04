@@ -44,7 +44,8 @@ export interface WorkflowDefinition {
   escalation?: { everyHours: number; maxLevel: number };
   /**
    * Channels used to tell the next actors (default IN_APP + EMAIL). EMAIL / SMS / PUSH are delivered through the outbox
-   * (NotificationsService.notify enqueues them in the acting transaction).
+   * (NotificationsService.notify enqueues them in the acting transaction). An empty list: the engine sends none, the
+   * owning module notifies with its own wording.
    */
   notifyChannels?: readonly WorkflowNotifyChannel[];
 }

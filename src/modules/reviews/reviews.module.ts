@@ -17,8 +17,11 @@ import { SeasonsModule } from '../seasons/seasons.module';
 import { WorkflowRegistry } from '../workflow/workflow.registry';
 import { DemandPackagesController } from './packages/demand-packages.controller';
 import { DemandPackagesService } from './packages/demand-packages.service';
-import { DEMAND_PACKAGE_REVIEW_WORKFLOW } from './packages/demand-package-review.workflow';
-import { DemandPackage, DemandPackageLine, DemandPackageMember } from './packages/entities/demand-package.entity';
+import { AreaReviewService } from './packages/area-review.service';
+import { PACKAGE_REVIEW_WORKFLOWS } from './packages/demand-package-review.workflow';
+import {
+  DemandPackage, DemandPackageAdjustment, DemandPackageLine, DemandPackageMember, DemandPackageVersion
+} from './packages/entities/demand-package.entity';
 
 /**
  * Demand review at every level below the region:
@@ -39,7 +42,9 @@ import { DemandPackage, DemandPackageLine, DemandPackageMember } from './package
       Season,
       DemandPackage,
       DemandPackageMember,
-      DemandPackageLine
+      DemandPackageLine,
+      DemandPackageAdjustment,
+      DemandPackageVersion
     ]),
     FarmersModule,
     AdminUnitsModule,
@@ -48,13 +53,13 @@ import { DemandPackage, DemandPackageLine, DemandPackageMember } from './package
   // KebeleReviewController and DemandPackagesController first: their /reviews/kebele/* and /reviews/packages/* routes
   // must win over ReviewsController's /reviews/:level/:unitId
   controllers: [KebeleReviewController, DemandPackagesController, ReviewsController],
-  providers: [ReviewsService, KebeleReviewService, DemandPackagesService],
-  exports: [ReviewsService, KebeleReviewService, DemandPackagesService]
+  providers: [ReviewsService, KebeleReviewService, DemandPackagesService, AreaReviewService],
+  exports: [ReviewsService, KebeleReviewService, DemandPackagesService, AreaReviewService]
 })
 export class ReviewsModule implements OnModuleInit {
   constructor(private readonly workflowRegistry: WorkflowRegistry) {}
 
   onModuleInit() {
-    this.workflowRegistry.register(DEMAND_PACKAGE_REVIEW_WORKFLOW);
+    for (const def of PACKAGE_REVIEW_WORKFLOWS) this.workflowRegistry.register(def);
   }
 }

@@ -23,6 +23,10 @@ export const packageId = (seasonId: string, unitId: string, revision: number) =>
 @Entity('demand_packages')
 @Index('uq_demand_packages_unit_season_revision', ['adminUnitId', 'seasonId', 'revision'], { unique: true })
 @Index('uq_demand_packages_open', ['adminUnitId', 'seasonId'], { unique: true, where: `status = 'OPEN'` })
+@Index('uq_demand_packages_active_review', ['adminUnitId', 'seasonId'], {
+  unique: true,
+  where: `unit_type <> 'KEBELE' AND status IN ('OPEN', 'HELD', 'DISPUTED')`
+})
 @Index('idx_demand_packages_parent', ['parentPackageId'])
 export class DemandPackage {
   @PrimaryColumn({ type: 'varchar', length: 60 })
@@ -78,6 +82,13 @@ export class DemandPackage {
   @Column({ name: 'signature_id', type: 'varchar', length: 40, nullable: true })
   signatureId: string | null;
 
+  /** When / by whom the reviewer one level up approved or returned this package */
+  @Column({ name: 'decided_at', type: 'timestamptz', nullable: true })
+  decidedAt: Date | null;
+
+  @Column({ name: 'decided_by', type: 'varchar', length: 40, nullable: true })
+  decidedBy: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
@@ -98,8 +109,8 @@ export class DemandPackage {
  */
 @Entity('demand_package_members')
 @Index('idx_demand_package_members_package', ['packageId'])
-@Index('uq_demand_package_members_submission', ['submissionId'], { unique: true, where: 'submission_id IS NOT NULL' })
-@Index('uq_demand_package_members_child', ['childPackageId'], { unique: true, where: 'child_package_id IS NOT NULL' })
+@Index('uq_demand_package_members_submission', ['submissionId'], { unique: true, where: 'submission_id IS NOT NULL AND released_at IS NULL' })
+@Index('uq_demand_package_members_child', ['childPackageId'], { unique: true, where: 'child_package_id IS NOT NULL AND released_at IS NULL' })
 export class DemandPackageMember {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id: string;
@@ -127,6 +138,10 @@ export class DemandPackageMember {
   @Column({ type: 'jsonb', default: () => "'{}'" })
   lines: Record<string, number>;
 
+  /** Set when the package was returned: the member is free to join the next revision */
+  @Column({ name: 'released_at', type: 'timestamptz', nullable: true })
+  releasedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }
@@ -152,4 +167,91 @@ export class DemandPackageLine {
 
   @Column(NUMERIC(14, 2, { name: 'final_qtl', default: 0 }))
   finalQtl: number;
+}
+
+/**
+ * A reviewer's change to a member package's quantity of one fertilizer type (REQ-1.2-003 / -004). `packageId` is the
+ * woreda / zone package under review, `memberPackageId` the kebele / woreda package whose line changed.
+ */
+@Entity('demand_package_adjustments')
+@Index('idx_demand_package_adjustments_package', ['packageId'])
+@Index('idx_demand_package_adjustments_member', ['memberPackageId'])
+export class DemandPackageAdjustment {
+  @PrimaryGeneratedColumn('increment', { type: 'bigint' })
+  id: string;
+
+  @Column({ name: 'package_id', type: 'varchar', length: 60 })
+  packageId: string;
+
+  @Column({ name: 'member_package_id', type: 'varchar', length: 60 })
+  memberPackageId: string;
+
+  @Column({ name: 'fertilizer_type', type: 'varchar', length: 40 })
+  fertilizerType: string;
+
+  @Column(NUMERIC(14, 2, { name: 'from_qtl' }))
+  fromQtl: number;
+
+  @Column(NUMERIC(14, 2, { name: 'to_qtl' }))
+  toQtl: number;
+
+  /** null when the line was 0 before */
+  @Column(NUMERIC(9, 2, { name: 'change_pct', nullable: true }))
+  changePct: number | null;
+
+  @Column({ type: 'text' })
+  justification: string;
+
+  /** Review level that made the change: WOREDA or ZONE */
+  @Column({ type: 'varchar', length: 20 })
+  level: string;
+
+  /** Version of the member package after this change */
+  @Column({ type: 'int' })
+  version: number;
+
+  @Column({ name: 'author_id', type: 'varchar', length: 40, nullable: true })
+  authorId: string | null;
+
+  @Column({ name: 'author_name', type: 'varchar', length: 160 })
+  authorName: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+}
+
+/** A package's lines (final quintals per fertilizer type) before and after one change. */
+@Entity('demand_package_versions')
+@Index('uq_demand_package_versions_package_version', ['packageId', 'version'], { unique: true })
+export class DemandPackageVersion {
+  @PrimaryGeneratedColumn('increment', { type: 'bigint' })
+  id: string;
+
+  @Column({ name: 'package_id', type: 'varchar', length: 60 })
+  packageId: string;
+
+  @Column({ type: 'int' })
+  version: number;
+
+  /** ADJUSTMENT (more reasons may follow) */
+  @Column({ type: 'varchar', length: 30 })
+  reason: string;
+
+  @Column({ name: 'adjustment_id', type: 'bigint', nullable: true })
+  adjustmentId: string | null;
+
+  @Column({ name: 'lines_before', type: 'jsonb' })
+  linesBefore: Record<string, number>;
+
+  @Column({ name: 'lines_after', type: 'jsonb' })
+  linesAfter: Record<string, number>;
+
+  @Column({ name: 'created_by', type: 'varchar', length: 40, nullable: true })
+  createdBy: string | null;
+
+  @Column({ name: 'created_by_name', type: 'varchar', length: 160 })
+  createdByName: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
 }
