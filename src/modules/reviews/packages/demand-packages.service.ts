@@ -483,10 +483,16 @@ export class DemandPackagesService implements OnModuleInit {
     const ids = members.map(x => x.childPackageId!);
     const children = await m.getRepository(DemandPackage).find({ where: { id: In(ids) }, relations: ['adminUnit', 'lines'] });
     const byId = new Map(children.map(c => [c.id, c]));
+    // a returned revision is replaced by a later revision of the same unit in this package (resubmitted); an approved
+    // revision is not: the later one only adds the approvals collected after it was submitted
+    const latest = new Map<string, number>();
+    for (const c of children) latest.set(c.adminUnitId, Math.max(latest.get(c.adminUnitId) ?? 0, c.revision));
     return members.map(x => {
       const c = byId.get(x.childPackageId!)!;
       const lines = finalLines(c.lines ?? []);
+      const newest = latest.get(c.adminUnitId)!;
       return {
+        supersededByRevision: c.status === 'RETURNED' && newest > c.revision ? newest : null,
         packageId: c.id, unitType: c.unitType, adminUnitId: c.adminUnitId, unitName: c.adminUnit?.name ?? c.adminUnitId, revision: c.revision,
         status: c.status, approvedQtl: c.totalApprovedQtl, finalQtl: roundTo(Object.values(lines).reduce((s, q) => s + q, 0), 2), lines,
         submittedAt: c.submittedAt, autoSubmitted: c.autoSubmitted, decidedAt: c.decidedAt, released: !!x.releasedAt

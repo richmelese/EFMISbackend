@@ -59,6 +59,8 @@ export class DemandPackageChildDto {
   @ApiPropertyOptional({ nullable: true, description: 'When this review approved or returned it' }) decidedAt: Date | null;
   @ApiProperty({ example: false, description: 'Given back when this package was returned (it is reviewed again in the next revision)' })
   released: boolean;
+  @ApiPropertyOptional({ nullable: true, type: Number, example: 2, description: 'A later revision of the same unit in this package replaces this one (returned, then resubmitted)' })
+  supersededByRevision: number | null;
 }
 
 export class DemandPackageSummaryDto {

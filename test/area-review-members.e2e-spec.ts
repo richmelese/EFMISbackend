@@ -8,6 +8,7 @@ import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
 const SEASON = 'MEHER-2026';
 const K1 = packageId(SEASON, 'KEB-01', 1);
 const K3 = packageId(SEASON, 'KEB-03', 1);
+const K3R2 = packageId(SEASON, 'KEB-03', 2);
 const W1 = packageId(SEASON, 'WOR-OR-ADAMA', 1);
 
 describe('Area review: one kebele at a time (e2e)', () => {
@@ -51,8 +52,41 @@ describe('Area review: one kebele at a time (e2e)', () => {
     expect((await api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN, memberIds: [K3] })).status).toBe(400);
   });
 
+  it('a later revision of an approved kebele adds to it: both stay in the queue, neither is replaced', async () => {
+    const f = await api('post', '/farmers', 'ADMIN').send({
+      firstName: 'Late', lastName: 'Farmer', phone: '0911223377', landCertNumber: `NRLAIS-OR-AD-${Date.now().toString().slice(-5)}-2027`,
+      farmSizeHa: 1, landTenure: 'Owner', reqNpsb: 1, reqUrea: 1.2, consent: true, kebeleId: 'KEB-03'
+    });
+    expect(f.status).toBe(201);
+    expect((await api('post', `/reviews/kebele/submissions/${submissionId(SEASON, f.body.id)}/review`, 'ADMIN').send({ action: 'APPROVE', pin: DEMO_PIN })).status).toBe(200);
+    expect((await api('post', `/reviews/packages/${K3R2}/submit`, 'ADMIN').send({ pin: DEMO_PIN })).status).toBe(200);
+    const w = (await api('get', `/reviews/packages/${W1}`, 'ADAMA')).body;
+    expect(w.childPackages.filter((c: any) => c.adminUnitId === 'KEB-03').map((c: any) => [c.packageId, c.status, c.supersededByRevision]))
+      .toEqual([[K3, 'APPROVED', null], [K3R2, 'SUBMITTED', null]]);
+    const queue = (await api('get', `/reviews/packages?level=woreda&seasonId=${SEASON}`, 'ADAMA')).body;
+    expect(queue.filter((q: any) => q.adminUnitId === 'KEB-03').map((q: any) => q.id).sort()).toEqual([K3, K3R2]);
+  });
+
+  it('holding one kebele pauses only it: the others are decided, and the woreda package waits for it', async () => {
+    const decide = (body: object) => api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send(body);
+    expect((await decide({ action: 'HOLD', memberIds: [K1] })).status).toBe(400); // a reason is required
+    const held = await decide({ action: 'HOLD', comments: 'Checking the Urea figures in the field', memberIds: [K1] });
+    expect(held.status).toBe(200);
+    expect(held.body.package.status).toBe('OPEN');
+    expect(await status(K1)).toBe('HELD');
+    expect(held.body.package.availableActions).toEqual(expect.arrayContaining(['APPROVE', 'HOLD', 'RESUME']));
+    // the other kebele is approved; nothing goes to the zone while one is held
+    const approved = await decide({ action: 'APPROVE', pin: DEMO_PIN, memberIds: [K3R2] });
+    expect(approved.body).toMatchObject({ forwarded: false, package: { status: 'OPEN' } });
+    expect(approved.body.package.availableActions).toEqual(['RESUME']);
+    expect((await decide({ action: 'RESUME', memberIds: [K3R2] })).status).toBe(400); // not on hold
+    const resumed = await decide({ action: 'RESUME', memberIds: [K1] });
+    expect(resumed.status).toBe(200);
+    expect(await status(K1)).toBe('SUBMITTED');
+  });
+
   it('approving the last waiting kebele forwards the woreda package', async () => {
     const r = await api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN, memberIds: [K1] });
-    expect(r.body).toMatchObject({ forwarded: true, package: { status: 'SUBMITTED', memberCount: 2 } });
+    expect(r.body).toMatchObject({ forwarded: true, package: { status: 'SUBMITTED', memberCount: 3 } });
   });
 });

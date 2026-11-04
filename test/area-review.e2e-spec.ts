@@ -181,6 +181,11 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     expect((await api('post', `/reviews/packages/${K2R2}/submit`, 'ADMIN').send({ pin: DEMO_PIN })).status).toBe(200);
     const w = await pkg(W1);
     expect(w.childPackages.map((c: any) => [c.packageId, c.status])).toEqual([[K1, 'APPROVED'], [K2, 'RETURNED'], [K2R2, 'SUBMITTED']]);
+    // the returned revision is marked as replaced, and the queue shows only the resubmitted one
+    expect(w.childPackages.map((c: any) => c.supersededByRevision)).toEqual([null, 2, null]);
+    const woredaQueue = (await api('get', `/reviews/packages?level=woreda&seasonId=${SEASON}`, 'ADAMA')).body;
+    expect(woredaQueue.filter((q: any) => q.adminUnitId === 'KEB-02').map((q: any) => [q.id, q.status])).toEqual([[K2R2, 'SUBMITTED']]);
+    expect((await api('get', `/reviews/packages?level=woreda&seasonId=${SEASON}&status=RETURNED`, 'ADAMA')).body).toEqual([]);
 
     const r = await decide(W1, 'ADAMA', { action: 'APPROVE', pin: DEMO_PIN });
     expect(r.status).toBe(200);
@@ -218,7 +223,11 @@ describe('Area review: woreda & zone package review (e2e)', () => {
 
     const approved = await decide(W2, 'ADAMA', { action: 'APPROVE', pin: DEMO_PIN });
     expect(approved.body).toMatchObject({ forwarded: true, package: { status: 'SUBMITTED', parentPackageId: Z1 } });
-    expect((await pkg(Z1, 'ZONE')).childPackages.map((c: any) => [c.packageId, c.status])).toEqual([[W1, 'RETURNED'], [W2, 'SUBMITTED']]);
+    const z = await pkg(Z1, 'ZONE');
+    expect(z.childPackages.map((c: any) => [c.packageId, c.status, c.supersededByRevision])).toEqual([[W1, 'RETURNED', 2], [W2, 'SUBMITTED', null]]);
+    // the zone's queue no longer shows the returned revision once the woreda has resubmitted
+    expect((await api('get', `/reviews/packages?level=zone&seasonId=${SEASON}`, 'ZONE')).body.map((q: any) => [q.id, q.status])).toEqual([[W2, 'SUBMITTED']]);
+    expect((await api('get', `/reviews/packages/metrics?level=zone&seasonId=${SEASON}`, 'ZONE')).body.statusCounts).toMatchObject({ SUBMITTED: 1, RETURNED: 0 });
   });
 
   it('the zone disputes and resumes; its approval submits the zone package to the region', async () => {
@@ -241,7 +250,7 @@ describe('Area review: woreda & zone package review (e2e)', () => {
 
   it('dashboard figures count the woreda’s packages and its large adjustments', async () => {
     const m = (await api('get', `/reviews/packages/metrics?level=woreda&seasonId=${SEASON}`, 'ADAMA')).body;
-    expect(m.statusCounts).toMatchObject({ APPROVED: 2, RETURNED: 1, SUBMITTED: 0 });
+    expect(m.statusCounts).toMatchObject({ APPROVED: 2, RETURNED: 0, SUBMITTED: 0 }); // Dungugi Boro's returned revision 1 was replaced
     expect(m.pendingCount).toBe(0);
     expect(m.byUnit.map((u: any) => u.unitId)).toEqual(['KEB-02', 'KEB-01']); // by name: Dungugi Boro, Wonji Gefersa
     expect(m.avgApprovalHours).toBeGreaterThanOrEqual(0);
@@ -250,7 +259,7 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     expect(m.largeAdjustments[0]).toMatchObject({ memberPackageId: K1 });
     const lume = (await api('get', `/reviews/packages/metrics?level=woreda&seasonId=${SEASON}`, 'LUME')).body;
     expect(lume).toMatchObject({ adjustmentCount: 0, statusCounts: { APPROVED: 0, RETURNED: 0 } });
-    expect((await api('get', `/reviews/packages/metrics?level=zone&seasonId=${SEASON}`, 'ZONE')).body.statusCounts).toMatchObject({ APPROVED: 1, RETURNED: 1 });
+    expect((await api('get', `/reviews/packages/metrics?level=zone&seasonId=${SEASON}`, 'ZONE')).body.statusCounts).toMatchObject({ APPROVED: 1, RETURNED: 0 });
   });
 
   it('the audit trail shows the review decisions as field changes (status before and after)', async () => {

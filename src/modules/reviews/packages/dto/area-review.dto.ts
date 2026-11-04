@@ -84,7 +84,7 @@ export class PackageDecisionDto {
   @ApiProperty({
     enum: PACKAGE_DECISIONS,
     example: 'APPROVE',
-    description: 'APPROVE / RETURN the waiting members (all, or memberIds); PARTIAL_APPROVE decides each waiting member (members); HOLD (woreda) or DISPUTE (zone) pauses the package; RESUME continues it'
+    description: 'APPROVE / RETURN the waiting members (all, or memberIds); PARTIAL_APPROVE decides each waiting member (members); HOLD (woreda) pauses the package, or only memberIds; DISPUTE (zone) pauses the package; RESUME continues it, or only the held memberIds'
   })
   @IsIn(PACKAGE_DECISIONS)
   action: PackageDecision;
@@ -105,7 +105,7 @@ export class PackageDecisionDto {
   @MaxLength(2000)
   comments?: string;
 
-  @ApiPropertyOptional({ type: [String], description: 'APPROVE / RETURN only these waiting members (default: all waiting members)' })
+  @ApiPropertyOptional({ type: [String], description: 'APPROVE / RETURN / HOLD only these waiting members, or RESUME only these held members (default: all of them)' })
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)

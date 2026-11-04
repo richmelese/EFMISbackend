@@ -19891,6 +19891,12 @@
             "type": "boolean",
             "example": false,
             "description": "Given back when this package was returned (it is reviewed again in the next revision)"
+          },
+          "supersededByRevision": {
+            "type": "number",
+            "nullable": true,
+            "example": 2,
+            "description": "A later revision of the same unit in this package replaces this one (returned, then resubmitted)"
           }
         },
         "required": [
@@ -20480,7 +20486,7 @@
             ],
             "type": "string",
             "example": "APPROVE",
-            "description": "APPROVE / RETURN the waiting members (all, or memberIds); PARTIAL_APPROVE decides each waiting member (members); HOLD (woreda) or DISPUTE (zone) pauses the package; RESUME continues it"
+            "description": "APPROVE / RETURN the waiting members (all, or memberIds); PARTIAL_APPROVE decides each waiting member (members); HOLD (woreda) pauses the package, or only memberIds; DISPUTE (zone) pauses the package; RESUME continues it, or only the held memberIds"
           },
           "pin": {
             "type": "string",
@@ -20500,7 +20506,7 @@
           "memberIds": {
             "minItems": 1,
             "maxItems": 500,
-            "description": "APPROVE / RETURN only these waiting members (default: all waiting members)",
+            "description": "APPROVE / RETURN / HOLD only these waiting members, or RESUME only these held members (default: all of them)",
             "type": "array",
             "items": {
               "type": "string"

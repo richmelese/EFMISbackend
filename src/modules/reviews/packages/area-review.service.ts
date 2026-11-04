@@ -54,6 +54,15 @@ const isLarge = (a: Pick<DemandPackageAdjustment, 'changePct' | 'toQtl'>) =>
  *  - Adjustments change a waiting member's quantity of one fertilizer type, with a mandatory justification; every
  *    change is versioned and audited.
  */
+/**
+ * The queue and its counts leave out a revision returned for revision once the unit has submitted a later one; it stays
+ * in the package's revision history. A newer revision still being prepared (OPEN) does not hide it, so the reviewer
+ * still sees the unit as returned until it resubmits. An approved revision always stays: a later revision only adds
+ * the approvals collected after it was submitted.
+ */
+const NOT_SUPERSEDED = `NOT (p.status = 'RETURNED' AND EXISTS (SELECT 1 FROM demand_packages nx WHERE nx.admin_unit_id = p.admin_unit_id
+  AND nx.season_id = p.season_id AND nx.revision > p.revision AND nx.status <> 'OPEN'))`;
+
 @Injectable()
 export class AreaReviewService {
   constructor(
@@ -77,7 +86,8 @@ export class AreaReviewService {
       .innerJoinAndSelect('p.adminUnit', 'u')
       .leftJoinAndSelect('p.lines', 'l')
       .where('p.unitType = :type AND p.seasonId = :seasonId', { type: QUEUE_CHILD_TYPE[query.level], seasonId })
-      .andWhere(`p.status <> 'OPEN'`);
+      .andWhere(`p.status <> 'OPEN'`)
+      .andWhere(NOT_SUPERSEDED);
     if (query.status) qb.andWhere('p.status = :status', { status: query.status });
     const scope = scopeCondition(user, 'p', 'adminUnitId');
     qb.andWhere(scope.sql, scope.params).orderBy('p.submittedAt', 'DESC').addOrderBy('p.id', 'ASC');
@@ -108,6 +118,7 @@ export class AreaReviewService {
       .addSelect(`CASE WHEN p.status = 'APPROVED' THEN EXTRACT(EPOCH FROM (p.decidedAt - p.submittedAt)) / 3600 END`, 'hours')
       .where('p.unitType = :type AND p.seasonId = :seasonId', { type, seasonId })
       .andWhere(`p.status <> 'OPEN'`)
+      .andWhere(NOT_SUPERSEDED)
       .andWhere(scope.sql, scope.params)
       .getRawMany();
 
@@ -156,7 +167,8 @@ export class AreaReviewService {
       if (action === 'HOLD' && level !== 'WOREDA') throw Errors.badRequest('Only a woreda holds a package; the zone disputes it');
       if (action === 'DISPUTE' && level !== 'ZONE') throw Errors.badRequest('Only a zone disputes a package; the woreda holds it');
       const paused: PackageStatus = level === 'WOREDA' ? 'HELD' : 'DISPUTED';
-      if (action === 'RESUME' ? pkg.status !== paused : pkg.status !== 'OPEN') {
+      // RESUME continues a held package, or held members of an open one (a kebele held on its own)
+      if (action === 'RESUME' ? pkg.status !== paused && pkg.status !== 'OPEN' : pkg.status !== 'OPEN') {
         throw Errors.conflict(`${action} is not available while the package is ${pkg.status}`, { status: pkg.status });
       }
       const comments = dto.comments?.trim() || null;
@@ -179,7 +191,9 @@ export class AreaReviewService {
         await this.tellOwner(child, step.action, step.comments, pkg, m);
       }
 
-      if (action === 'HOLD' || action === 'DISPUTE' || action === 'RESUME') {
+      // holding chosen members (memberIds) pauses only them: the package stays open for the other members
+      const wholePackage = action === 'DISPUTE' || action === 'RESUME' || (action === 'HOLD' && !dto.memberIds?.length);
+      if (wholePackage && pkg.status !== (action === 'RESUME' ? 'OPEN' : paused)) {
         pkg.status = action === 'RESUME' ? 'OPEN' : paused;
         await m.getRepository(DemandPackage).update({ id: pkg.id }, { status: pkg.status });
       }
@@ -198,7 +212,14 @@ export class AreaReviewService {
   private planDecision(action: PackageDecision, dto: PackageDecisionDto, members: DemandPackageChildDto[], paused: PackageStatus) {
     const waiting = members.filter(c => c.status === 'SUBMITTED');
     const comments = dto.comments?.trim() || null;
-    if (action === 'RESUME') return members.filter(c => c.status === paused).map(c => ({ packageId: c.packageId, action: 'RESUME', comments }));
+    if (action === 'RESUME') {
+      const held = members.filter(c => c.status === paused);
+      const ids = dto.memberIds ?? held.map(c => c.packageId);
+      const stray = ids.find(i => !held.some(h => h.packageId === i));
+      if (stray) throw Errors.badRequest(`${stray} is not on hold`);
+      if (!ids.length) throw Errors.conflict('Nothing in this package is on hold');
+      return [...new Set(ids)].map(packageId => ({ packageId, action: 'RESUME', comments }));
+    }
 
     if (action === 'PARTIAL_APPROVE') {
       const decisions = dto.members ?? [];
@@ -461,8 +482,12 @@ export class AreaReviewService {
     if (pkg.status === paused) return ['RESUME'];
     if (pkg.status !== 'OPEN') return [];
     const waiting = members.filter(c => !c.released && c.status === 'SUBMITTED').length;
-    if (!waiting) return [];
-    return ['APPROVE', 'RETURN', ...(waiting > 1 ? ['PARTIAL_APPROVE'] : []), pkg.unitType === 'WOREDA' ? 'HOLD' : 'DISPUTE', 'ADJUST'];
+    const held = members.some(c => !c.released && c.status === paused); // a member held on its own
+    return [
+      ...(waiting ? ['APPROVE', 'RETURN', ...(waiting > 1 ? ['PARTIAL_APPROVE'] : []), pkg.unitType === 'WOREDA' ? 'HOLD' : 'DISPUTE'] : []),
+      ...(held ? ['RESUME'] : []),
+      ...(waiting ? ['ADJUST'] : [])
+    ];
   }
 
   private async adjustmentDtos(rows: DemandPackageAdjustment[], m: EntityManager): Promise<PackageAdjustmentDto[]> {
