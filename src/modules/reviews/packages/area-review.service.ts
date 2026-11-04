@@ -4,6 +4,9 @@ import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { can } from '../../../common/constants/permissions';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import { roundTo } from '../../../common/utils/decimal';
+import { nowStamp } from '../../../common/utils/helpers';
+import { exportRowCount, renderTableExport, TABLE_EXPORT_TYPES, type ExportDocument, type TableExportFormat } from '../../../common/utils/table-export';
+import { DEMAND_DEFINITIONS } from '../../aggregation/drilldown.service';
 import { Errors } from '../../../common/utils/errors';
 import { assertInScope, inScope, scopeCondition } from '../../../common/utils/scope';
 import { AdminUnitsService } from '../../admin-units/admin-units.service';
@@ -341,6 +344,54 @@ export class AreaReviewService {
       }, m);
       return (await this.adjustmentDtos([adjustment], m))[0];
     });
+  }
+
+  // ------------------------------------------------------------------ export
+
+  /** A package as a file: totals by fertilizer type, its members (packages or farmers) and the adjustments (audited). */
+  async exportPackage(user: AuthUser, id: string, format: TableExportFormat, ctx: RequestContext = {}) {
+    const p = await this.detail(user, id);
+    const review = p.unitType !== 'KEBELE';
+    const doc: ExportDocument = {
+      title: `EFMIS demand package: ${p.unitName} revision ${p.revision} (${p.seasonId})`,
+      generatedBy: user.name,
+      generatedAt: nowStamp(),
+      filters: [['Package', p.id], ['Status', p.status], ['Season', p.seasonName]],
+      definitions: [
+        ['Approved', 'Sum of the members when they were submitted'],
+        ['Adjusted', 'Set by a reviewer adjustment (with its justification)'],
+        ['Final', 'What the package carries forward: adjusted where adjusted, approved otherwise'],
+        ...DEMAND_DEFINITIONS.filter(([k]) => k === 'Quantities')
+      ],
+      tables: [
+        {
+          name: 'Totals',
+          headers: ['Fertilizer', 'Approved (qtl)', 'Adjusted (qtl)', 'Final (qtl)', 'Final (MT)'],
+          rows: p.lines.map(l => [l.fertilizerType, l.approvedQtl, l.adjustedQtl, l.finalQtl, roundTo(l.finalQtl / 10, 3)])
+        },
+        review
+          ? {
+              name: 'Members',
+              headers: ['Package', 'Unit', 'Revision', 'Status', 'Final (qtl)', 'Final (MT)', 'By fertilizer (qtl)', 'Submitted', 'Decided'],
+              rows: p.childPackages.map(c => [
+                c.packageId, c.unitName, c.revision, c.released ? `${c.status} (sent back)` : c.status, c.finalQtl, roundTo(c.finalQtl / 10, 3),
+                Object.entries(c.lines).map(([t, q]) => `${t} ${q}`).join('; '), c.submittedAt ? nowStamp(new Date(c.submittedAt)) : '', c.decidedAt ? nowStamp(new Date(c.decidedAt)) : ''
+              ])
+            }
+          : {
+              name: 'Farmers',
+              headers: ['Farmer ID', 'Farmer', 'Request', 'Approved (qtl)', 'By fertilizer (qtl)'],
+              rows: p.members.map(f => [f.farmerId, f.farmerName, f.submissionId, f.approvedQtl, Object.entries(f.lines).map(([t, q]) => `${t} ${q}`).join('; ')])
+            },
+        {
+          name: 'Adjustments',
+          headers: ['Member', 'Fertilizer', 'From (qtl)', 'To (qtl)', 'Change %', 'Justification', 'Level', 'By', 'At'],
+          rows: p.adjustments.map(a => [a.memberUnitName, a.fertilizerType, a.fromQtl, a.toQtl, a.changePct, a.justification, a.level, a.authorName, nowStamp(new Date(a.createdAt))])
+        }
+      ]
+    };
+    await this.audit.record(user, 'DATA_EXPORT', `DEMAND_PACKAGE/${p.id}`, { format, rows: exportRowCount(doc) }, { ...ctx, unitId: p.adminUnitId });
+    return { body: await renderTableExport(doc, format), type: TABLE_EXPORT_TYPES[format], fileName: `efmis-${p.id}.${format}` };
   }
 
   // ------------------------------------------------------------------ comments

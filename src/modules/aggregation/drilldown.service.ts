@@ -3,6 +3,10 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AuthUser } from '../../common/types/auth-user';
 import { roundTo } from '../../common/utils/decimal';
+import { nowStamp } from '../../common/utils/helpers';
+import {
+  exportRowCount, renderTableExport, TABLE_EXPORT_LIMITS, TABLE_EXPORT_TYPES, type ExportDocument, type TableExportFormat
+} from '../../common/utils/table-export';
 import { Errors } from '../../common/utils/errors';
 import { assertInScope, assertUnitVisible, isNational, pathWithin, unitVisible } from '../../common/utils/scope';
 import { COUNTRY_UNIT_ID } from '../admin-units/admin-unit-backfill';
@@ -10,6 +14,16 @@ import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
 import { SeasonsService } from '../seasons/seasons.service';
 import { DrilldownChildDto, DrilldownDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
+
+/** What an export's figures mean (written into every file). */
+export const DEMAND_DEFINITIONS: Array<[string, string]> = [
+  ['Quantities', 'Quintals (qtl) and metric tonnes (MT); 1 MT = 10 qtl'],
+  ['KEBELE_APPROVED', 'Requests the kebele approved (approved lines); pending, partially approved, returned and rejected requests and deleted farmers are left out'],
+  ['WOREDA_APPROVED', 'Kebele packages the woreda approved, after the woreda adjustments'],
+  ['ZONE_APPROVED', 'Woreda packages the zone approved, after the zone adjustments (from the woreda level up)'],
+  ['Farmers', 'Distinct farmers whose approved demand is counted'],
+  ['Source', 'demand_totals, kept up to date on every approval and rebuilt and reconciled nightly']
+];
 import { ALL_TYPES, DemandTotal, DemandTotalsCheck, TOTAL_STAGES, TotalStage } from './entities/demand-total.entity';
 
 const mt = (qtl: number) => roundTo(qtl / 10, 3);
@@ -30,7 +44,49 @@ export class DrilldownService {
     private readonly seasons: SeasonsService
   ) {}
 
-  async drilldown(user: AuthUser, q: DrilldownQueryDto): Promise<DrilldownDto> {
+  /** A drill-down level as a file (REQ-1.2-002 export): the unit's totals and every child (all farmers of a kebele). */
+  async exportLevel(user: AuthUser, q: DrilldownQueryDto, format: TableExportFormat) {
+    const limit = TABLE_EXPORT_LIMITS[format];
+    const d = await this.drilldown(user, { ...q, page: 1 }, limit + 1);
+    if (d.children.length > limit) throw Errors.unprocessable(`More than ${limit} rows: choose a lower level or a fertilizer type, or export as Excel`);
+    const types = [...new Set([...d.totals.byType.map(b => b.fertilizerType), ...d.children.flatMap(c => Object.keys(c.byType))])].sort();
+    const farmers = d.childLevel === 'FARMER';
+    const doc: ExportDocument = {
+      title: `EFMIS demand: ${d.unit.name} (${d.seasonId})`,
+      generatedBy: user.name,
+      generatedAt: nowStamp(),
+      filters: [
+        ['Unit', `${d.breadcrumb.map(b => b.name).join(' > ')}`], ['Season', d.seasonId], ['Stage', d.stage], ...(d.fertilizerType ? [['Fertilizer', d.fertilizerType] as [string, string]] : [])
+      ],
+      definitions: DEMAND_DEFINITIONS,
+      tables: [
+        {
+          name: 'Totals',
+          headers: ['Fertilizer', 'Quintals', 'MT', 'Farmers'],
+          rows: [...d.totals.byType.map(b => [b.fertilizerType, b.quintals, b.mt, b.farmers]), ['All', d.totals.quintals, d.totals.mt, d.totals.farmers]]
+        },
+        {
+          name: farmers ? 'Farmers' : 'Next level',
+          headers: farmers
+            ? ['Farmer ID', 'Farmer', 'Request', 'Status', 'Counted', 'Requested (qtl)', 'Approved (qtl)', ...types.map(t => `${t} (qtl)`)]
+            : ['Unit ID', 'Unit', 'Type', 'Quintals', 'MT', 'Farmers', ...types.map(t => `${t} (qtl)`), 'Furthest stage'],
+          rows: d.children.map(c => farmers
+            ? [c.id, c.name, c.submissionId, c.status, c.counted ? 'yes' : 'no', c.requestedQtl, c.quintals, ...types.map(t => c.byType[t] ?? 0)]
+            : [c.id, c.name, c.level, c.quintals, c.mt, c.farmers, ...types.map(t => c.byType[t] ?? 0), c.stage ?? ''])
+        }
+      ]
+    };
+    return {
+      body: await renderTableExport(doc, format),
+      type: TABLE_EXPORT_TYPES[format],
+      fileName: `efmis-demand-${d.unit.id}-${d.seasonId}-${d.stage}.${format}`,
+      rows: exportRowCount(doc),
+      unitId: d.unit.id,
+      level: d.level
+    };
+  }
+
+  async drilldown(user: AuthUser, q: DrilldownQueryDto, farmerPageSize?: number): Promise<DrilldownDto> {
     const national = !q.level || q.level === 'NATIONAL';
     if (!national && !q.id) throw Errors.badRequest('id is required below NATIONAL level');
     const unit = await this.adminUnits.byId(national ? COUNTRY_UNIT_ID : q.id!);
@@ -65,7 +121,7 @@ export class DrilldownService {
       lastEventAt: times('lastEventAt'),
       lastRebuildAt: times('lastRebuildAt')
     };
-    if (unit.type === 'KEBELE') return { ...base, ...(await this.farmers(unit.id, seasonId, type, q.page ?? 1, q.pageSize ?? 50)) };
+    if (unit.type === 'KEBELE') return { ...base, ...(await this.farmers(unit.id, seasonId, type, q.page ?? 1, farmerPageSize ?? q.pageSize ?? 50)) };
     return { ...base, childLevel: 'UNIT', children: await this.childUnits(user, unit, seasonId, stage, type) };
   }
 

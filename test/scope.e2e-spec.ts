@@ -439,22 +439,18 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       outOfScope(await api('post', `/reviews/packages/${woreda}/adjustments`, 'LUME')
         .send({ memberPackageId: kebele, fertilizerType: 'UREA', newQtl: 1, justification: 'Scope test' }));
     },
+    'GET /api/reviews/packages/{id}/export': async () => {
+      const { kebele, woreda } = await adamaPackages();
+      outOfScope(await api('get', `/reviews/packages/${woreda}/export?format=csv`, 'LUME'));
+      outOfScope(await api('get', `/reviews/packages/${kebele}/export?format=csv`, 'KOKA'));
+      expect((await api('get', `/reviews/packages/${woreda}/export?format=csv`, 'ADAMA')).status).toBe(200);
+    },
     'POST /api/reviews/packages/{id}/comments': async () => {
       const { kebele } = await adamaPackages();
       outOfScope(await api('post', `/reviews/packages/${kebele}/comments`, 'KOKA').send({ text: 'Scope test' }));
     },
 
-    // ---------------------------------------------------------------- woreda & zone review
-    'GET /api/reviews/adjustments': async () => {
-      const adama = (await api('get', '/reviews/adjustments', 'ADAMA')).body;
-      expect(adama.length).toBeGreaterThan(0);
-      const lume = (await api('get', '/reviews/adjustments', 'LUME')).body;
-      expect(lume.filter((a: any) => adama.some((b: any) => b.id === a.id))).toEqual([]);
-      outOfScope(await api('get', '/reviews/adjustments?unitId=KEB-01', 'LUME'));
-    },
-    'POST /api/reviews/adjustments': async () => {
-      outOfScope(await api('post', '/reviews/adjustments', 'LUME').send({ unitId: 'KEB-01', changePct: -1, justification: 'Scope test adjustment' }));
-    },
+    // ---------------------------------------------------------------- unit comment threads
     'GET /api/reviews/comments': async () => {
       outOfScope(await api('get', '/reviews/comments?scopeType=WOREDA&scopeId=WOR-OR-ADAMA', 'LUME'));
       expect((await api('get', '/reviews/comments?scopeType=WOREDA&scopeId=WOR-OR-ADAMA', 'ADAMA')).status).toBe(200);
@@ -464,17 +460,6 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     },
     'POST /api/reviews/comments': async () => {
       outOfScope(await api('post', '/reviews/comments', 'LUME').send({ scopeType: 'WOREDA', scopeId: 'WOR-OR-ADAMA', text: 'Scope test comment' }));
-    },
-    'POST /api/reviews/scenario': async () => {
-      outOfScope(await api('post', '/reviews/scenario', 'LUME').send({ level: 'WOREDA', unitId: 'WOR-OR-ADAMA', adjustments: [] }));
-      outOfScope(await api('post', '/reviews/scenario', 'AMHARA').send({ level: 'REGION', unitId: 'REG-OROMIA', adjustments: [] }));
-    },
-    'GET /api/reviews/{level}/{unitId}': async () => {
-      outOfScope(await api('get', '/reviews/woreda/WOR-OR-ADAMA', 'LUME'));
-      expect((await api('get', '/reviews/woreda/WOR-OR-ADAMA', 'ADAMA')).status).toBe(200);
-    },
-    'POST /api/reviews/{level}/{unitId}/decision': async () => {
-      outOfScope(await api('post', '/reviews/woreda/WOR-OR-ADAMA/decision', 'LUME').send({ action: 'HOLD', comments: 'Scope test', pin: PIN }));
     },
 
     // ---------------------------------------------------------------- aggregation
@@ -488,6 +473,11 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       const amhara = (await api('get', '/aggregation/drilldown?level=NATIONAL', 'AMHARA')).body;
       expect(amhara.children.map((c: any) => c.id)).toEqual(['REG-AMHARA']);
       expect((await api('get', '/aggregation/drilldown?level=NATIONAL', 'MOA')).body.children).toHaveLength(7);
+    },
+    'GET /api/aggregation/export': async () => {
+      outOfScope(await api('get', '/aggregation/export?format=csv&level=WOREDA&id=WOR-OR-ADAMA', 'LUME'));
+      outOfScope(await api('get', '/aggregation/export?format=csv&level=KEBELE&id=KEB-01', 'KOKA'));
+      expect((await api('get', '/aggregation/export?format=csv&level=WOREDA&id=WOR-OR-ADAMA', 'ADAMA')).status).toBe(200);
     },
     'GET /api/aggregation/reconciliation': async () => {
       outOfScope(await api('get', '/aggregation/reconciliation?unitId=WOR-OR-ADAMA', 'LUME'));

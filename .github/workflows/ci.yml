@@ -47,5 +47,5 @@ jobs:
       - name: API contract is up to date
         run: git diff --exit-code openapi.json || (echo "::error::openapi.json is stale - run npm run build and commit it" && exit 1)
       # ratchet: lower the number as each roadmap phase documents its area; it may never go up
-      - run: npm run openapi:check -- --max=199
+      - run: npm run openapi:check -- --max=191
       - run: npm run test:e2e

@@ -1,6 +1,5 @@
 import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DemandAdjustment } from './entities/demand-adjustment.entity';
 import { DemandSubmission } from '../demand/entities/demand-submission.entity';
 import { DemandLine } from '../demand/entities/demand-line.entity';
 import { Farmer } from '../farmers/entities/farmer.entity';
@@ -28,12 +27,12 @@ import {
  *  - kebele: seasonal demand review, partial line-level approval, bulk review (REQ-1.1-007), routes /api/reviews/kebele/*
  *  - kebele demand packages: submission to the woreda, manual or at the collection deadline (REQ-1.2-001/003),
  *    routes /api/reviews/packages/*
- *  - woreda & zone: adjustments, comment threads, decisions, scenario modelling (REQ-1.2-002/003/004), routes /api/reviews/*
+ *  - woreda & zone review of the packages (REQ-1.2-002/003/004), routes /api/reviews/packages/*
+ *  - comment threads on units and records, routes /api/reviews/comments
  */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
-      DemandAdjustment,
       DemandSubmission,
       DemandLine,
       Farmer,
@@ -50,8 +49,6 @@ import {
     AdminUnitsModule,
     SeasonsModule
   ],
-  // KebeleReviewController and DemandPackagesController first: their /reviews/kebele/* and /reviews/packages/* routes
-  // must win over ReviewsController's /reviews/:level/:unitId
   controllers: [KebeleReviewController, DemandPackagesController, ReviewsController],
   providers: [ReviewsService, KebeleReviewService, DemandPackagesService, AreaReviewService],
   exports: [ReviewsService, KebeleReviewService, DemandPackagesService, AreaReviewService]

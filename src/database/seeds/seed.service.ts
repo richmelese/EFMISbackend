@@ -41,7 +41,6 @@ import { EcxPrice, LogisticsBottleneck, QualityInspection, Tender, Vessel } from
 import { Warehouse } from '../../modules/logistics/warehouses/entities/warehouse.entities';
 import { LOGISTICS_ROLES, LOGISTICS_USERS, seedLogistics } from './logistics.seed';
 import { Alert } from '../../modules/alerts/entities/alert.entity';
-import { DemandAdjustment } from '../../modules/reviews/entities/demand-adjustment.entity';
 import { Comment } from '../../modules/comments/entities/comment.entity';
 import { QuotaAllocation } from '../../modules/quota/entities/quota.entities';
 import { DailySummaryDate, DailySummaryRecord, LotUnion, ReportRegion, UnionDailyLoad, VesselLot } from '../../modules/reports/entities/report.entities';
@@ -362,22 +361,6 @@ export class SeedService {
   /** WoredaZoneReview screen data: 7 kebele adjustments + 2 collaboration notes */
   private async seedReviews(m: EntityManager) {
     const day = nowStamp().slice(0, 10);
-    const rows: Array<[string, number, number, string]> = [
-      ['Wonji Gefersa', 1820, -5, 'Canal maintenance & high baseline soil P'],
-      ['Dungugi Boro', 1450, 0, 'Aligned with 5-year historical average'],
-      ['Boku Shenen', 1310, 8, 'New 400 Ha irrigated cluster expansion'],
-      ['Koka Negewo', 1600, -5, 'Hydro-basin soil sensor saturation recalibration'],
-      ['Sire Robi', 1150, 10, 'Second-cycle seed multiplication plot allocation'],
-      ['Merti Jeju', 2100, -2, 'Drying cycle delayed by 2 weeks'],
-      ['Tibe Haro', 1380, 0, 'Fully validated by Woreda agronomist']
-    ];
-    for (const [name, raw, pct, reason] of rows) {
-      const k = await m.getRepository(Kebele).findOne({ where: { name } });
-      await m.getRepository(DemandAdjustment).insert({
-        level: 'WOREDA', unitType: 'KEBELE', unitId: k?.id ?? null, unitName: name, rawMt: raw, adjustedMt: Math.round(raw * (1 + pct / 100)), changePct: pct,
-        justification: reason, userId: 'U-WOR-01', authorName: 'Adama Woreda Agronomist', createdAt: parseStamp(`${day} 14:20:00`)
-      });
-    }
     await m.getRepository(Comment).insert([
       { scopeType: 'ZONE', scopeId: 'ZONE-OR-ESHEWA', authorName: 'Adama Woreda Agronomist', userId: 'U-WOR-01', text: 'Wonji Gefersa adjusted by -5% due to irrigation canal schedule.', mentions: [], createdAt: parseStamp(`${day} 14:20:00`) },
       { scopeType: 'ZONE', scopeId: 'ZONE-OR-ESHEWA', authorName: 'East Shewa Zone Director', userId: 'U-ZON-01', text: 'Approved adjustment. NPSB confirmed with NSIS map.', mentions: [], createdAt: parseStamp(`${day} 16:10:00`) }

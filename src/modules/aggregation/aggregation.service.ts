@@ -77,8 +77,8 @@ export class AggregationService {
   }
 
   /**
-   * Legacy drill-down from the seeded unit figures and the fixed split, kept only for the legacy woreda / zone review
-   * (GET/POST /api/reviews/:level/:unitId), which Phase 5 Stage E removes. /api/aggregation/drilldown reads
+   * Legacy drill-down from the seeded unit figures and the fixed split, still behind the regional screens (Phase 6) and
+   * the role dashboards (Phase 10), which those phases move onto demand_totals. /api/aggregation/drilldown reads
    * demand_totals (DrilldownService).
    */
   async drilldown(levelIn: string = 'NATIONAL', id: string | null = null): Promise<any> {

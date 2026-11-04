@@ -77,7 +77,7 @@ export class DemandPackageDto extends DemandPackageSummaryDto {
   @ApiProperty({ example: 'Wonji Gefersa' }) unitName: string;
   @ApiProperty({ example: 'MEHER-2026' }) seasonId: string;
   @ApiProperty({ example: 'Meher 2026' }) seasonName: string;
-  @ApiProperty({ example: '2026-03-31', format: 'date', description: 'Open packages are submitted automatically after this day' })
+  @ApiProperty({ example: '2026-12-31', format: 'date', description: 'Open packages are submitted automatically after this day' })
   collectionDeadline: string;
   @ApiPropertyOptional({ example: 'USR-KEB-01', nullable: true }) submittedBy: string | null;
   @ApiPropertyOptional({ example: 'SIG-…', nullable: true }) signatureId: string | null;

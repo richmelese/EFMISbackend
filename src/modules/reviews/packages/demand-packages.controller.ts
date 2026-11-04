@@ -1,12 +1,14 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import { TABLE_EXPORT_TYPES } from '../../../common/utils/table-export';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../../common/decorators';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import { AreaReviewService } from './area-review.service';
 import { DemandPackagesService } from './demand-packages.service';
 import {
   CreatePackageAdjustmentDto, CreatePackageCommentDto, PackageAdjustmentDto, PackageCommentDto, PackageDecisionDto, PackageDecisionResultDto,
-  PackageDetailDto, PackageMetricsDto, PackageMetricsQueryDto, PackageQueueItemDto, PackageQueueQueryDto
+  PackageDetailDto, PackageExportQueryDto, PackageMetricsDto, PackageMetricsQueryDto, PackageQueueItemDto, PackageQueueQueryDto
 } from './dto/area-review.dto';
 import { CurrentKebelePackageQueryDto, DemandPackageDto, SubmitPackageDto } from './dto/demand-package.dto';
 
@@ -52,6 +54,16 @@ export class DemandPackagesController {
   @ApiOkResponse({ type: PackageDetailDto })
   detail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.review.detail(user, id);
+  }
+
+  @Get(':id/export')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'A package as Excel, CSV or PDF (totals, members, adjustments), with the export details (audited)' })
+  @ApiProduces(...Object.values(TABLE_EXPORT_TYPES))
+  @ApiOkResponse({ description: 'The file (attachment)', schema: { type: 'string', format: 'binary' } })
+  async export(@Param('id') id: string, @Query() query: PackageExportQueryDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext, @Res() res: Response) {
+    const file = await this.review.exportPackage(user, id, query.format, ctx);
+    res.attachment(file.fileName).type(file.type).send(file.body);
   }
 
   @Post(':id/submit')

@@ -1,16 +1,16 @@
 import { Controller, Get, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
-import { nowStamp, toCsv } from '../../common/utils/helpers';
 import { isNational, unitVisible } from '../../common/utils/scope';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { COUNTRY_UNIT_ID } from '../admin-units/admin-unit-backfill';
 import { AuditService } from '../audit/audit.service';
 import { AggregationService } from './aggregation.service';
 import { DrilldownService } from './drilldown.service';
-import { DrilldownDto, DrilldownQueryDto, DemandReconciliationDto, DemandReconciliationQueryDto } from './dto/drilldown.dto';
+import { DrilldownDto, DrilldownExportQueryDto, DrilldownQueryDto, DemandReconciliationDto, DemandReconciliationQueryDto } from './dto/drilldown.dto';
+import { TABLE_EXPORT_TYPES } from '../../common/utils/table-export';
 
 @ApiTags('Aggregation & Drill-down (REQ-1.2-001, REQ-INT-006)')
 @ApiBearerAuth()
@@ -33,24 +33,23 @@ export class AggregationController {
 
   @Get('drilldown')
   @RequirePermissions('aggregation:read')
-  @ApiOperation({
-    summary: 'Drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer from the real totals, per stage and fertilizer type (format=csv to export)'
-  })
+  @ApiOperation({ summary: 'Drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer from the real totals, per stage and fertilizer type' })
   @ApiOkResponse({ type: DrilldownDto })
-  async drilldown(
-    @Query() query: DrilldownQueryDto,
-    @CurrentUser() user: AuthUser,
-    @ReqCtx() ctx: RequestContext,
-    @Res({ passthrough: true }) res: Response
-  ) {
-    const result = await this.drill.drilldown(user, query);
-    if (query.format !== 'csv') return result;
-    await this.audit.record(user, 'DATA_EXPORT', `AGGREGATION/${result.level}/${result.unit.id}`, { format: 'csv', seasonId: result.seasonId, stage: result.stage }, ctx);
-    res.type('text/csv').attachment(`efmis-${result.level.toLowerCase()}-${result.unit.id}-${result.seasonId}.csv`);
-    const types = [...new Set(result.children.flatMap(c => Object.keys(c.byType)))].sort();
-    const rows: unknown[][] = result.children.map(c => [c.level, c.id, c.name, c.quintals, c.mt, ...types.map(t => c.byType[t] ?? 0), c.farmers, c.stage ?? c.status ?? '']);
-    rows.push([`Exported ${nowStamp()} by ${user.name}; season ${result.seasonId}; stage ${result.stage}; approved records only; quantities in quintals (1 MT = 10 qtl)`]);
-    return toCsv(['Level', 'ID', 'Name', 'Quintals', 'MT', ...types.map(t => `${t} (qtl)`), 'Farmers', 'Stage / status'], rows);
+  drilldown(@Query() query: DrilldownQueryDto, @CurrentUser() user: AuthUser) {
+    return this.drill.drilldown(user, query);
+  }
+
+  @Get('export')
+  @RequirePermissions('aggregation:read')
+  @ApiOperation({ summary: 'A drill-down level as Excel, CSV or PDF, with the export time, user, filters and definitions (audited)' })
+  @ApiProduces(...Object.values(TABLE_EXPORT_TYPES))
+  @ApiOkResponse({ description: 'The file (attachment)', schema: { type: 'string', format: 'binary' } })
+  async export(@Query() query: DrilldownExportQueryDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext, @Res() res: Response) {
+    const file = await this.drill.exportLevel(user, query, query.format);
+    await this.audit.record(user, 'DATA_EXPORT', `AGGREGATION/${file.level}/${file.unitId}`, {
+      format: query.format, rows: file.rows, seasonId: query.seasonId ?? null, stage: query.stage ?? 'KEBELE_APPROVED', type: query.type ?? null
+    }, { ...ctx, unitId: file.unitId === COUNTRY_UNIT_ID ? null : file.unitId });
+    res.attachment(file.fileName).type(file.type).send(file.body);
   }
 
   @Get('reconciliation')

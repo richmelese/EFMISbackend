@@ -8,7 +8,7 @@ export class SeasonDto {
   @ApiProperty({ example: 2026 }) year: number;
   @ApiProperty({ example: '2026-06-01', format: 'date' }) startsOn: string;
   @ApiProperty({ example: '2026-12-31', format: 'date' }) endsOn: string;
-  @ApiProperty({ example: '2026-03-31', format: 'date' }) collectionDeadline: string;
+  @ApiProperty({ example: '2026-12-31', format: 'date' }) collectionDeadline: string;
   @ApiProperty({ enum: SEASON_STATUSES }) status: SeasonStatus;
   @ApiProperty({ description: 'The season new records default to' }) isCurrent: boolean;
 }

@@ -4,11 +4,11 @@ describe('season calendar', () => {
   it('parses the season names used in settings', () => {
     expect(seasonFromName('Meher 2026')).toEqual({
       id: 'MEHER-2026', name: 'Meher 2026', type: 'MEHER', year: 2026,
-      startsOn: '2026-06-01', endsOn: '2026-12-31', collectionDeadline: '2026-03-31'
+      startsOn: '2026-06-01', endsOn: '2026-12-31', collectionDeadline: '2026-12-31'
     });
-    expect(seasonFromName('Belg 2026')).toMatchObject({ id: 'BELG-2026', collectionDeadline: '2025-11-30' });
+    expect(seasonFromName('Belg 2026')).toMatchObject({ id: 'BELG-2026', collectionDeadline: '2026-05-31' });
     expect(seasonFromName('Irrigation 2026-27')).toMatchObject({
-      id: 'IRRIGATION-2026', name: 'Irrigation 2026-27', year: 2026, startsOn: '2026-11-01', endsOn: '2027-04-30'
+      id: 'IRRIGATION-2026', name: 'Irrigation 2026-27', year: 2026, startsOn: '2026-11-01', endsOn: '2027-04-30', collectionDeadline: '2027-04-30'
     });
   });
 

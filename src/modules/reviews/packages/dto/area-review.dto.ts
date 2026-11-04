@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, MinLength, ValidateNested
 } from 'class-validator';
+import { TABLE_EXPORT_FORMATS, type TableExportFormat } from '../../../../common/utils/table-export';
 import { PACKAGE_STATUSES } from '../entities/demand-package.entity';
 import { DemandPackageDto } from './demand-package.dto';
 
@@ -24,6 +25,12 @@ export class PackageQueueQueryDto {
   @IsOptional()
   @IsIn(PACKAGE_STATUSES)
   status?: string;
+}
+
+export class PackageExportQueryDto {
+  @ApiProperty({ enum: TABLE_EXPORT_FORMATS, example: 'xlsx' })
+  @IsIn(TABLE_EXPORT_FORMATS)
+  format: TableExportFormat;
 }
 
 export class PackageMetricsQueryDto {

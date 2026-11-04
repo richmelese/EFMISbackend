@@ -19,6 +19,13 @@ const HASH_VERSION = 2;
 export const PRIVILEGED_ACTIONS = ['USER\\_%', 'ROLE\\_%', 'UNIT\\_%', 'UNITS\\_%', 'SYSTEM_CONFIGURATION_CHANGED'];
 export const FAILED_SIGN_IN = 'LOGIN_FAILED';
 
+/**
+ * Old / new values as field → value. Some writers record a single value (the workflow engine: old / new status);
+ * it is shown as one field, "value", so every reader can list the changes the same way. Stored rows are unchanged.
+ */
+const asValues = (v: unknown): Record<string, unknown> | null =>
+  v === null || v === undefined ? null : isPlainObject(v) ? (v as Record<string, unknown>) : { value: v };
+
 export interface Actor {
   id?: string | null;
   name?: string;
@@ -127,7 +134,7 @@ export class AuditService {
     return {
       id: r.id, timestamp: r.timestamp, userId: r.userId, user: r.userName, role: r.role, action: r.action, target: r.target,
       unitId: r.unitId ?? null, unitName: (r.unitId && unitNames.get(r.unitId)) || null,
-      oldValues, newValues, details, source: r.source, ip: r.ip, hash: r.hash
+      oldValues: asValues(oldValues), newValues: asValues(newValues), details, source: r.source, ip: r.ip, hash: r.hash
     };
   }
 

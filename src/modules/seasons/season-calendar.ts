@@ -20,13 +20,15 @@ export interface SeasonSeed {
 
 /**
  * Default calendar per season type (month/day, year offset from the season's start year). Meher is the main rainy
- * season, Belg the short rains, Irrigation the dry season across two calendar years. Demand collection closes before
- * the season starts. Administrators adjust real dates in Phase 1.
+ * season, Belg the short rains, Irrigation the dry season across two calendar years. Farmer demand is collected until
+ * the season's last day (Phase 5 decision): kebeles submit their packages by then, and whatever is still open is
+ * submitted automatically after it. (Until Phase 5 collection closed before the season started; migration
+ * 1793300002000 moved the seasons still on those defaults.)
  */
-const CALENDAR: Record<SeasonType, { starts: string; ends: [number, string]; deadline: [number, string] }> = {
-  MEHER: { starts: '06-01', ends: [0, '12-31'], deadline: [0, '03-31'] },
-  BELG: { starts: '02-01', ends: [0, '05-31'], deadline: [-1, '11-30'] },
-  IRRIGATION: { starts: '11-01', ends: [1, '04-30'], deadline: [0, '08-31'] }
+const CALENDAR: Record<SeasonType, { starts: string; ends: [number, string] }> = {
+  MEHER: { starts: '06-01', ends: [0, '12-31'] },
+  BELG: { starts: '02-01', ends: [0, '05-31'] },
+  IRRIGATION: { starts: '11-01', ends: [1, '04-30'] }
 };
 
 /** "Meher 2026" → MEHER-2026 with default dates; null when the name is not "<type> <year>[-yy]". */
@@ -43,7 +45,7 @@ export function seasonFromName(name: string): SeasonSeed | null {
     year,
     startsOn: `${year}-${c.starts}`,
     endsOn: `${year + c.ends[0]}-${c.ends[1]}`,
-    collectionDeadline: `${year + c.deadline[0]}-${c.deadline[1]}`
+    collectionDeadline: `${year + c.ends[0]}-${c.ends[1]}`
   };
 }
 

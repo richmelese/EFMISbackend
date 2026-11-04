@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString } from 'class-validator';
+import { TABLE_EXPORT_FORMATS, type TableExportFormat } from '../../../common/utils/table-export';
 import { TOTAL_STAGES } from '../entities/demand-total.entity';
 
 export const DRILL_LEVELS = ['NATIONAL', 'REGION', 'ZONE', 'WOREDA', 'KEBELE'] as const;
@@ -43,11 +44,12 @@ export class DrilldownQueryDto {
   @Type(() => Number)
   @IsIn(FARMER_PAGE_SIZES)
   pageSize?: number;
+}
 
-  @ApiPropertyOptional({ enum: ['json', 'csv'], description: 'csv: the children as a spreadsheet (audited export)' })
-  @IsOptional()
-  @IsIn(['json', 'csv'])
-  format?: string;
+export class DrilldownExportQueryDto extends DrilldownQueryDto {
+  @ApiProperty({ enum: TABLE_EXPORT_FORMATS, example: 'xlsx' })
+  @IsIn(TABLE_EXPORT_FORMATS)
+  format: TableExportFormat;
 }
 
 export class DemandReconciliationQueryDto {

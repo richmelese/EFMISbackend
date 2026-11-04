@@ -18,7 +18,7 @@ import { Season } from '../../seasons/entities/season.entity';
 import { SeasonsService } from '../../seasons/seasons.service';
 import { SignaturesService } from '../../signatures/signatures.service';
 import { WorkflowService } from '../../workflow/workflow.service';
-import { WorkflowAdvanced } from '../../workflow/workflow.types';
+import { WorkflowAdvanced, WorkflowReminded } from '../../workflow/workflow.types';
 import { LEVEL_CONFIG, PACKAGE_REVIEW_WORKFLOWS, REVIEW_LEVEL } from './demand-package-review.workflow';
 import {
   AutoSubmitSummaryDto, DemandPackageChildDto, DemandPackageDto, DemandPackageLineDto, DemandPackageMemberDto, DemandPackageSummaryDto
@@ -65,6 +65,11 @@ export const ACTIVE_REVIEW_STATUSES: PackageStatus[] = ['OPEN', 'HELD', 'DISPUTE
 
 const PACKAGE_WORKFLOWS = new Set(PACKAGE_REVIEW_WORKFLOWS.map(w => w.name));
 
+/** Farmer approval level (registry status, regional submission) once their request's package reaches a level. */
+const KEBELE_APPROVED_LEVEL = 'Kebele Approved • Forwarded to Woreda';
+const WOREDA_APPROVED_LEVEL = 'Woreda Approved';
+const ZONE_APPROVED_LEVEL = 'Zone Approved';
+
 const SYSTEM_ACTOR = { id: null, name: 'System' };
 
 /**
@@ -98,6 +103,45 @@ export class DemandPackagesService implements OnModuleInit {
       if (e.action === 'APPROVE') await this.ensureOpen(e.adminUnitId, e.seasonId, m);
     });
     this.events.subscribe(WorkflowAdvanced, (e, m) => this.followCase(e, m));
+    this.events.subscribe(WorkflowReminded, (e, m) => this.remind(e, m));
+  }
+
+  /** Daily reminder for a package waiting past its review deadline (woreda: 3 days, zone: 5 days). */
+  private async remind(e: WorkflowReminded, m?: EntityManager): Promise<void> {
+    if (e.entityType !== 'DEMAND_PACKAGE' || !PACKAGE_WORKFLOWS.has(e.definition)) return;
+    await this.inTx(m, async tx => {
+      const pkg = await tx.getRepository(DemandPackage).findOneBy({ id: e.entityId });
+      if (!pkg?.submittedAt) return;
+      const [unit, reviewer] = await Promise.all([this.adminUnits.byId(pkg.adminUnitId, tx), this.adminUnits.byId(e.assigneeUnitId, tx)]);
+      const level = REVIEW_LEVEL[reviewer.type];
+      if (!level) return;
+      const days = Math.floor((Date.now() - new Date(pkg.submittedAt).getTime()) / 86_400_000);
+      await this.notifications.notify({
+        role: LEVEL_CONFIG[level].role,
+        unitId: reviewer.id,
+        title: `Reminder: ${unit.name} demand package waiting ${days} day(s)`,
+        message: `Revision ${pkg.revision} of the ${unit.name} package (${pkg.totalApprovedQtl} qtl) has been waiting for your review since ${pkg.submittedAt.toISOString().slice(0, 10)}.`,
+        link: pkg.parentPackageId ? `/reviews/packages/${pkg.parentPackageId}` : `/reviews/packages/${pkg.id}`,
+        channels: ['IN_APP', 'EMAIL']
+      }, tx);
+    });
+  }
+
+  /**
+   * Farmers follow their request's package (current season only, like the kebele decision): woreda approval of the
+   * kebele package → Woreda Approved; zone approval of the woreda package → Zone Approved; a reopened kebele package
+   * goes back to Kebele Approved.
+   */
+  private async setFarmerLevels(kebelePackageIds: string[], level: string, m: EntityManager): Promise<void> {
+    if (!kebelePackageIds.length) return;
+    await m.query(
+      `UPDATE farmers f SET approval_level = $2
+       FROM demand_package_members pm
+       JOIN demand_packages p ON p.id = pm.package_id
+       JOIN seasons s ON s.id = p.season_id AND s.is_current
+       WHERE pm.package_id = ANY($1) AND pm.submission_id IS NOT NULL AND pm.farmer_id = f.id AND NOT f.deleted`,
+      [kebelePackageIds, level]
+    );
   }
 
   /**
@@ -116,6 +160,16 @@ export class DemandPackagesService implements OnModuleInit {
       if (e.toStatus === 'RETURNED') {
         await tx.getRepository(DemandPackageMember).update({ packageId: e.entityId, releasedAt: IsNull() }, { releasedAt: new Date() });
         if (pkg.unitType === 'KEBELE') await this.ensureOpen(pkg.adminUnitId, pkg.seasonId, tx);
+      }
+      if (pkg.unitType === 'KEBELE' && e.toStatus === 'APPROVED') await this.setFarmerLevels([pkg.id], WOREDA_APPROVED_LEVEL, tx);
+      if (pkg.unitType === 'KEBELE' && e.fromStatus === 'APPROVED' && e.toStatus === 'SUBMITTED') await this.setFarmerLevels([pkg.id], KEBELE_APPROVED_LEVEL, tx);
+      if (pkg.unitType === 'WOREDA' && e.toStatus === 'APPROVED') {
+        const kebelePkgs: Array<{ id: string }> = await tx.query(
+          `SELECT k.id FROM demand_package_members wm JOIN demand_packages k ON k.id = wm.child_package_id AND k.status = 'APPROVED'
+           WHERE wm.package_id = $1 AND wm.released_at IS NULL`,
+          [pkg.id]
+        );
+        await this.setFarmerLevels(kebelePkgs.map(k => k.id), ZONE_APPROVED_LEVEL, tx);
       }
       await this.events.publish(new DemandPackageStatusChanged(pkg.id, pkg.unitType, pkg.adminUnitId, pkg.seasonId, e.fromStatus, e.toStatus), tx);
     });

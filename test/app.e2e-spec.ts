@@ -138,22 +138,19 @@ describe('EFMIS API (e2e)', () => {
     expect(bulk.status).toBe(200);
   });
 
-  it('woreda & zone review: justification, comments with mentions, approval cascade, scenario', async () => {
-    const view = await api('get', '/reviews/woreda/WOR-OR-ADAMA', t.WOREDA);
-    expect(view.status).toBe(200);
-    expect(view.body.adjustments.length).toBeGreaterThanOrEqual(3);
-    expect((await api('post', '/reviews/adjustments', t.WOREDA).send({ unitId: 'KEB-02', changePct: -5 })).status).toBe(422);
-    const adj = await api('post', '/reviews/adjustments', t.WOREDA).send({ unitId: 'KEB-02', changePct: -10, justification: 'Flooding in lowland area, reduce demand' });
-    expect(adj.status).toBe(201);
-    expect(adj.body.adjustedMT).toBe(1305);
-    expect((await api('post', '/reviews/woreda/WOR-OR-ADAMA/decision', t.WOREDA).send({ action: 'APPROVE', pin: PIN })).status).toBe(200);
+  it('woreda & zone review of the packages: approval cascade to the farmer, comments with mentions', async () => {
+    const kebele = (await api('get', '/reviews/packages/kebele/current?seasonId=MEHER-2026', t.KEBELE)).body;
+    expect((await api('post', `/reviews/packages/${kebele.id}/submit`, t.KEBELE).send({ pin: PIN })).status).toBe(200);
+    const woredaPkg = (await api('get', `/reviews/packages/${kebele.id}`, t.KEBELE)).body.parentPackageId;
+    const forwarded = await api('post', `/reviews/packages/${woredaPkg}/decision`, t.WOREDA).send({ action: 'APPROVE', pin: PIN });
+    expect(forwarded.body.forwarded).toBe(true);
     expect((await api('get', `/farmers/${newFarmerId}`, t.WOREDA)).body.approvalLevel).toBe('Woreda Approved');
     const comment = await api('post', '/reviews/comments', t.ZONE).send({ scopeType: 'ZONE', scopeId: 'ZONE-OR-ESHEWA', text: 'Please check @Adama Woreda figures' });
     expect(comment.status).toBe(201);
     expect(comment.body.mentions).toEqual(['Adama Woreda Agronomist']);
-    expect((await api('post', '/reviews/zone/ZONE-OR-ESHEWA/decision', t.ZONE).send({ action: 'APPROVE', pin: PIN })).status).toBe(200);
-    const scenario = await api('post', '/reviews/scenario', t.ZONE).send({ level: 'ZONE', unitId: 'ZONE-OR-ESHEWA', adjustments: [{ childId: 'WOR-OR-ADAMA', changePct: -10 }] });
-    expect(scenario.body.deltaMT).toBeLessThan(0);
+    const zonePkg = forwarded.body.package.parentPackageId;
+    expect((await api('post', `/reviews/packages/${zonePkg}/decision`, t.ZONE).send({ action: 'APPROVE', pin: PIN })).body.forwarded).toBe(true);
+    expect((await api('get', `/farmers/${newFarmerId}`, t.ZONE)).body.approvalLevel).toBe('Zone Approved');
   });
 
   it('region soil analysis and signed submission to MoA', async () => {

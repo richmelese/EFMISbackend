@@ -4805,19 +4805,6 @@
                 200
               ]
             }
-          },
-          {
-            "name": "format",
-            "required": false,
-            "in": "query",
-            "description": "csv: the children as a spreadsheet (audited export)",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "json",
-                "csv"
-              ]
-            }
           }
         ],
         "responses": {
@@ -4837,7 +4824,149 @@
             "bearer": []
           }
         ],
-        "summary": "Drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer from the real totals, per stage and fertilizer type (format=csv to export)",
+        "summary": "Drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer from the real totals, per stage and fertilizer type",
+        "tags": [
+          "Aggregation & Drill-down (REQ-1.2-001, REQ-INT-006)"
+        ]
+      }
+    },
+    "/api/aggregation/export": {
+      "get": {
+        "operationId": "AggregationController_export",
+        "parameters": [
+          {
+            "name": "level",
+            "required": false,
+            "in": "query",
+            "description": "NATIONAL, or the level of `id` (the unit decides)",
+            "schema": {
+              "example": "WOREDA",
+              "type": "string",
+              "enum": [
+                "NATIONAL",
+                "REGION",
+                "ZONE",
+                "WOREDA",
+                "KEBELE"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "required": false,
+            "in": "query",
+            "description": "The unit (required below NATIONAL)",
+            "schema": {
+              "example": "WOR-OR-ADAMA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the current season",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "stage",
+            "required": false,
+            "in": "query",
+            "description": "Which approval the figures count (default KEBELE_APPROVED)",
+            "schema": {
+              "example": "KEBELE_APPROVED",
+              "type": "string",
+              "enum": [
+                "KEBELE_APPROVED",
+                "WOREDA_APPROVED",
+                "ZONE_APPROVED"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Show one fertilizer type (children quantities and farmers)",
+            "schema": {
+              "example": "UREA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Farmer level: page (from 1)",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "Farmer level: rows per page",
+            "schema": {
+              "example": 50,
+              "type": "number",
+              "enum": [
+                50,
+                100,
+                200
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "xlsx",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file (attachment)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A drill-down level as Excel, CSV or PDF, with the export time, user, filters and definitions (audited)",
         "tags": [
           "Aggregation & Drill-down (REQ-1.2-001, REQ-INT-006)"
         ]
@@ -5335,6 +5464,69 @@
         ]
       }
     },
+    "/api/reviews/packages/{id}/export": {
+      "get": {
+        "operationId": "DemandPackagesController_export",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "xlsx",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file (attachment)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A package as Excel, CSV or PDF (totals, members, adjustments), with the export details (audited)",
+        "tags": [
+          "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
+        ]
+      }
+    },
     "/api/reviews/packages/{id}/submit": {
       "post": {
         "operationId": "DemandPackagesController_submit",
@@ -5519,75 +5711,6 @@
         ]
       }
     },
-    "/api/reviews/adjustments": {
-      "get": {
-        "operationId": "ReviewsController_listAdjustments",
-        "parameters": [
-          {
-            "name": "level",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "WOREDA",
-                "ZONE"
-              ]
-            }
-          },
-          {
-            "name": "unitId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List demand adjustments (filter by level, unitId)",
-        "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
-        ]
-      },
-      "post": {
-        "operationId": "ReviewsController_createAdjustment",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateAdjustmentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Adjust kebele (woreda officer) or woreda (zone officer) demand — justification mandatory, versioned",
-        "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
-        ]
-      }
-    },
     "/api/reviews/comments": {
       "get": {
         "operationId": "ReviewsController_listComments",
@@ -5641,7 +5764,7 @@
         ],
         "summary": "Comment thread for a scope (scopeType, scopeId)",
         "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
+          "Review comments (REQ-1.2-003)"
         ]
       },
       "post": {
@@ -5676,136 +5799,7 @@
         ],
         "summary": "Add a comment (@mentions notify users)",
         "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
-        ]
-      }
-    },
-    "/api/reviews/scenario": {
-      "post": {
-        "operationId": "ReviewsController_scenario",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScenarioDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Scenario modelling: what-if demand changes for child units",
-        "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
-        ]
-      }
-    },
-    "/api/reviews/{level}/{unitId}": {
-      "get": {
-        "operationId": "ReviewsController_dashboard",
-        "parameters": [
-          {
-            "name": "level",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "enum": [
-                "woreda",
-                "zone"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "unitId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Review dashboard for a woreda or zone (children, adjustments, comments, decisions, stats)",
-        "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
-        ]
-      }
-    },
-    "/api/reviews/{level}/{unitId}/decision": {
-      "post": {
-        "operationId": "ReviewsController_decide",
-        "parameters": [
-          {
-            "name": "level",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "enum": [
-                "woreda",
-                "zone"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "unitId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DecisionDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Approve & forward / return / partial approve / hold / dispute (e-signature required)",
-        "tags": [
-          "Woreda & Zone Review (REQ-1.2-002/003/004)"
+          "Review comments (REQ-1.2-003)"
         ]
       }
     },
@@ -15796,7 +15790,7 @@
           },
           "collectionDeadline": {
             "type": "string",
-            "example": "2026-03-31",
+            "example": "2026-12-31",
             "format": "date"
           },
           "status": {
@@ -20038,7 +20032,7 @@
           },
           "collectionDeadline": {
             "type": "string",
-            "example": "2026-03-31",
+            "example": "2026-12-31",
             "format": "date",
             "description": "Open packages are submitted automatically after this day"
           },
@@ -20299,7 +20293,7 @@
           },
           "collectionDeadline": {
             "type": "string",
-            "example": "2026-03-31",
+            "example": "2026-12-31",
             "format": "date",
             "description": "Open packages are submitted automatically after this day"
           },
@@ -20593,36 +20587,6 @@
           "text"
         ]
       },
-      "CreateAdjustmentDto": {
-        "type": "object",
-        "properties": {
-          "unitId": {
-            "type": "string",
-            "example": "KEB-02",
-            "description": "Kebele id (woreda officer) or woreda id (zone officer)"
-          },
-          "changePct": {
-            "type": "number",
-            "minimum": -100,
-            "maximum": 200,
-            "example": -10
-          },
-          "adjustedMT": {
-            "type": "number",
-            "minimum": 0,
-            "example": 1305
-          },
-          "justification": {
-            "type": "string",
-            "minLength": 5,
-            "example": "Flooding in lowland area, reduce demand"
-          }
-        },
-        "required": [
-          "unitId",
-          "justification"
-        ]
-      },
       "CommentDto": {
         "type": "object",
         "properties": {
@@ -20747,95 +20711,6 @@
           "parentId",
           "mentions",
           "message"
-        ]
-      },
-      "ScenarioAdjustmentDto": {
-        "type": "object",
-        "properties": {
-          "childId": {
-            "type": "string",
-            "example": "WOR-OR-ADAMA"
-          },
-          "changePct": {
-            "type": "number",
-            "minimum": -100,
-            "maximum": 200,
-            "example": -10
-          }
-        },
-        "required": [
-          "childId",
-          "changePct"
-        ]
-      },
-      "ScenarioDto": {
-        "type": "object",
-        "properties": {
-          "level": {
-            "enum": [
-              "WOREDA",
-              "ZONE",
-              "REGION"
-            ],
-            "type": "string"
-          },
-          "unitId": {
-            "type": "string",
-            "example": "ZONE-OR-ESHEWA"
-          },
-          "adjustments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ScenarioAdjustmentDto"
-            }
-          }
-        },
-        "required": [
-          "level",
-          "unitId",
-          "adjustments"
-        ]
-      },
-      "DecisionDto": {
-        "type": "object",
-        "properties": {
-          "pin": {
-            "type": "string",
-            "example": "1234",
-            "description": "E-signature PIN"
-          },
-          "password": {
-            "type": "string",
-            "description": "Account password (alternative to PIN)"
-          },
-          "action": {
-            "enum": [
-              "APPROVE",
-              "RETURN",
-              "PARTIAL_APPROVE",
-              "HOLD",
-              "DISPUTE"
-            ],
-            "type": "string"
-          },
-          "comments": {
-            "type": "string"
-          },
-          "approveChildIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "returnChildIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "action"
         ]
       },
       "SubmitRegionDto": {

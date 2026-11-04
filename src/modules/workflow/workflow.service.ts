@@ -16,7 +16,7 @@ import { ApprovalAction } from './entities/approval-action.entity';
 import { WorkflowCase } from './entities/workflow-case.entity';
 import { AvailableActionDto, WorkflowCaseDto, WorkflowHistoryEntryDto } from './dto/workflow.dto';
 import { WorkflowRegistry } from './workflow.registry';
-import { DEFAULT_NOTIFY_CHANNELS, transitionFor, WorkflowAdvanced, WorkflowDefinition, WorkflowEscalated } from './workflow.types';
+import { DEFAULT_NOTIFY_CHANNELS, transitionFor, WorkflowAdvanced, WorkflowDefinition, WorkflowEscalated, WorkflowReminded } from './workflow.types';
 
 export interface ActInput {
   pin?: string;
@@ -307,6 +307,7 @@ export class WorkflowService {
           }
           await tx.getRepository(WorkflowCase).update({ id: c.id }, { dueAt: addHours(now, REMINDER_EVERY_HOURS) });
           await this.notifyRoles(def, c, c.assigneeUnitId, `Reminder: ${c.definition}`, `${c.entityType} ${c.entityId} is waiting for action (${c.status})`, tx);
+          await this.events.publish(new WorkflowReminded(c.id, def.name, c.entityType, c.entityId, c.status, c.assigneeUnitId), tx);
           return false;
         });
         if (escalated === true) out.escalations++;

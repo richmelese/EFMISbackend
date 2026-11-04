@@ -69,6 +69,21 @@ export class WorkflowAdvanced {
   ) {}
 }
 
+/**
+ * Published (in the scheduler's transaction) when an overdue case without escalation gets its daily reminder, so a
+ * module that sends its own notifications (notifyChannels: []) can remind in its own words.
+ */
+export class WorkflowReminded {
+  constructor(
+    readonly caseId: string,
+    readonly definition: string,
+    readonly entityType: string,
+    readonly entityId: string,
+    readonly status: string,
+    readonly assigneeUnitId: string
+  ) {}
+}
+
 /** Published when the scheduler escalates an overdue case. */
 export class WorkflowEscalated {
   constructor(readonly caseId: string, readonly definition: string, readonly escalationLevel: number, readonly notifiedUnitId: string) {}

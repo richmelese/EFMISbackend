@@ -38,7 +38,8 @@ describe('Architecture Stage B (e2e)', () => {
       expect(list.body.map((s: any) => [s.id, s.status])).toEqual([
         ['IRRIGATION-2026', 'PLANNING'], ['MEHER-2026', 'OPEN'], ['BELG-2026', 'CLOSED']
       ]);
-      expect((await t.call('get', '/v1/seasons/BELG-2026', token)).body.collectionDeadline).toBe('2025-11-30');
+      // demand is collected until the season's last day (Phase 5 calendar)
+      expect((await t.call('get', '/v1/seasons/BELG-2026', token)).body.collectionDeadline).toBe('2026-05-31');
       expect((await t.call('get', '/v1/seasons/NOPE', token)).status).toBe(404);
       expect((await t.call('get', '/v1/seasons')).status).toBe(401);
     });

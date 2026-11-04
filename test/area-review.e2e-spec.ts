@@ -3,6 +3,7 @@
 // resubmitted revision and so forwards its package to East Shewa zone; the zone returns it once (the woreda reviews
 // again), disputes, resumes and approves, which submits the zone package to the region.
 import { DataSource } from 'typeorm';
+import { WorkflowService } from '../src/modules/workflow/workflow.service';
 import { DEMO_PIN } from '../src/database/seeds/seed.service';
 import { submissionId } from '../src/modules/demand/entities/demand-submission.entity';
 import { packageId } from '../src/modules/reviews/packages/entities/demand-package.entity';
@@ -82,6 +83,23 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     expect((await api('get', `/reviews/packages?level=zone&seasonId=${SEASON}`, 'ZONE')).body).toEqual([]);
     // the package module notifies; the engine sends no generic case notification of its own
     expect(await ds.query(`SELECT 1 FROM notifications WHERE title LIKE 'DEMAND_PACKAGE_REVIEW%'`)).toEqual([]);
+  });
+
+  it('a waiting package is due for review in 3 days; then the woreda is reminded every day', async () => {
+    const [c] = await ds.query(
+      `SELECT id, due_at, created_at FROM workflow_cases WHERE entity_type = 'DEMAND_PACKAGE' AND entity_id = $1`, [K1]
+    );
+    expect(Math.round((new Date(c.due_at).getTime() - new Date(c.created_at).getTime()) / 3_600_000)).toBe(72);
+    await ds.query(`UPDATE workflow_cases SET due_at = now() - interval '1 hour' WHERE id = $1`, [c.id]);
+    const out = await t.app.get(WorkflowService).processDeadlines();
+    expect(out.reminders).toBeGreaterThanOrEqual(1);
+    const notes = await ds.query(
+      `SELECT title, link FROM notifications WHERE recipient_role = 'WOREDA' AND recipient_unit_id = 'WOR-OR-ADAMA' AND channel = 'IN_APP' AND title LIKE 'Reminder: Wonji Gefersa demand package%'`
+    );
+    expect(notes).toEqual([{ title: 'Reminder: Wonji Gefersa demand package waiting 0 day(s)', link: `/reviews/packages/${W1}` }]);
+    // the next reminder is a day later
+    const [after] = await ds.query(`SELECT due_at FROM workflow_cases WHERE id = $1`, [c.id]);
+    expect(new Date(after.due_at).getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
   });
 
   it('decisions and adjustments are refused outside the reviewer’s area, level or package type', async () => {
@@ -233,6 +251,14 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     const lume = (await api('get', `/reviews/packages/metrics?level=woreda&seasonId=${SEASON}`, 'LUME')).body;
     expect(lume).toMatchObject({ adjustmentCount: 0, statusCounts: { APPROVED: 0, RETURNED: 0 } });
     expect((await api('get', `/reviews/packages/metrics?level=zone&seasonId=${SEASON}`, 'ZONE')).body.statusCounts).toMatchObject({ APPROVED: 1, RETURNED: 1 });
+  });
+
+  it('the audit trail shows the review decisions as field changes (status before and after)', async () => {
+    const auditor = await t.loginAs('AUDITOR');
+    const r = await t.call('get', `/audit?action=WORKFLOW_APPROVE&target=DEMAND_PACKAGE:${K1}`, auditor);
+    expect(r.status).toBe(200);
+    const entry = (r.body.items ?? r.body.data ?? r.body)[0];
+    expect(entry).toMatchObject({ oldValues: { value: 'SUBMITTED' }, newValues: { value: 'APPROVED' } });
   });
 
   it('comments on a package mention officers; the generic thread endpoint refuses package threads', async () => {
