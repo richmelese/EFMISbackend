@@ -1,5 +1,7 @@
 // Backend architecture Stage A: realtime tickets, separate signature key, domain events wiring, OpenAPI export.
 import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 import { io } from 'socket.io-client';
 import { DomainEvents } from '../src/common/events';
 import { buildOpenApiDocument } from '../src/main';
@@ -97,7 +99,25 @@ describe('Architecture Stage A (e2e)', () => {
     expect(t.app.get(DomainEvents)).toBeInstanceOf(DomainEvents);
   });
 
-  it('the OpenAPI document includes versioned routes with typed responses', () => {
+  it('DTO class names are unique: Swagger merges same-named schemas, so one silently replaces the other', () => {
+    // known pair, to rename by its owners (users vs logistics shipments)
+    const KNOWN_DUPLICATES = ['ReasonDto'];
+    const names = new Map<string, string[]>();
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (p.endsWith('.ts') && !p.endsWith('.spec.ts')) {
+          for (const m of fs.readFileSync(p, 'utf8').matchAll(/^export class (\w+Dto)\b/gm)) names.set(m[1], [...(names.get(m[1]) ?? []), p]);
+        }
+      }
+    };
+    walk(path.join(__dirname, '..', 'src'));
+    const duplicates = [...names.entries()].filter(([n, files]) => files.length > 1 && !KNOWN_DUPLICATES.includes(n));
+    expect(duplicates).toEqual([]);
+  });
+
+    it('the OpenAPI document includes versioned routes with typed responses', () => {
     const doc = buildOpenApiDocument(t.app);
     const op = doc.paths['/api/v1/auth/realtime-ticket']?.post;
     expect(op).toBeDefined();

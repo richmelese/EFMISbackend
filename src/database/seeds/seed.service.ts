@@ -15,6 +15,7 @@ import { Season } from '../../modules/seasons/entities/season.entity';
 import { backfillAdminUnits, backfillUserUnits } from '../../modules/admin-units/admin-unit-backfill';
 import { backfillAlertUnits } from '../../modules/alerts/alert-units';
 import { StorageService } from '../../modules/storage/storage.service';
+import { TotalsService } from '../../modules/aggregation/totals.service';
 import { backfillReportRegionUnits } from '../../modules/reports/report-region-units';
 import { seasonFromName, seasonStatusRelativeTo } from '../../modules/seasons/season-calendar';
 import { RoleEntity } from '../../modules/users/entities/role.entity';
@@ -109,7 +110,8 @@ export class SeedService {
     private readonly users: UsersService,
     private readonly config: ConfigService,
     private readonly rbac: RbacService,
-    private readonly storage: StorageService
+    private readonly storage: StorageService,
+    private readonly totals: TotalsService
   ) {}
 
   async isEmpty(): Promise<boolean> {
@@ -155,6 +157,8 @@ export class SeedService {
     });
     // Permission catalogue + default role grants (the database is the source of truth for authorisation).
     await this.rbac.syncCatalog();
+    // demand totals of the seeded approved requests (Phase 5 Stage C)
+    await this.totals.rebuildAll();
     this.logger.log(`Seed complete. Demo password: ${DEMO_PASSWORD} | e-signature PIN: ${DEMO_PIN}`);
   }
 

@@ -489,6 +489,13 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       expect(amhara.children.map((c: any) => c.id)).toEqual(['REG-AMHARA']);
       expect((await api('get', '/aggregation/drilldown?level=NATIONAL', 'MOA')).body.children).toHaveLength(7);
     },
+    'GET /api/aggregation/reconciliation': async () => {
+      outOfScope(await api('get', '/aggregation/reconciliation?unitId=WOR-OR-ADAMA', 'LUME'));
+      outOfScope(await api('get', '/aggregation/reconciliation?unitId=REG-OROMIA', 'AMHARA'));
+      expect((await api('get', '/aggregation/reconciliation?unitId=WOR-OR-ADAMA', 'ADAMA')).body.unitId).toBe('WOR-OR-ADAMA');
+      // the roll-up of the areas above the user stays available, as in the drill-down
+      expect((await api('get', '/aggregation/reconciliation?unitId=ZONE-OR-ESHEWA', 'ADAMA')).status).toBe(200);
+    },
     'GET /api/aggregation/national': async () => {
       const amhara = (await api('get', '/aggregation/national', 'AMHARA')).body;
       expect(amhara.regions.map((r: any) => r.id)).toEqual(['REG-AMHARA']);

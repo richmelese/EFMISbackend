@@ -4720,36 +4720,103 @@
         "operationId": "AggregationController_drilldown",
         "parameters": [
           {
-            "name": "format",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "json",
-                "csv"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "required": false,
-            "in": "query",
-            "schema": {}
-          },
-          {
             "name": "level",
             "required": false,
             "in": "query",
+            "description": "NATIONAL, or the level of `id` (the unit decides)",
             "schema": {
+              "example": "WOREDA",
+              "type": "string",
               "enum": [
                 "NATIONAL",
                 "REGION",
                 "ZONE",
                 "WOREDA",
                 "KEBELE"
-              ],
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "required": false,
+            "in": "query",
+            "description": "The unit (required below NATIONAL)",
+            "schema": {
+              "example": "WOR-OR-ADAMA",
               "type": "string"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the current season",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "stage",
+            "required": false,
+            "in": "query",
+            "description": "Which approval the figures count (default KEBELE_APPROVED)",
+            "schema": {
+              "example": "KEBELE_APPROVED",
+              "type": "string",
+              "enum": [
+                "KEBELE_APPROVED",
+                "WOREDA_APPROVED",
+                "ZONE_APPROVED"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Show one fertilizer type (children quantities and farmers)",
+            "schema": {
+              "example": "UREA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Farmer level: page (from 1)",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "Farmer level: rows per page",
+            "schema": {
+              "example": 50,
+              "type": "number",
+              "enum": [
+                50,
+                100,
+                200
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "description": "csv: the children as a spreadsheet (audited export)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv"
+              ]
             }
           }
         ],
@@ -4759,7 +4826,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DrilldownDto"
                 }
               }
             }
@@ -4770,7 +4837,55 @@
             "bearer": []
           }
         ],
-        "summary": "Drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer (format=csv to export)",
+        "summary": "Drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer from the real totals, per stage and fertilizer type (format=csv to export)",
+        "tags": [
+          "Aggregation & Drill-down (REQ-1.2-001, REQ-INT-006)"
+        ]
+      }
+    },
+    "/api/aggregation/reconciliation": {
+      "get": {
+        "operationId": "AggregationController_reconciliation",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to your own unit (national roles: the country)",
+            "schema": {
+              "example": "WOR-OR-ADAMA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the current season",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandReconciliationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What the totals of a unit include (kebele-approved requests) and leave out, and the latest nightly check",
         "tags": [
           "Aggregation & Drill-down (REQ-1.2-001, REQ-INT-006)"
         ]
@@ -18644,6 +18759,431 @@
             ]
           }
         }
+      },
+      "BreadcrumbItemDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "example": "WOREDA",
+            "description": "NATIONAL for the country, otherwise the unit type"
+          },
+          "id": {
+            "type": "string",
+            "example": "WOR-OR-ADAMA"
+          },
+          "name": {
+            "type": "string",
+            "example": "Adama Woreda"
+          }
+        },
+        "required": [
+          "level",
+          "id",
+          "name"
+        ]
+      },
+      "TypeTotalDto": {
+        "type": "object",
+        "properties": {
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA"
+          },
+          "quintals": {
+            "type": "number",
+            "example": 1250.5
+          },
+          "mt": {
+            "type": "number",
+            "example": 125.05,
+            "description": "Metric tonnes (1 MT = 10 qtl)"
+          },
+          "farmers": {
+            "type": "number",
+            "example": 230
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "quintals",
+          "mt",
+          "farmers"
+        ]
+      },
+      "UnitTotalsDto": {
+        "type": "object",
+        "properties": {
+          "quintals": {
+            "type": "number",
+            "example": 2100,
+            "description": "All fertilizer types (or the `type` asked for)"
+          },
+          "mt": {
+            "type": "number",
+            "example": 210
+          },
+          "farmers": {
+            "type": "number",
+            "example": 400,
+            "description": "Distinct farmers"
+          },
+          "byType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TypeTotalDto"
+            }
+          }
+        },
+        "required": [
+          "quintals",
+          "mt",
+          "farmers",
+          "byType"
+        ]
+      },
+      "DrilldownChildDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "example": "KEBELE",
+            "description": "Unit type, or FARMER at the farmer level"
+          },
+          "id": {
+            "type": "string",
+            "example": "KEB-01"
+          },
+          "name": {
+            "type": "string",
+            "example": "Wonji Gefersa"
+          },
+          "quintals": {
+            "type": "number",
+            "example": 820.5,
+            "description": "At the chosen stage (and type)"
+          },
+          "mt": {
+            "type": "number",
+            "example": 82.05
+          },
+          "farmers": {
+            "type": "number",
+            "example": 140
+          },
+          "byType": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "NPS_B": 400,
+              "UREA": 420.5
+            },
+            "description": "Quintals per fertilizer type at the chosen stage"
+          },
+          "stages": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "KEBELE_APPROVED": 820.5,
+              "WOREDA_APPROVED": 800,
+              "ZONE_APPROVED": 0
+            },
+            "description": "Units: quintals at every stage"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "KEBELE_APPROVED",
+              "WOREDA_APPROVED",
+              "ZONE_APPROVED"
+            ],
+            "description": "Units: the furthest stage its demand has reached"
+          },
+          "hasChildren": {
+            "type": "boolean",
+            "example": true,
+            "description": "Units: there is a level below to drill into"
+          },
+          "submissionId": {
+            "type": "string",
+            "example": "SUB-MEHER-2026-04821",
+            "description": "Farmers: the season’s request"
+          },
+          "status": {
+            "type": "string",
+            "example": "KEBELE_APPROVED",
+            "description": "Farmers: request status"
+          },
+          "requestedQtl": {
+            "type": "number",
+            "example": 18,
+            "description": "Farmers: requested quintals"
+          },
+          "counted": {
+            "type": "boolean",
+            "example": true,
+            "description": "Farmers: counted in the official totals (approved by the kebele)"
+          }
+        },
+        "required": [
+          "level",
+          "id",
+          "name",
+          "quintals",
+          "mt",
+          "farmers",
+          "byType"
+        ]
+      },
+      "DrilldownDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "example": "WOREDA"
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type"
+            ]
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "KEBELE_APPROVED",
+              "WOREDA_APPROVED",
+              "ZONE_APPROVED"
+            ]
+          },
+          "fertilizerType": {
+            "type": "string",
+            "nullable": true,
+            "example": "UREA"
+          },
+          "breadcrumb": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BreadcrumbItemDto"
+            }
+          },
+          "totals": {
+            "description": "The unit at the chosen stage",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitTotalsDto"
+              }
+            ]
+          },
+          "stages": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {
+              "KEBELE_APPROVED": {
+                "quintals": 2100,
+                "mt": 210,
+                "farmers": 400
+              }
+            },
+            "description": "The unit at every stage"
+          },
+          "childLevel": {
+            "type": "string",
+            "example": "KEBELE",
+            "description": "What the children are: a unit type, or FARMER"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DrilldownChildDto"
+            }
+          },
+          "totalChildren": {
+            "type": "number",
+            "example": 236,
+            "description": "Farmer level: requests in the season (all pages)"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "example": 50
+          },
+          "lastEventAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Last change of these totals by an approval"
+          },
+          "lastRebuildAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Last nightly rebuild"
+          }
+        },
+        "required": [
+          "level",
+          "unit",
+          "seasonId",
+          "stage",
+          "breadcrumb",
+          "totals",
+          "stages",
+          "childLevel",
+          "children"
+        ]
+      },
+      "RequestGroupDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "SUBMITTED",
+            "description": "Request status, or FARMER_DELETED"
+          },
+          "requests": {
+            "type": "number",
+            "example": 12
+          },
+          "requestedQtl": {
+            "type": "number",
+            "example": 310.5
+          },
+          "approvedQtl": {
+            "type": "number",
+            "example": 0,
+            "description": "Approved lines (partially approved requests only)"
+          }
+        },
+        "required": [
+          "reason",
+          "requests",
+          "requestedQtl",
+          "approvedQtl"
+        ]
+      },
+      "TotalsCheckDto": {
+        "type": "object",
+        "properties": {
+          "runAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "number",
+            "example": 1840
+          },
+          "rowCount": {
+            "type": "number",
+            "example": 9120
+          },
+          "differenceCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Totals that differed from the approved demand (all units)"
+          },
+          "differences": {
+            "example": [],
+            "description": "The differences inside this unit",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "runAt",
+          "durationMs",
+          "rowCount",
+          "differenceCount",
+          "differences"
+        ]
+      },
+      "DemandReconciliationDto": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "example": "WOR-OR-ADAMA"
+          },
+          "unitName": {
+            "type": "string",
+            "example": "Adama Woreda"
+          },
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "included": {
+            "description": "Requests approved by the kebele: what the totals count",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RequestGroupDto"
+              }
+            ]
+          },
+          "excluded": {
+            "description": "Requests left out: draft, pending, partially approved, returned, rejected, farmer deleted",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestGroupDto"
+            }
+          },
+          "totalQtl": {
+            "type": "number",
+            "example": 1840.5,
+            "description": "Stored KEBELE_APPROVED total of the unit"
+          },
+          "matches": {
+            "type": "boolean",
+            "example": true,
+            "description": "The stored total equals the approved quantities of the included requests"
+          },
+          "lastCheck": {
+            "nullable": true,
+            "description": "Latest nightly rebuild of the season",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TotalsCheckDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "unitName",
+          "seasonId",
+          "included",
+          "excluded",
+          "totalQtl",
+          "matches"
+        ]
       },
       "KebeleDemandMetricsDto": {
         "type": "object",

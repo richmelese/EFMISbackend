@@ -10,16 +10,20 @@ import { CarryOverFacility, CarryOverStock } from '../national/entities/carry-ov
 import { AggregationController } from './aggregation.controller';
 import { AggregationService } from './aggregation.service';
 import { NationalFiguresService } from './national-figures.service';
+import { DrilldownService } from './drilldown.service';
+import { TotalsService } from './totals.service';
+import { DemandTotal, DemandTotalsCheck } from './entities/demand-total.entity';
 
 /**
- * Global: AggregationService and NationalFiguresService are used by reviews, regional, national, quota and dashboards.
- * (AggregationController — /api/aggregation/* — is registered here as well.)
+ * Global: AggregationService and NationalFiguresService are used by reviews, regional, national, quota and dashboards;
+ * TotalsService keeps demand_totals (real approved demand per unit, Phase 5 Stage C) and is used by the seeder.
+ * (AggregationController — /api/aggregation/* — is registered here as well; its drill-down reads demand_totals.)
  */
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([Region, Zone, Woreda, Kebele, Farmer, FarmerDemand, CarryOverFacility, CarryOverStock])],
+  imports: [TypeOrmModule.forFeature([Region, Zone, Woreda, Kebele, Farmer, FarmerDemand, CarryOverFacility, CarryOverStock, DemandTotal, DemandTotalsCheck])],
   controllers: [AggregationController],
-  providers: [AggregationService, NationalFiguresService],
-  exports: [AggregationService, NationalFiguresService]
+  providers: [AggregationService, NationalFiguresService, TotalsService, DrilldownService],
+  exports: [AggregationService, NationalFiguresService, TotalsService, DrilldownService]
 })
 export class AggregationModule {}

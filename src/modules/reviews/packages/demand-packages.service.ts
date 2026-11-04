@@ -24,6 +24,7 @@ import {
   AutoSubmitSummaryDto, DemandPackageChildDto, DemandPackageDto, DemandPackageLineDto, DemandPackageMemberDto, DemandPackageSummaryDto
 } from './dto/demand-package.dto';
 import { DemandPackage, DemandPackageLine, DemandPackageMember, packageId, PackageStatus } from './entities/demand-package.entity';
+import { DemandPackageStatusChanged } from './events/demand-package-status-changed.event';
 
 /** What a request contributes to a package: its approved quintals, per fertilizer type. */
 export interface MemberSnapshot {
@@ -111,10 +112,12 @@ export class DemandPackagesService implements OnModuleInit {
         status: e.toStatus as PackageStatus,
         ...(decided ? { decidedAt: new Date(), decidedBy: e.actorId } : e.toStatus === 'SUBMITTED' ? { decidedAt: null, decidedBy: null } : {})
       });
-      if (e.toStatus !== 'RETURNED') return;
-      await tx.getRepository(DemandPackageMember).update({ packageId: e.entityId, releasedAt: IsNull() }, { releasedAt: new Date() });
       const pkg = await tx.getRepository(DemandPackage).findOneByOrFail({ id: e.entityId });
-      if (pkg.unitType === 'KEBELE') await this.ensureOpen(pkg.adminUnitId, pkg.seasonId, tx);
+      if (e.toStatus === 'RETURNED') {
+        await tx.getRepository(DemandPackageMember).update({ packageId: e.entityId, releasedAt: IsNull() }, { releasedAt: new Date() });
+        if (pkg.unitType === 'KEBELE') await this.ensureOpen(pkg.adminUnitId, pkg.seasonId, tx);
+      }
+      await this.events.publish(new DemandPackageStatusChanged(pkg.id, pkg.unitType, pkg.adminUnitId, pkg.seasonId, e.fromStatus, e.toStatus), tx);
     });
   }
 

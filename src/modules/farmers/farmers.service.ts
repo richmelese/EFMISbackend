@@ -27,6 +27,8 @@ import { ageGroupFromDob, ATI_MESSAGES, NO_FAYDA_MESSAGE, normalizeFaydaId } fro
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
+import { DomainEvents } from '../../common/events';
+import { FarmerDeleted } from './events/farmer-deleted.event';
 
 export interface QualityFlag {
   code: string;
@@ -114,7 +116,8 @@ export class FarmersService {
     private readonly workflow: WorkflowService,
     private readonly verification: FarmerVerificationService,
     private readonly hierarchy: HierarchyService,
-    private readonly recommendations: RecommendationService
+    private readonly recommendations: RecommendationService,
+    private readonly events: DomainEvents
   ) {}
 
   // ------------------------------------------------------------------ rules
@@ -803,6 +806,7 @@ export class FarmersService {
       await m.getRepository(DemandSubmission).delete({ id: In(ids) });
     }
     await m.getRepository(FarmerDemand).delete({ farmerId: f.id });
+    if (f.kebeleId) await this.events.publish(new FarmerDeleted(f.id, f.kebeleId), m);
     return ids;
   }
 

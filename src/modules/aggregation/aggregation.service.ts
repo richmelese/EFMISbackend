@@ -76,7 +76,11 @@ export class AggregationService {
     return out;
   }
 
-  /** Drill-down: { level, unit, breadcrumb, totals, byFertilizer, children[] } — children are the next level down. */
+  /**
+   * Legacy drill-down from the seeded unit figures and the fixed split, kept only for the legacy woreda / zone review
+   * (GET/POST /api/reviews/:level/:unitId), which Phase 5 Stage E removes. /api/aggregation/drilldown reads
+   * demand_totals (DrilldownService).
+   */
   async drilldown(levelIn: string = 'NATIONAL', id: string | null = null): Promise<any> {
     const level = levelIn.toUpperCase() as DrillLevel;
     const S = RULES.productSplit;
