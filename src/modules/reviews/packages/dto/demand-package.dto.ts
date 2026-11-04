@@ -35,6 +35,13 @@ export class DemandPackageLineDto {
   @ApiProperty({ example: 45.5, description: 'Quantity carried forward (adjusted, or approved when not adjusted)' }) finalQtl: number;
 }
 
+export class PackageReturnDto {
+  @ApiProperty({ example: 1 }) revision: number;
+  @ApiPropertyOptional({ nullable: true, type: String, example: 'Urea above the woreda ceiling' }) comments: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String, example: 'Esubalew Teshager' }) byName: string | null;
+  @ApiProperty() at: Date;
+}
+
 export class DemandPackageMemberDto {
   @ApiProperty({ example: 'SUB-MEHER-2026-04821' }) submissionId: string;
   @ApiProperty({ example: 'FARM-2026-04821' }) farmerId: string;
@@ -59,7 +66,12 @@ export class DemandPackageChildDto {
   @ApiPropertyOptional({ nullable: true, description: 'When this review approved or returned it' }) decidedAt: Date | null;
   @ApiProperty({ example: false, description: 'Given back when this package was returned (it is reviewed again in the next revision)' })
   released: boolean;
-  @ApiPropertyOptional({ nullable: true, type: Number, example: 2, description: 'A later revision of the same unit in this package replaces this one (returned, then resubmitted)' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Number,
+    example: 2,
+    description: 'A later revision of the same unit in this package replaces this one (returned, then resubmitted)'
+  })
   supersededByRevision: number | null;
 }
 
@@ -83,9 +95,17 @@ export class DemandPackageDto extends DemandPackageSummaryDto {
   collectionDeadline: string;
   @ApiPropertyOptional({ example: 'USR-KEB-01', nullable: true }) submittedBy: string | null;
   @ApiPropertyOptional({ example: 'SIG-…', nullable: true }) signatureId: string | null;
-  @ApiPropertyOptional({ example: 'WFC-…', nullable: true, description: 'Review case one level up (DEMAND_PACKAGE_REVIEW at the woreda, …)' })
+  @ApiPropertyOptional({
+    example: 'WFC-…',
+    nullable: true,
+    description: 'Review case one level up (DEMAND_PACKAGE_REVIEW at the woreda, …)'
+  })
   workflowCaseId: string | null;
-  @ApiPropertyOptional({ example: 'PKG-MEHER-2026-WOR-OR-ADAMA-R1', nullable: true, description: 'The reviewer’s package this one is a member of' })
+  @ApiPropertyOptional({
+    example: 'PKG-MEHER-2026-WOR-OR-ADAMA-R1',
+    nullable: true,
+    description: 'The reviewer’s package this one is a member of'
+  })
   parentPackageId: string | null;
   @ApiPropertyOptional({ nullable: true, description: 'When the reviewer one level up approved or returned it' }) decidedAt: Date | null;
   @ApiProperty({ example: 175, description: 'Sum of the final (adjusted) quintals' }) totalFinalQtl: number;
@@ -99,6 +119,12 @@ export class DemandPackageDto extends DemandPackageSummaryDto {
   childPackages: DemandPackageChildDto[];
   @ApiProperty({ type: [DemandPackageSummaryDto], description: 'Every revision of this unit’s package for the season' })
   revisions: DemandPackageSummaryDto[];
+  @ApiPropertyOptional({
+    type: PackageReturnDto,
+    nullable: true,
+    description: 'Kebele package still open: the reviewer’s note on the latest returned revision, for the kebele to correct'
+  })
+  lastReturn: PackageReturnDto | null;
 }
 
 export class AutoSubmitSummaryDto {

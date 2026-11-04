@@ -5254,6 +5254,43 @@
         ]
       }
     },
+    "/api/reviews/kebele/submissions/reopen": {
+      "post": {
+        "operationId": "KebeleReviewController_reopen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenDemandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenDemandResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reopen kebele-approved requests not yet submitted to the woreda, so the kebele can correct them",
+        "tags": [
+          "Kebele Review (REQ-1.1-007)"
+        ]
+      }
+    },
     "/api/reviews/packages": {
       "get": {
         "operationId": "DemandPackagesController_queue",
@@ -19470,6 +19507,48 @@
           "results"
         ]
       },
+      "ReopenDemandDto": {
+        "type": "object",
+        "properties": {
+          "submissionIds": {
+            "minItems": 1,
+            "maxItems": 500,
+            "example": [
+              "SUB-MEHER-2026-FARM-2026-04821"
+            ],
+            "description": "Kebele-approved requests not yet submitted to the woreda",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "comments": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 1000,
+            "example": "Woreda returned the package: Urea above the recommended rate"
+          }
+        },
+        "required": [
+          "submissionIds",
+          "comments"
+        ]
+      },
+      "ReopenDemandResultDto": {
+        "type": "object",
+        "properties": {
+          "reopened": {
+            "description": "The requests now pending kebele review again",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "reopened"
+        ]
+      },
       "PackageQueueItemDto": {
         "type": "object",
         "properties": {
@@ -19967,6 +20046,33 @@
           "autoSubmitted"
         ]
       },
+      "PackageReturnDto": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "number",
+            "example": 1
+          },
+          "comments": {
+            "type": "string",
+            "nullable": true,
+            "example": "Urea above the woreda ceiling"
+          },
+          "byName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Esubalew Teshager"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "at"
+        ]
+      },
       "DemandPackageDto": {
         "type": "object",
         "properties": {
@@ -20101,6 +20207,16 @@
             "items": {
               "$ref": "#/components/schemas/DemandPackageSummaryDto"
             }
+          },
+          "lastReturn": {
+            "nullable": true,
+            "description": "Kebele package still open: the reviewer’s note on the latest returned revision, for the kebele to correct",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PackageReturnDto"
+              }
+            ]
           }
         },
         "required": [
@@ -20362,6 +20478,16 @@
             "items": {
               "$ref": "#/components/schemas/DemandPackageSummaryDto"
             }
+          },
+          "lastReturn": {
+            "nullable": true,
+            "description": "Kebele package still open: the reviewer’s note on the latest returned revision, for the kebele to correct",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PackageReturnDto"
+              }
+            ]
           },
           "reviewLevel": {
             "type": "string",

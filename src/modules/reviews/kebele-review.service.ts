@@ -23,27 +23,20 @@ import { Season } from '../seasons/entities/season.entity';
 import { DemandSubmission } from '../demand/entities/demand-submission.entity';
 import { DemandLine } from '../demand/entities/demand-line.entity';
 import { DemandReviewedEvent } from '../demand/events/demand-reviewed.event';
-import {
-  DemandSubmissionResponseDto,
-  DemandLineResponseDto
-} from '../demand/dto/demand-submission-response.dto';
+import { DemandSubmissionResponseDto, DemandLineResponseDto } from '../demand/dto/demand-submission-response.dto';
 import {
   ReviewDemandSubmissionDto,
   BulkReviewDemandDto,
   BulkReviewItemResultDto,
   BulkReviewResponseDto,
   KebeleDemandMetricsDto,
-  KebeleDemandMetricsQueryDto
+  KebeleDemandMetricsQueryDto,
+  ReopenDemandDto,
+  ReopenDemandResultDto
 } from './dto/kebele-review.dto';
 
-/**
- * Kebele Review Service (REQ-1.1-007, Phase 4):
- * Handles granular line-level approvals, PIN electronic signatures (Proclamation No. 1078/2018),
- * atomic bulk reviews (≤ 100 items), and real-time Kebele KPI metrics calculation.
- */
 type ReviewAction = 'APPROVE' | 'PARTIAL_APPROVE' | 'REQUEST_REVISION' | 'REJECT';
 
-/** Farmer approval level after a kebele decision (values listed on the Farmer entity). */
 const FARMER_LEVEL_AFTER: Record<ReviewAction, string> = {
   APPROVE: 'Kebele Approved',
   PARTIAL_APPROVE: 'Partially Approved • Revision Requested',
@@ -72,16 +65,13 @@ export class KebeleReviewService {
     private readonly events: DomainEvents
   ) {}
 
-  /**
-   * Review queue: list pending seasonal submissions scoped to officer's Kebele.
-   */
   async queue(user: AuthUser, query?: { seasonId?: string; adminUnitId?: string }): Promise<DemandSubmissionResponseDto[]> {
     const qb = this.submissionsRepo
       .createQueryBuilder('ds')
       .leftJoinAndSelect('ds.lines', 'dl')
       .leftJoinAndSelect('ds.farmer', 'f')
       .leftJoinAndSelect('ds.season', 's')
-      .where('f.deleted = false'); // a deleted farmer's requests are not reviewed
+      .where('f.deleted = false');
 
     if (query?.seasonId) {
       qb.andWhere('ds.seasonId = :seasonId', { seasonId: query.seasonId });
@@ -96,12 +86,9 @@ export class KebeleReviewService {
 
     qb.orderBy('ds.createdAt', 'DESC');
     const items = await qb.getMany();
-    return Promise.all(items.map(i => this.toResponse(i)));
+    return Promise.all(items.map((i) => this.toResponse(i)));
   }
 
-  /**
-   * Get single submission by ID.
-   */
   async get(user: AuthUser, id: string): Promise<DemandSubmissionResponseDto> {
     const sub = await this.submissionsRepo.findOne({
       where: { id },
@@ -118,13 +105,10 @@ export class KebeleReviewService {
     return this.toResponse(sub);
   }
 
-  /**
-   * Review an individual seasonal demand submission with line overrides and PIN signature (REQ-1.1-007).
-   */
   async review(user: AuthUser, id: string, dto: ReviewDemandSubmissionDto): Promise<DemandSubmissionResponseDto> {
     const reviewedAt = new Date();
 
-    const saved = await this.ds.transaction(async m => {
+    const saved = await this.ds.transaction(async (m) => {
       const subRepo = m.getRepository(DemandSubmission);
       const sub = await subRepo.findOne({
         where: { id },
@@ -148,19 +132,20 @@ export class KebeleReviewService {
         }
       }
 
-      // Partial approval: each still-open line is approved or returned; at least one of each
-      const decisionOf = (type: string) => dto.lines?.find(l => l.fertilizerType === type)?.decision;
+      const decisionOf = (type: string) => dto.lines?.find((l) => l.fertilizerType === type)?.decision;
       if (dto.action === 'PARTIAL_APPROVE') {
-        const open = sub.lines.filter(l => l.status !== 'APPROVED');
-        if (open.some(l => !decisionOf(l.fertilizerType))) {
+        const open = sub.lines.filter((l) => l.status !== 'APPROVED');
+        if (open.some((l) => !decisionOf(l.fertilizerType))) {
           throw Errors.badRequest('Partial approval needs a decision (APPROVE or REVISION) for every open line');
         }
-        if (!open.some(l => decisionOf(l.fertilizerType) === 'APPROVE') || !open.some(l => decisionOf(l.fertilizerType) === 'REVISION')) {
+        if (
+          !open.some((l) => decisionOf(l.fertilizerType) === 'APPROVE') ||
+          !open.some((l) => decisionOf(l.fertilizerType) === 'REVISION')
+        ) {
           throw Errors.badRequest('Partial approval approves some lines and returns the others; use Approve or Request revision otherwise');
         }
       }
 
-      // 1. Electronic Signature PIN Validation (Proclamation No. 1078/2018)
       let signatureResult: any = null;
       if (dto.action === 'APPROVE' || dto.action === 'PARTIAL_APPROVE') {
         if (!dto.pin) {
@@ -180,21 +165,20 @@ export class KebeleReviewService {
         );
       }
 
-      // 2. Process Line-Level Quantities (a line approved in an earlier partial approval stays as it is)
       let totalApproved = 0;
       for (const line of sub.lines) {
-        const lineOverride = dto.lines?.find(l => l.fertilizerType === line.fertilizerType);
+        const lineOverride = dto.lines?.find((l) => l.fertilizerType === line.fertilizerType);
         const approveLine =
           dto.action !== 'REJECT' &&
-          (line.status === 'APPROVED' || dto.action === 'APPROVE' || (dto.action === 'PARTIAL_APPROVE' && lineOverride?.decision === 'APPROVE'));
+          (line.status === 'APPROVED' ||
+            dto.action === 'APPROVE' ||
+            (dto.action === 'PARTIAL_APPROVE' && lineOverride?.decision === 'APPROVE'));
 
         if (dto.action === 'REJECT') {
-          // the whole request is refused, lines approved earlier included
           line.approvedQtl = 0;
           line.status = null;
           line.reviewComment = lineOverride?.comments || null;
         } else if (line.status === 'APPROVED') {
-          // approved in an earlier partial approval: locked
         } else if (approveLine) {
           if (lineOverride && lineOverride.approvedQtl !== undefined && lineOverride.approvedQtl !== null) {
             line.approvedQtl = roundTo(Number(lineOverride.approvedQtl), 2);
@@ -213,7 +197,6 @@ export class KebeleReviewService {
         await m.getRepository(DemandLine).save(line);
       }
 
-      // 3. Update Submission status and totals
       if (dto.action === 'APPROVE') {
         sub.status = 'KEBELE_APPROVED';
         sub.totalApprovedQtl = roundTo(totalApproved, 2);
@@ -235,7 +218,6 @@ export class KebeleReviewService {
       await m.getRepository(DemandSubmission).save(sub);
       await this.setFarmerLevel(sub, dto.action, m);
 
-      // 4. Synchronize legacy farmer_demands so legacy profile views stay updated
       try {
         const fdRepo = m.getRepository(FarmerDemand);
         if (typeof fdRepo.save === 'function') {
@@ -244,11 +226,11 @@ export class KebeleReviewService {
             const existingFd = await fdRepo.findOne({
               where: { farmerId: sub.farmerId, type: legacyType }
             });
-            const lineStatus = dto.action === 'REJECT' ? 'REJECTED' : line.status ?? 'REVISION_REQUESTED';
+            const lineStatus = dto.action === 'REJECT' ? 'REJECTED' : (line.status ?? 'REVISION_REQUESTED');
             if (existingFd) {
               existingFd.approvedQtl = line.approvedQtl;
               existingFd.status = lineStatus;
-              // partial approval: each line keeps its own note (a returned line's, or none for an approved one)
+
               existingFd.reviewComment = dto.action === 'PARTIAL_APPROVE' ? line.reviewComment : dto.comments || null;
               await fdRepo.save(existingFd);
             }
@@ -258,7 +240,6 @@ export class KebeleReviewService {
         this.logger.warn(`Failed to sync review status to farmer_demands: ${err?.message}`);
       }
 
-      // 5. Advance Workflow Case if open
       try {
         const wfCase = await m.getRepository(WorkflowCase).findOne({
           where: { entityType: 'DEMAND_SUBMISSION', entityId: sub.id, closedAt: IsNull() }
@@ -280,7 +261,6 @@ export class KebeleReviewService {
         this.logger.warn(`Workflow act for submission ${sub.id}: ${err?.message}`);
       }
 
-      // 6. Record Audit Trail
       await this.audit.record(
         user,
         `DEMAND_${dto.action}`,
@@ -293,13 +273,12 @@ export class KebeleReviewService {
           totalApprovedQtl: sub.totalApprovedQtl,
           signatureId: signatureResult?.id ?? null,
           comments: dto.comments ?? null,
-          lines: sub.lines.map(l => ({ fertilizerType: l.fertilizerType, requestedQtl: l.requestedQtl, approvedQtl: l.approvedQtl }))
+          lines: sub.lines.map((l) => ({ fertilizerType: l.fertilizerType, requestedQtl: l.requestedQtl, approvedQtl: l.approvedQtl }))
         },
         { unitId: sub.adminUnitId },
         m
       );
 
-      // 7. Publish domain event
       await this.events.publish(
         new DemandReviewedEvent(
           sub.id,
@@ -316,7 +295,6 @@ export class KebeleReviewService {
         m
       );
 
-      // 8. Outbox notification
       const daRecipientId = sub.submittedBy;
       await this.outbox.enqueue(
         {
@@ -334,25 +312,24 @@ export class KebeleReviewService {
         m
       );
 
-      // Direct DA notification (in-app & email)
       const farmerName = sub.farmer ? `${sub.farmer.firstName} ${sub.farmer.lastName}` : sub.farmerId;
-      const returned = sub.lines.filter(l => l.status === 'REVISION_REQUESTED').map(l => l.fertilizerType);
+      const returned = sub.lines.filter((l) => l.status === 'REVISION_REQUESTED').map((l) => l.fertilizerType);
       const actionTitle =
         dto.action === 'APPROVE'
           ? `Demand for ${farmerName} approved by Kebele`
           : dto.action === 'PARTIAL_APPROVE'
-          ? `Demand for ${farmerName} partially approved`
-          : dto.action === 'REQUEST_REVISION'
-          ? `Revision requested for ${farmerName}`
-          : `Demand for ${farmerName} rejected`;
+            ? `Demand for ${farmerName} partially approved`
+            : dto.action === 'REQUEST_REVISION'
+              ? `Revision requested for ${farmerName}`
+              : `Demand for ${farmerName} rejected`;
       const actionMsg =
         dto.action === 'APPROVE'
           ? `Demand submission ${sub.id} approved (${sub.totalApprovedQtl ?? 0} qtl).`
           : dto.action === 'PARTIAL_APPROVE'
-          ? `${sub.totalApprovedQtl ?? 0} qtl approved; revise ${returned.join(', ')}. Feedback: ${dto.comments}`
-          : dto.action === 'REQUEST_REVISION'
-          ? `Feedback: ${dto.comments || 'Please revise requested demand lines.'}`
-          : `Reason: ${dto.comments || 'Submission rejected by Kebele Agricultural Office.'}`;
+            ? `${sub.totalApprovedQtl ?? 0} qtl approved; revise ${returned.join(', ')}. Feedback: ${dto.comments}`
+            : dto.action === 'REQUEST_REVISION'
+              ? `Feedback: ${dto.comments || 'Please revise requested demand lines.'}`
+              : `Reason: ${dto.comments || 'Submission rejected by Kebele Agricultural Office.'}`;
 
       await this.notifications.notify(
         {
@@ -373,9 +350,64 @@ export class KebeleReviewService {
     return this.get(user, saved.id);
   }
 
-  /**
-   * Bulk review up to 100 seasonal demand submissions atomically with an electronic signature (REQ-1.1-007).
-   */
+  async reopen(user: AuthUser, dto: ReopenDemandDto): Promise<ReopenDemandResultDto> {
+    const comments = dto.comments.trim();
+    if (comments.length < 5) throw Errors.badRequest('Explain why the requests are reopened (at least 5 characters)');
+    const ids = [...new Set(dto.submissionIds)];
+    return this.ds.transaction(async (m) => {
+      const subs = await m.getRepository(DemandSubmission).find({ where: { id: In(ids) }, relations: ['lines', 'season'] });
+      const missing = ids.find((id) => !subs.some((s) => s.id === id));
+      if (missing) throw Errors.notFound(`Demand submission ${missing} not found`);
+      const packaged: Array<{ submission_id: string }> = await m.query(
+        `SELECT submission_id FROM demand_package_members WHERE submission_id = ANY($1) AND released_at IS NULL`,
+        [ids]
+      );
+      for (const sub of subs) {
+        assertInScope(user, await this.adminUnits.unitRef(sub.adminUnitId), 'demand_submission');
+        if (sub.status !== 'KEBELE_APPROVED')
+          throw Errors.conflict(`Only a kebele-approved request can be reopened; ${sub.id} is ${sub.status}`);
+        if (packaged.some((p) => p.submission_id === sub.id)) {
+          throw Errors.conflict(`${sub.id} is in a package submitted to the woreda; it can be reopened once the woreda returns it`);
+        }
+      }
+      const reviewedAt = new Date();
+      for (const sub of subs) {
+        for (const line of sub.lines) {
+          line.approvedQtl = null;
+          line.status = null;
+          line.reviewComment = null;
+          await m.getRepository(DemandLine).save(line);
+        }
+        sub.status = 'SUBMITTED';
+        sub.totalApprovedQtl = null;
+        sub.notes = sub.notes ? `${sub.notes}\n[Reopened]: ${comments}` : `[Reopened]: ${comments}`;
+        await m.getRepository(DemandSubmission).save(sub);
+        if (sub.season?.isCurrent) await m.getRepository(Farmer).update({ id: sub.farmerId }, { approvalLevel: 'Pending Kebele Review' });
+        await m
+          .getRepository(FarmerDemand)
+          .update({ farmerId: sub.farmerId }, { approvedQtl: null, reviewComment: null, status: 'PENDING_REVIEW' });
+        const wfCase = await m.getRepository(WorkflowCase).findOne({
+          where: { entityType: 'DEMAND_SUBMISSION', entityId: sub.id, status: 'KEBELE_APPROVED' },
+          order: { createdAt: 'DESC' }
+        });
+        if (wfCase) await this.workflow.act(user, wfCase.id, 'REOPEN', { comments }, {}, m);
+        await this.audit.record(
+          user,
+          'DEMAND_REOPEN',
+          sub.id,
+          { submissionId: sub.id, farmerId: sub.farmerId, seasonId: sub.seasonId, comments },
+          { unitId: sub.adminUnitId },
+          m
+        );
+        await this.events.publish(
+          new DemandReviewedEvent(sub.id, sub.farmerId, sub.seasonId, sub.adminUnitId, 'REOPEN', 0, user.id, reviewedAt, null, comments),
+          m
+        );
+      }
+      return { reopened: subs.map((s) => s.id) };
+    });
+  }
+
   async bulkReview(user: AuthUser, dto: BulkReviewDemandDto): Promise<BulkReviewResponseDto> {
     if (!dto.submissionIds || dto.submissionIds.length === 0) {
       throw Errors.badRequest('At least one submission ID must be provided');
@@ -393,7 +425,7 @@ export class KebeleReviewService {
     const targetRef = await this.adminUnits.unitRef(dto.targetAdminUnitId);
     assertInScope(user, targetRef, 'admin_unit');
 
-    return this.ds.transaction(async m => {
+    return this.ds.transaction(async (m) => {
       const submissions = await m.getRepository(DemandSubmission).find({
         where: { id: In(dto.submissionIds) },
         relations: ['lines', 'farmer', 'season']
@@ -417,7 +449,6 @@ export class KebeleReviewService {
         }
       }
 
-      // Electronic signature for the entire batch
       let signatureResult: any = null;
       if (dto.action === 'APPROVE') {
         if (!dto.pin) {
@@ -449,7 +480,7 @@ export class KebeleReviewService {
             line.approvedQtl = 0;
             line.status = null;
           } else if (line.status === 'APPROVED') {
-            totalApproved += Number(line.approvedQtl ?? 0); // approved in an earlier partial approval: locked
+            totalApproved += Number(line.approvedQtl ?? 0);
           } else if (dto.action === 'APPROVE') {
             line.approvedQtl = roundTo(Number(line.requestedQtl), 2);
             line.status = 'APPROVED';
@@ -483,7 +514,6 @@ export class KebeleReviewService {
         await m.getRepository(DemandSubmission).save(sub);
         await this.setFarmerLevel(sub, dto.action, m);
 
-        // Sync legacy farmer_demands
         try {
           if (typeof fdRepo.save === 'function') {
             for (const line of sub.lines) {
@@ -491,7 +521,7 @@ export class KebeleReviewService {
               const existingFd = await fdRepo.findOne({
                 where: { farmerId: sub.farmerId, type: legacyType }
               });
-              const lineStatus = dto.action === 'APPROVE' ? 'APPROVED' : (dto.action === 'REJECT' ? 'REJECTED' : 'REVISION_REQUESTED');
+              const lineStatus = dto.action === 'APPROVE' ? 'APPROVED' : dto.action === 'REJECT' ? 'REJECTED' : 'REVISION_REQUESTED';
               if (existingFd) {
                 existingFd.approvedQtl = line.approvedQtl;
                 existingFd.status = lineStatus;
@@ -504,26 +534,17 @@ export class KebeleReviewService {
           this.logger.warn(`Failed to sync bulk review status to farmer_demands: ${err?.message}`);
         }
 
-        // Advance workflow case if present
         try {
           const wfCase = await m.getRepository(WorkflowCase).findOne({
             where: { entityType: 'DEMAND_SUBMISSION', entityId: sub.id, closedAt: IsNull() }
           });
           if (wfCase) {
-            await this.workflow.act(
-              user,
-              wfCase.id,
-              dto.action,
-              { comments: dto.commonComments, pin: dto.pin },
-              {},
-              m
-            );
+            await this.workflow.act(user, wfCase.id, dto.action, { comments: dto.commonComments, pin: dto.pin }, {}, m);
           }
         } catch (err: any) {
           this.logger.warn(`Workflow act for submission ${sub.id}: ${err?.message}`);
         }
 
-        // Record audit
         await this.audit.record(
           user,
           `DEMAND_BULK_${dto.action}`,
@@ -542,7 +563,6 @@ export class KebeleReviewService {
           m
         );
 
-        // Domain event
         await this.events.publish(
           new DemandReviewedEvent(
             sub.id,
@@ -559,7 +579,6 @@ export class KebeleReviewService {
           m
         );
 
-        // Outbox notification
         if (sub.submittedBy) {
           await this.outbox.enqueue(
             {
@@ -602,8 +621,8 @@ export class KebeleReviewService {
       return {
         batchId,
         totalProcessed: submissions.length,
-        successCount: results.filter(r => r.success).length,
-        failureCount: results.filter(r => !r.success).length,
+        successCount: results.filter((r) => r.success).length,
+        failureCount: results.filter((r) => !r.success).length,
         totalApprovedQtl: roundTo(totalApprovedBatchQtl, 2),
         signatureId: signatureResult?.id,
         results
@@ -611,9 +630,6 @@ export class KebeleReviewService {
     });
   }
 
-  /**
-   * Calculate Kebele review KPI metrics (pending, approved, avg approval time, anomalies).
-   */
   async getKebeleMetrics(user: AuthUser, query: KebeleDemandMetricsQueryDto): Promise<KebeleDemandMetricsDto> {
     const unitId = query.adminUnitId || user.kebeleId || user.adminUnitId;
     if (!unitId) {
@@ -641,7 +657,7 @@ export class KebeleReviewService {
       where: {
         adminUnitId: unit.id,
         seasonId: season.id,
-        farmer: { deleted: false } // a deleted farmer's requests are not counted
+        farmer: { deleted: false }
       },
       relations: ['lines', 'farmer']
     });
@@ -685,22 +701,19 @@ export class KebeleReviewService {
         }
       }
 
-      const hasFlags = (sub.qualityFlags && sub.qualityFlags.length > 0);
+      const hasFlags = sub.qualityFlags && sub.qualityFlags.length > 0;
       const hasExceedingLine = (sub.lines || []).some(
-        l => Number(l.recommendedQtl) > 0 && Number(l.requestedQtl) > Number(l.recommendedQtl) * 1.15
+        (l) => Number(l.recommendedQtl) > 0 && Number(l.requestedQtl) > Number(l.recommendedQtl) * 1.15
       );
       if (hasFlags || hasExceedingLine) {
         anomalyCount++;
       }
     }
 
-    const approvalRatePct = totalSubmissions > 0
-      ? roundTo((approvedCount / totalSubmissions) * 100, 1)
-      : 0;
+    const approvalRatePct = totalSubmissions > 0 ? roundTo((approvedCount / totalSubmissions) * 100, 1) : 0;
 
-    const avgTimeToApprovalHours = approvalDurationsHours.length > 0
-      ? roundTo(approvalDurationsHours.reduce((s, h) => s + h, 0) / approvalDurationsHours.length, 1)
-      : 0;
+    const avgTimeToApprovalHours =
+      approvalDurationsHours.length > 0 ? roundTo(approvalDurationsHours.reduce((s, h) => s + h, 0) / approvalDurationsHours.length, 1) : 0;
 
     return {
       adminUnitId: unit.id,
@@ -721,10 +734,6 @@ export class KebeleReviewService {
     };
   }
 
-  /**
-   * The farmer's approval level (registry status, edit lock, woreda review) follows the kebele decision on the
-   * current season's request; a decision on another season's request leaves it as it is.
-   */
   private async setFarmerLevel(sub: DemandSubmission, action: ReviewAction, m: EntityManager): Promise<void> {
     const season = sub.season ?? (await m.getRepository(Season).findOne({ where: { id: sub.seasonId } }));
     if (!season?.isCurrent) return;
@@ -735,10 +744,13 @@ export class KebeleReviewService {
     let farmSizeHa = 0;
     const farms = await this.farmsRepo.find({ where: { farmerId: sub.farmerId, active: true } });
     if (farms.length > 0) {
-      farmSizeHa = roundTo(farms.reduce((s, f) => s + Number(f.sizeHa || 0), 0), 2);
+      farmSizeHa = roundTo(
+        farms.reduce((s, f) => s + Number(f.sizeHa || 0), 0),
+        2
+      );
     }
 
-    const lines: DemandLineResponseDto[] = (sub.lines || []).map(l => ({
+    const lines: DemandLineResponseDto[] = (sub.lines || []).map((l) => ({
       id: l.id,
       submissionId: l.submissionId,
       fertilizerType: l.fertilizerType,

@@ -10,7 +10,9 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
+  MinLength,
   ValidateIf,
   ValidateNested
 } from 'class-validator';
@@ -45,7 +47,8 @@ export class ReviewDemandSubmissionDto {
   @ApiProperty({
     example: 'APPROVE',
     enum: ['APPROVE', 'PARTIAL_APPROVE', 'REQUEST_REVISION', 'REJECT'],
-    description: 'Decision for this seasonal demand submission. PARTIAL_APPROVE approves the lines marked APPROVE and returns the others (lines[].decision)'
+    description:
+      'Decision for this seasonal demand submission. PARTIAL_APPROVE approves the lines marked APPROVE and returns the others (lines[].decision)'
   })
   @IsEnum(['APPROVE', 'PARTIAL_APPROVE', 'REQUEST_REVISION', 'REJECT'])
   action: 'APPROVE' | 'PARTIAL_APPROVE' | 'REQUEST_REVISION' | 'REJECT';
@@ -229,4 +232,28 @@ export class KebeleDemandMetricsDto {
 
   @ApiProperty({ description: 'Total approved fertilizer quantity in quintals', example: 1280.0 })
   totalApprovedQtl: number;
+}
+
+export class ReopenDemandDto {
+  @ApiProperty({
+    type: [String],
+    example: ['SUB-MEHER-2026-FARM-2026-04821'],
+    description: 'Kebele-approved requests not yet submitted to the woreda'
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  submissionIds: string[];
+
+  @ApiProperty({ example: 'Woreda returned the package: Urea above the recommended rate', minLength: 5 })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(1000)
+  comments: string;
+}
+
+export class ReopenDemandResultDto {
+  @ApiProperty({ type: [String], description: 'The requests now pending kebele review again' })
+  reopened: string[];
 }

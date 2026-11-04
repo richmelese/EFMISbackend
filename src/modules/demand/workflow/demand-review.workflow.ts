@@ -36,6 +36,14 @@ export const FARMER_DEMAND_REVIEW_WORKFLOW: WorkflowDefinition = {
       permission: 'farmers:update'
     },
     {
+      action: 'REOPEN',
+      from: ['KEBELE_APPROVED'],
+      to: 'PENDING_KEBELE_REVIEW',
+      permission: 'kebele:review',
+      commentsRequired: true,
+      reopens: true
+    },
+    {
       action: 'REJECT',
       from: ['PENDING_KEBELE_REVIEW', 'REVISION_REQUESTED'],
       to: 'REJECTED',
@@ -43,5 +51,5 @@ export const FARMER_DEMAND_REVIEW_WORKFLOW: WorkflowDefinition = {
       commentsRequired: true
     }
   ],
-  deadlineHours: { PENDING_KEBELE_REVIEW: 168 } // 7-day review SLA
+  deadlineHours: { PENDING_KEBELE_REVIEW: 168 }
 };
