@@ -216,7 +216,7 @@ export class DemandPackagesService implements OnModuleInit {
   // ------------------------------------------------------------------ submission
 
   /** The kebele officer submits the OPEN package with their PIN (snapshot, signature, review case at the woreda). */
-  async submit(user: AuthUser, id: string, pin: string, ctx: RequestContext = {}): Promise<DemandPackageDto> {
+  async submit(user: AuthUser, id: string, credential: { pin?: string; password?: string }, ctx: RequestContext = {}): Promise<DemandPackageDto> {
     return this.ds.transaction(async m => {
       const pkg = await m.getRepository(DemandPackage).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!pkg) throw Errors.notFound('Demand package');
@@ -226,7 +226,7 @@ export class DemandPackagesService implements OnModuleInit {
       const members = await this.pendingMembers(pkg.adminUnitId, pkg.seasonId, m);
       if (!members.length) throw Errors.conflict('The package has no approved requests to submit');
       const lines = sumLines(members);
-      const signature = await this.signatures.sign(user, { pin }, 'DEMAND_PACKAGE', pkg.id, {
+      const signature = await this.signatures.sign(user, credential, 'DEMAND_PACKAGE', pkg.id, {
         packageId: pkg.id, revision: pkg.revision, submissionIds: members.map(x => x.submissionId), lines
       }, m);
       await this.recordSubmission(pkg, members, lines, { by: user, signatureId: signature.id }, m);
@@ -343,7 +343,7 @@ export class DemandPackagesService implements OnModuleInit {
       unitId: reviewer.id,
       title: `${unit.name} demand package received`,
       message: `${unit.name} ${how}: revision ${pkg.revision}, ${what}, ${pkg.totalApprovedQtl} qtl.`,
-      link: `/reviews/${level.toLowerCase()}`,
+      link: level === 'REGION' ? '/regional' : `/reviews/woreda-zone?level=${level.toLowerCase()}`,
       channels: ['IN_APP', 'EMAIL']
     }, m);
   }

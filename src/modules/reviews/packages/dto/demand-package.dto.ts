@@ -15,10 +15,17 @@ export class CurrentKebelePackageQueryDto {
 }
 
 export class SubmitPackageDto {
-  @ApiProperty({ example: '1234', description: 'Electronic signature PIN of the kebele officer' })
+  @ApiPropertyOptional({ example: '1234', description: 'Electronic signature PIN of the kebele officer' })
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  pin: string;
+  pin?: string;
+
+  @ApiPropertyOptional({ description: 'Account password, instead of the PIN' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  password?: string;
 }
 
 export class DemandPackageLineDto {

@@ -158,7 +158,10 @@ export class AreaReviewService {
       }
       const comments = dto.comments?.trim() || null;
       if (['RETURN', 'PARTIAL_APPROVE', 'HOLD', 'DISPUTE'].includes(action) && !comments) throw Errors.badRequest(`Comments are required for ${action}`);
-      if ((action === 'APPROVE' || action === 'PARTIAL_APPROVE') && !dto.pin) throw Errors.badRequest('Approval requires an electronic signature PIN');
+      if ((action === 'APPROVE' || action === 'PARTIAL_APPROVE') && !dto.pin && !dto.password) {
+        throw Errors.badRequest('Approval requires an electronic signature: PIN (or account password)');
+      }
+      const credential = { pin: dto.pin, password: dto.password };
 
       const members = (await this.packages.childPackages(pkg.id, m)).filter(c => !c.released);
       const plan = this.planDecision(action, dto, members, paused);
@@ -168,7 +171,7 @@ export class AreaReviewService {
       for (const step of plan) {
         const child = byId.get(step.packageId)!;
         if (!child.workflowCaseId) throw Errors.conflict(`${child.id} has no review case`);
-        await this.workflow.act(user, child.workflowCaseId, step.action, { pin: dto.pin, comments: step.comments }, ctx, m);
+        await this.workflow.act(user, child.workflowCaseId, step.action, { ...credential, comments: step.comments }, ctx, m);
         if (step.action === 'RETURN' && child.unitType === 'WOREDA') await this.reopenForWoreda(user, child, step.comments!, m);
         await this.tellOwner(child, step.action, step.comments, pkg, m);
       }
@@ -183,7 +186,7 @@ export class AreaReviewService {
         packageId: pkg.id, level, comments, members: plan.map(p => ({ packageId: p.packageId, action: p.action }))
       }, { ...ctx, unitId: pkg.adminUnitId }, m);
 
-      const forwarded = action === 'APPROVE' || action === 'PARTIAL_APPROVE' ? await this.forwardIfComplete(user, pkg, dto.pin!, ctx, m) : false;
+      const forwarded = action === 'APPROVE' || action === 'PARTIAL_APPROVE' ? await this.forwardIfComplete(user, pkg, credential, ctx, m) : false;
       return { forwarded, package: await this.detailOf(user, pkg, m) };
     });
   }
@@ -218,7 +221,9 @@ export class AreaReviewService {
    * Decision P3: the reviewer's package goes to the next level once every member is approved — a returned member only
    * counts once a later revision of the same unit is in the package (and approved). Signed with the approver's PIN.
    */
-  private async forwardIfComplete(user: AuthUser, pkg: DemandPackage, pin: string, ctx: RequestContext, m: EntityManager): Promise<boolean> {
+  private async forwardIfComplete(
+    user: AuthUser, pkg: DemandPackage, credential: { pin?: string; password?: string }, ctx: RequestContext, m: EntityManager
+  ): Promise<boolean> {
     const members = (await this.packages.childPackages(pkg.id, m)).filter(c => !c.released);
     if (members.some(c => WAITING.includes(c.status as PackageStatus))) return false;
     const unresolved = members.filter(c => c.status === 'RETURNED' && !members.some(o => o.adminUnitId === c.adminUnitId && o.revision > c.revision));
@@ -234,7 +239,7 @@ export class AreaReviewService {
     }
     pkg.memberCount = approved.length;
     pkg.totalApprovedQtl = roundTo(approved.reduce((s, c) => s + c.finalQtl, 0), 2);
-    const signature = await this.signatures.sign(user, { pin }, 'DEMAND_PACKAGE', pkg.id, {
+    const signature = await this.signatures.sign(user, credential, 'DEMAND_PACKAGE', pkg.id, {
       packageId: pkg.id, revision: pkg.revision, memberPackageIds: approved.map(c => c.packageId), lines
     }, m);
     await this.packages.submitToReviewer(pkg, { by: user, signatureId: signature.id }, m);

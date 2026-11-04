@@ -20438,11 +20438,12 @@
             "type": "string",
             "example": "1234",
             "description": "Electronic signature PIN of the kebele officer"
+          },
+          "password": {
+            "type": "string",
+            "description": "Account password, instead of the PIN"
           }
-        },
-        "required": [
-          "pin"
-        ]
+        }
       },
       "DecisionMemberDto": {
         "type": "object",
@@ -20491,6 +20492,10 @@
             "type": "string",
             "example": "1234",
             "description": "Electronic signature PIN (APPROVE, PARTIAL_APPROVE)"
+          },
+          "password": {
+            "type": "string",
+            "description": "Account password, instead of the PIN"
           },
           "comments": {
             "type": "string",

@@ -86,7 +86,7 @@ describe('Demand packages: kebele submission (e2e)', () => {
   });
 
   it('submission needs the officer PIN', async () => {
-    expect((await api('post', `/reviews/packages/${R1}/submit`, 'WONJI').send({})).status).toBe(422); // validation: pin is required
+    expect((await api('post', `/reviews/packages/${R1}/submit`, 'WONJI').send({})).status).toBe(400); // a PIN or the account password is required
     expect((await api('post', `/reviews/packages/${R1}/submit`, 'WONJI').send({ pin: '0000' })).status).toBe(401);
     expect((await ds.query(`SELECT status FROM demand_packages WHERE id = $1`, [R1]))[0].status).toBe('OPEN');
   });

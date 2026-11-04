@@ -60,7 +60,7 @@ export class DemandPackagesController {
   @ApiOperation({ summary: 'Submit an open kebele package to the woreda, signed with the officer PIN' })
   @ApiOkResponse({ type: DemandPackageDto })
   submit(@Param('id') id: string, @Body() dto: SubmitPackageDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
-    return this.packages.submit(user, id, dto.pin, ctx);
+    return this.packages.submit(user, id, { pin: dto.pin, password: dto.password }, ctx);
   }
 
   @Post(':id/decision')

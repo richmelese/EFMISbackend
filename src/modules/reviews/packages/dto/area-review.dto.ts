@@ -87,6 +87,11 @@ export class PackageDecisionDto {
   @IsString()
   pin?: string;
 
+  @ApiPropertyOptional({ description: 'Account password, instead of the PIN' })
+  @IsOptional()
+  @IsString()
+  password?: string;
+
   @ApiPropertyOptional({ example: 'Figures checked against last season', description: 'Required for RETURN, PARTIAL_APPROVE, HOLD and DISPUTE' })
   @IsOptional()
   @IsString()
