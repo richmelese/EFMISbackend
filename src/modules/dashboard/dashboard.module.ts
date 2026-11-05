@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NationalModule } from '../national/national.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { Region } from '../admin-units/entities/region.entity';
@@ -14,6 +15,7 @@ import { DashboardController } from './dashboard.controller';
   imports: [
     TypeOrmModule.forFeature([Farmer, Region, DemandDocument, QuotaAllocation, QuotaLetter, QuotaAdjustmentRequest, PurchaseOrder]),
     FarmersModule,
+    NationalModule,
     IntegrationsModule,
     LogisticsDashboardModule
   ],

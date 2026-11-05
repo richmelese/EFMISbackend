@@ -15,7 +15,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { CommentsService } from '../comments/comments.service';
 import { SettingsService } from '../settings/settings.service';
 import { AggregationService } from '../aggregation/aggregation.service';
-import { CarryOverUpdate, NationalFiguresService } from '../aggregation/national-figures.service';
+import { CarryOverUpdate, NationalFiguresService } from './national-figures.service';
 import { CreateActionItemDto, CreateFtwgSessionDto } from './dto/national.dto';
 
 const DOC_NUMBER_LOCK = 4_242_013;

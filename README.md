@@ -17,6 +17,10 @@ npm run start:dev      # http://localhost:4000/api   — migrations + seed run a
 ```
 
 - **Swagger UI:** http://localhost:4000/api/docs. Every endpoint is listed with its request DTO; click *Authorize* and paste a token.
+- **API reference:** `docs/API_REFERENCE.html` (open it in a browser): every endpoint grouped by workflow stage, with
+  its permissions and source file. Generated from `openapi.json` and the controllers: run `npm run api:docs` after
+  changing endpoints (`npm run build` first, so `openapi.json` is current); CI fails while it is stale. New modules
+  need a title and intro in `docs/api-modules.json`.
 - **Health check:** `GET /api/health`.
 - **Redis is optional in development.** Leave `REDIS_URL` empty and queue jobs run inline, with an in-memory cache.
 

@@ -15,7 +15,7 @@ import { SignaturesService } from '../signatures/signatures.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
 import { AggregationService } from '../aggregation/aggregation.service';
-import { NationalFiguresService } from '../aggregation/national-figures.service';
+import { NationalFiguresService } from '../national/national-figures.service';
 import { CreateLettersDto, CreateProcurementRequestDto, ProcurementStatusDto } from './dto/quota.dto';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);

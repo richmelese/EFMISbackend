@@ -6,7 +6,7 @@ import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import { roundTo } from '../../../common/utils/decimal';
 import { nowStamp } from '../../../common/utils/helpers';
 import { exportRowCount, renderTableExport, TABLE_EXPORT_TYPES, type ExportDocument, type TableExportFormat } from '../../../common/utils/table-export';
-import { DEMAND_DEFINITIONS } from '../../aggregation/drilldown.service';
+import { DEMAND_DEFINITIONS } from '../../../common/constants/demand-definitions';
 import { Errors } from '../../../common/utils/errors';
 import { assertInScope, inScope, scopeCondition } from '../../../common/utils/scope';
 import { AdminUnitsService } from '../../admin-units/admin-units.service';

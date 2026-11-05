@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
-import { CarryOverFacility, CarryOverStock } from '../national/entities/carry-over.entities';
+import { CarryOverFacility, CarryOverStock } from './entities/carry-over.entities';
 import { AuthUser } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { round, stamp } from '../../common/utils/helpers';
-import { AggregationService } from './aggregation.service';
+import { AggregationService } from '../aggregation/aggregation.service';
 
 export interface CarryOverUpdate {
   stockMT?: number;

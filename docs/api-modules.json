@@ -1,0 +1,35 @@
+[
+  { "id": "health", "group": "Platform", "title": "Health", "intro": "Is the server alive? Used by Docker and load balancers." },
+  { "id": "auth", "group": "Platform", "title": "Login & session", "intro": "Sign in with a password, an OTP or a one-click demo persona, the MFA step, your sessions and your own profile, password and e-signature PIN." },
+  { "id": "users", "group": "Platform", "title": "Users & roles", "intro": "Manage user accounts, roles and what each role is allowed to do." },
+  { "id": "admin-units", "group": "Platform", "title": "Administrative units", "intro": "The country's unit tree (region → zone → woreda → kebele, plus unions, PCs, city administrations and special woredas): browse your subtree, create, edit, move, deactivate and import." },
+  { "id": "seasons", "group": "Platform", "title": "Seasons", "intro": "Production seasons (Meher, Belg) and the current one that new records default to." },
+  { "id": "workflow", "group": "Platform", "title": "Workflow", "intro": "The shared approval engine: cases, the actions a user may take now (permission, scope and e-signature checked) and approval history." },
+  { "id": "settings", "group": "Platform", "title": "Settings", "intro": "System-wide configurable values such as thresholds and weights." },
+  { "id": "audit", "group": "Platform", "title": "Audit trail", "intro": "Tamper-evident log of who did what, with hash-chain verification, statistics and exports." },
+  { "id": "notifications", "group": "Platform", "title": "Notifications", "intro": "The bell icon: your messages and marking them read." },
+  { "id": "alerts", "group": "Platform", "title": "Alerts", "intro": "Problems that need attention (delays, shortages, SLA breaches), with acknowledge, assign, resolve and close steps." },
+  { "id": "scheduler", "group": "Platform", "title": "Scheduler", "intro": "Trigger the timed background jobs by hand." },
+  { "id": "dashboard", "group": "Platform", "title": "Dashboard & app data", "intro": "Start-up data for the frontend, the overview dashboard and the assistant." },
+
+  { "id": "farmers", "group": "Fertilizer demand → quota", "title": "1 · Farmer registration", "intro": "Development agents register farmers and their farms, verify identity and land (Fayda, NRLAIS), upload documents and reconcile registry changes. Works offline with batch sync." },
+  { "id": "demand", "group": "Fertilizer demand → quota", "title": "2 · Seasonal demand", "intro": "Each farmer's fertilizer request per season: create, edit, clone from a previous season, agronomic recommendation, demand history and SLA escalation." },
+  { "id": "reviews", "group": "Fertilizer demand → quota", "title": "3 · Kebele, woreda & zone review", "intro": "The kebele reviews farmer requests (single or bulk, signed with a PIN) and submits its package; woreda and zone officers approve, return, adjust and comment on packages." },
+  { "id": "aggregation", "group": "Fertilizer demand → quota", "title": "4 · Demand totals", "intro": "Approved demand added up the hierarchy (national → region → zone → woreda → kebele → farmer) from the demand totals, with drill-down, reconciliation and export." },
+  { "id": "regional", "group": "Fertilizer demand → quota", "title": "5 · Regional", "intro": "The region checks the soil data, analyses trends and submits its package to the Ministry." },
+  { "id": "national", "group": "Fertilizer demand → quota", "title": "6 · National", "intro": "The Ministry reviews national demand, subtracts carry-over stock, runs FTWG sessions and signs the official document." },
+  { "id": "quota", "group": "Fertilizer demand → quota", "title": "7 · Quota allocation", "intro": "Splits the available fertilizer between regions and passes it down to cooperatives. Also handles adjustment requests, allocation letters and purchase requests." },
+  { "id": "ussd", "group": "Fertilizer demand → quota", "title": "USSD", "intro": "The *804# phone menu that rural storekeepers use on basic phones." },
+
+  { "id": "logistics/dashboard", "group": "Logistics", "title": "Logistics overview", "intro": "Control-tower figures for the logistics screens." },
+  { "id": "logistics/fleet", "group": "Logistics", "title": "Fleet", "intro": "Trucks, vehicle types and GPS devices: register, assign, change status and retire." },
+  { "id": "logistics/drivers", "group": "Logistics", "title": "Drivers", "intro": "Driver records, documents and their verification, availability, eligibility, suspension and trip history." },
+  { "id": "logistics/routing", "group": "Logistics", "title": "Routes & geofences", "intro": "Planned routes with milestones, distance and time estimates, geofences and their entry / exit events, trip ETAs." },
+  { "id": "logistics/shipments", "group": "Logistics", "title": "Shipments & trips", "intro": "Shipments from planning to delivery: trips, assignment, checklist, loading, dispatch, arrival, unloading, proof of delivery, custody scans and security incidents." },
+  { "id": "logistics/tracking", "group": "Logistics", "title": "Live tracking", "intro": "Live truck positions and the GPS (Traccar) feed." },
+  { "id": "logistics/warehouses", "group": "Logistics", "title": "Warehouses & stock", "intro": "Warehouses, products, lots with quality checks, stock movements and discrepancies." },
+  { "id": "logistics/jobs", "group": "Logistics", "title": "Background jobs", "intro": "Failed background jobs and retrying them." },
+
+  { "id": "integrations", "group": "Integrations & reports", "title": "Integrations", "intro": "Data from partner institutions (procurement, quality labs, logistics, finance) and identity checks with Fayda, NRLAIS and NSIS." },
+  { "id": "reports", "group": "Integrations & reports", "title": "Daily port-dispatch reports", "intro": "The national daily summary per report date (Ethiopian calendar) and the regional vessel-lot dispatch sheets with union quotas, loads and waybills; CSV export." }
+]

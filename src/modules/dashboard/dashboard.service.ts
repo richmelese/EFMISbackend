@@ -13,7 +13,7 @@ import { SettingsService } from '../settings/settings.service';
 import { UsersService } from '../users/users.service';
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { AggregationService } from '../aggregation/aggregation.service';
-import { NationalFiguresService } from '../aggregation/national-figures.service';
+import { NationalFiguresService } from '../national/national-figures.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';

@@ -28,6 +28,8 @@
     "postbuild": "node dist/openapi-export.js",
     "openapi:export": "node dist/openapi-export.js",
     "openapi:check": "node scripts/openapi-check.mjs",
+    "api:docs": "node scripts/api-docs.mjs",
+    "api:docs:check": "node scripts/api-docs.mjs --check",
     "test": "jest --config jest.config.js"
   },
   "dependencies": {
