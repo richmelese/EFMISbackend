@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { SignatureDto } from '../../../common/dto/signature.dto';
 
 export class SubmitRegionDto extends SignatureDto {
@@ -59,4 +59,40 @@ export class UploadSubmissionDocumentDto {
   @IsNotEmpty()
   @IsString()
   documentType: string;
+}
+
+export class SoilOverlayQueryDto {
+  @ApiPropertyOptional({ example: 'MEHER-2026' })
+  @IsOptional()
+  @IsString()
+  seasonId?: string;
+
+  @ApiPropertyOptional({ example: 'P_DEFICIENCY' })
+  @IsOptional()
+  @IsString()
+  layer?: string;
+
+  @ApiPropertyOptional({ example: 'zone', enum: ['zone', 'woreda'] })
+  @IsOptional()
+  @IsIn(['zone', 'woreda'])
+  level?: 'zone' | 'woreda';
+}
+
+export class TrendsQueryDto {
+  @ApiPropertyOptional({ example: 'UREA' })
+  @IsOptional()
+  @IsString()
+  fertilizerType?: string;
+
+  @ApiPropertyOptional({ example: 'UREA', description: 'Alias for fertilizerType' })
+  @IsOptional()
+  @IsString()
+  type?: string;
+}
+
+export class EvaluateAlertsDto {
+  @ApiPropertyOptional({ example: 'MEHER-2026' })
+  @IsOptional()
+  @IsString()
+  seasonId?: string;
 }

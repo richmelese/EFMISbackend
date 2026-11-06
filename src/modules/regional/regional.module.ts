@@ -17,6 +17,8 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { SeasonsModule } from '../seasons/seasons.module';
 import { RegionalController } from './regional.controller';
 import { RegionalService } from './regional.service';
+import { RegionalAnalysisService } from './analysis/regional-analysis.service';
+import { RegionalAlertsService } from './analysis/regional-alerts.service';
 import { REGIONAL_SUBMISSION_WORKFLOW } from './regional-submission.workflow';
 
 @Module({
@@ -35,8 +37,8 @@ import { REGIONAL_SUBMISSION_WORKFLOW } from './regional-submission.workflow';
     SeasonsModule
   ],
   controllers: [RegionalController],
-  providers: [RegionalService],
-  exports: [RegionalService]
+  providers: [RegionalService, RegionalAnalysisService, RegionalAlertsService],
+  exports: [RegionalService, RegionalAnalysisService, RegionalAlertsService]
 })
 export class RegionalModule implements OnModuleInit {
   constructor(private readonly workflowRegistry: WorkflowRegistry) {}

@@ -10,26 +10,36 @@ import {
   UseInterceptors
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { NSIS_LAYERS } from '../external/external.service';
 import {
   ManualFallbackDto,
   PrepareSubmissionDto,
+  EvaluateAlertsDto,
   ReturnSubmissionDto,
   SendForApprovalDto,
+  SoilOverlayQueryDto,
+  TrendsQueryDto,
   SubmitRegionDto,
   UploadSubmissionDocumentDto,
   WithdrawSubmissionDto
 } from './dto/regional.dto';
+import { EvaluateAlertsResultDto, RegionalTrendsDto, SoilOverlayDto } from './dto/regional-analysis.dto';
 import { RegionalService } from './regional.service';
+import { OVERLAY_LAYERS, RegionalAnalysisService } from './analysis/regional-analysis.service';
+import { RegionalAlertsService } from './analysis/regional-alerts.service';
 
 @ApiTags('Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)')
 @ApiBearerAuth()
 @Controller('regions')
 export class RegionalController {
-  constructor(private readonly regional: RegionalService) {}
+  constructor(
+    private readonly regional: RegionalService,
+    private readonly analytics: RegionalAnalysisService,
+    private readonly regionalAlerts: RegionalAlertsService
+  ) {}
 
   @Get()
   @RequirePermissions('aggregation:read', 'users:manage')
@@ -58,6 +68,34 @@ export class RegionalController {
   @ApiOperation({ summary: 'Historical trends, zone hotspots and risk assessment' })
   analysis(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.regional.analysis(id, user);
+  }
+
+  @Get(':id/soil-overlay')
+  @ApiOkResponse({ type: SoilOverlayDto })
+  @RequirePermissions('region:analyze')
+  @ApiQuery({ name: 'layer', required: false, enum: OVERLAY_LAYERS })
+  @ApiOperation({ summary: 'Approved demand vs NSIS soil need per zone or woreda: difference %, suggestion, confidence, hotspots (REQ-1.3-002)' })
+  async soilOverlay(@Param('id') id: string, @Query() q: SoilOverlayQueryDto, @CurrentUser() user: AuthUser) {
+    const region = await this.regional.regionRow(id, user);
+    return this.analytics.soilOverlay(region, await this.regional.seasonOf(q.seasonId), q.layer, q.level);
+  }
+
+  @Get(':id/trends')
+  @ApiOkResponse({ type: RegionalTrendsDto })
+  @RequirePermissions('region:analyze')
+  @ApiOperation({ summary: 'Approved demand per season and fertilizer type for the region and its zones (REQ-1.2-005)' })
+  async trends(@Param('id') id: string, @Query() q: TrendsQueryDto, @CurrentUser() user: AuthUser) {
+    return this.analytics.trends(await this.regional.regionRow(id, user), q.type ?? q.fertilizerType);
+  }
+
+  @Post(':id/alerts/evaluate')
+  @HttpCode(200)
+  @ApiOkResponse({ type: EvaluateAlertsResultDto })
+  @RequirePermissions('region:analyze')
+  @ApiOperation({ summary: 'Run the expert alert rules now (anomaly, pending approval, soil mismatch, discrepancy); also runs hourly (REQ-1.2-006)' })
+  async evaluateAlerts(@Param('id') id: string, @Body() dto: EvaluateAlertsDto, @CurrentUser() user: AuthUser) {
+    const region = await this.regional.regionRow(id, user, true);
+    return this.regionalAlerts.evaluate(region, await this.regional.seasonOf(dto.seasonId));
   }
 
   @Get(':id/pre-submission-check')

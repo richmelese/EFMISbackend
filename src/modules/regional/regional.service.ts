@@ -72,7 +72,7 @@ export class RegionalService {
     private readonly seasons: SeasonsService
   ) {}
 
-  private async regionRow(id: string, user: AuthUser, act = false): Promise<AdminUnit> {
+  async regionRow(id: string, user: AuthUser, act = false): Promise<AdminUnit> {
     const r = await this.adminUnits.byId(id);
     if (!r || r.type !== 'REGION') throw Errors.notFound('Region');
     const unit = await this.adminUnits.unitRef(r.id);
@@ -81,7 +81,7 @@ export class RegionalService {
     return r;
   }
 
-  private async seasonOf(seasonId?: string): Promise<string> {
+  async seasonOf(seasonId?: string): Promise<string> {
     if (seasonId) return (await this.seasons.byId(seasonId)).id;
     const current = await this.seasons.current();
     if (!current) throw Errors.badRequest('No current season; pass seasonId');

@@ -633,6 +633,17 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       outOfScope(await api('get', '/regions/REG-OROMIA/analysis', 'AMHARA'));
       expect((await api('get', '/regions/REG-OROMIA/analysis', 'ZONE')).status).toBe(200);
     },
+    'GET /api/regions/{id}/soil-overlay': async () => {
+      outOfScope(await api('get', '/regions/REG-OROMIA/soil-overlay', 'AMHARA'));
+      expect((await api('get', '/regions/REG-OROMIA/soil-overlay', 'ZONE')).status).toBe(200);
+    },
+    'GET /api/regions/{id}/trends': async () => {
+      outOfScope(await api('get', '/regions/REG-OROMIA/trends', 'AMHARA'));
+      expect((await api('get', '/regions/REG-OROMIA/trends', 'ZONE')).status).toBe(200);
+    },
+    'POST /api/regions/{id}/alerts/evaluate': async () => {
+      outOfScope(await api('post', '/regions/REG-OROMIA/alerts/evaluate', 'AMHARA').send({}));
+    },
     'GET /api/regions/{id}/pre-submission-check': async () => {
       outOfScope(await api('get', '/regions/REG-OROMIA/pre-submission-check', 'AMHARA'));
       expect((await api('get', '/regions/REG-OROMIA/pre-submission-check', 'OROMIA')).status).toBe(200);

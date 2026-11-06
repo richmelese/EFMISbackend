@@ -5986,6 +5986,184 @@
         ]
       }
     },
+    "/api/regions/{id}/soil-overlay": {
+      "get": {
+        "operationId": "RegionalController_soilOverlay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "layer",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "N_DEFICIENCY",
+                "P_DEFICIENCY",
+                "S_DEFICIENCY",
+                "B_DEFICIENCY",
+                "ZN_DEFICIENCY",
+                "K_DEFICIENCY",
+                "SOIL_PH",
+                "DROUGHT_RISK",
+                "DEMAND_VS_SOIL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "zone",
+              "type": "string",
+              "enum": [
+                "zone",
+                "woreda"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoilOverlayDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approved demand vs NSIS soil need per zone or woreda: difference %, suggestion, confidence, hotspots (REQ-1.3-002)",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/trends": {
+      "get": {
+        "operationId": "RegionalController_trends",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fertilizerType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "UREA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Alias for fertilizerType",
+            "schema": {
+              "example": "UREA",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalTrendsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approved demand per season and fertilizer type for the region and its zones (REQ-1.2-005)",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/alerts/evaluate": {
+      "post": {
+        "operationId": "RegionalController_evaluateAlerts",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateAlertsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluateAlertsResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run the expert alert rules now (anomaly, pending approval, soil mismatch, discrepancy); also runs hourly (REQ-1.2-006)",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
     "/api/regions/{id}/pre-submission-check": {
       "get": {
         "operationId": "RegionalController_preSubmissionCheck",
@@ -21295,6 +21473,389 @@
           "parentId",
           "mentions",
           "message"
+        ]
+      },
+      "RefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "OverlayTypeDto": {
+        "type": "object",
+        "properties": {
+          "demandQtl": {
+            "type": "number"
+          },
+          "needQtl": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "demandQtl",
+          "needQtl"
+        ]
+      },
+      "OverlayUnitDto": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "demandQtl": {
+            "type": "number",
+            "description": "Approved demand (quintals)"
+          },
+          "farmAreaHa": {
+            "type": "number",
+            "description": "Registered area of the farmers whose demand the region approved"
+          },
+          "demandKgPerHa": {
+            "type": "number",
+            "nullable": true
+          },
+          "soilNeedQtl": {
+            "type": "number",
+            "nullable": true,
+            "description": "Recommended NPSB + urea rates x farm area; null when NSIS has no data for the unit"
+          },
+          "soilNeedKgPerHa": {
+            "type": "number",
+            "nullable": true
+          },
+          "differencePct": {
+            "type": "number",
+            "nullable": true,
+            "description": "(demand - need) / need, in %"
+          },
+          "flagged": {
+            "type": "boolean",
+            "description": "Beyond ±30 %"
+          },
+          "suggestion": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "INCREASE",
+              "DECREASE",
+              "MAINTAIN"
+            ]
+          },
+          "basis": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "HIGH",
+              "LOW",
+              "MEDIUM"
+            ]
+          },
+          "hotspot": {
+            "type": "boolean",
+            "description": "Demand above the soil-based need on low-fertility soil"
+          },
+          "layerValue": {
+            "type": "number",
+            "nullable": true
+          },
+          "droughtRisk": {
+            "type": "string",
+            "nullable": true
+          },
+          "soilSource": {
+            "type": "string",
+            "nullable": true
+          },
+          "soilUpdated": {
+            "type": "string",
+            "nullable": true
+          },
+          "dataVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "byType": {
+            "type": "object",
+            "properties": {
+              "NPSB": {
+                "$ref": "#/components/schemas/OverlayTypeDto"
+              },
+              "UREA": {
+                "$ref": "#/components/schemas/OverlayTypeDto"
+              }
+            },
+            "required": [
+              "NPSB",
+              "UREA"
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "name",
+          "parentId",
+          "demandQtl",
+          "farmAreaHa",
+          "demandKgPerHa",
+          "soilNeedQtl",
+          "soilNeedKgPerHa",
+          "differencePct",
+          "flagged",
+          "suggestion",
+          "basis",
+          "confidence",
+          "hotspot",
+          "layerValue",
+          "droughtRisk",
+          "soilSource",
+          "soilUpdated",
+          "dataVersion",
+          "byType"
+        ]
+      },
+      "SoilOverlayDto": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "$ref": "#/components/schemas/RefDto"
+          },
+          "seasonId": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "woreda",
+              "zone"
+            ]
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverlayUnitDto"
+            }
+          },
+          "ranking": {
+            "description": "Unit ids, largest absolute difference first (the table shown instead of the map)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missingSoilUnits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fallback": {
+            "type": "boolean",
+            "description": "No unit has soil data: only the demand table is available"
+          },
+          "notice": {
+            "type": "string",
+            "nullable": true,
+            "description": "Set when the soil data is cached or simulated: version and date"
+          }
+        },
+        "required": [
+          "region",
+          "seasonId",
+          "layer",
+          "level",
+          "units",
+          "ranking",
+          "missingSoilUnits",
+          "fallback",
+          "notice"
+        ]
+      },
+      "TrendPointDto": {
+        "type": "object",
+        "properties": {
+          "seasonId": {
+            "type": "string"
+          },
+          "season": {
+            "type": "string"
+          },
+          "demandMT": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "seasonId",
+          "season",
+          "demandMT"
+        ]
+      },
+      "TrendZoneDto": {
+        "type": "object",
+        "properties": {
+          "zoneId": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendPointDto"
+            }
+          }
+        },
+        "required": [
+          "zoneId",
+          "zone",
+          "series"
+        ]
+      },
+      "NotAvailableDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "reason"
+        ]
+      },
+      "RegionalTrendsDto": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "$ref": "#/components/schemas/RefDto"
+          },
+          "fertilizerType": {
+            "type": "string"
+          },
+          "seasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefDto"
+            }
+          },
+          "regionSeries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendPointDto"
+            }
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendZoneDto"
+            }
+          },
+          "uptake": {
+            "$ref": "#/components/schemas/NotAvailableDto"
+          },
+          "repayment": {
+            "$ref": "#/components/schemas/NotAvailableDto"
+          }
+        },
+        "required": [
+          "region",
+          "fertilizerType",
+          "seasons",
+          "regionSeries",
+          "zones",
+          "uptake",
+          "repayment"
+        ]
+      },
+      "EvaluateAlertsDto": {
+        "type": "object",
+        "properties": {
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          }
+        }
+      },
+      "AlertFindingDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "severity",
+          "title"
+        ]
+      },
+      "EvaluateAlertsResultDto": {
+        "type": "object",
+        "properties": {
+          "regionId": {
+            "type": "string"
+          },
+          "seasonId": {
+            "type": "string"
+          },
+          "active": {
+            "type": "number",
+            "description": "Conditions currently true"
+          },
+          "raised": {
+            "type": "number",
+            "description": "Alerts created or reopened by this run"
+          },
+          "resolved": {
+            "type": "number",
+            "description": "Alerts resolved because their condition cleared"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertFindingDto"
+            }
+          }
+        },
+        "required": [
+          "regionId",
+          "seasonId",
+          "active",
+          "raised",
+          "resolved",
+          "findings"
         ]
       },
       "PrepareSubmissionDto": {
