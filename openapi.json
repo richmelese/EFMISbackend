@@ -4767,7 +4767,8 @@
               "enum": [
                 "KEBELE_APPROVED",
                 "WOREDA_APPROVED",
-                "ZONE_APPROVED"
+                "ZONE_APPROVED",
+                "REGION_APPROVED"
               ]
             }
           },
@@ -4882,7 +4883,8 @@
               "enum": [
                 "KEBELE_APPROVED",
                 "WOREDA_APPROVED",
-                "ZONE_APPROVED"
+                "ZONE_APPROVED",
+                "REGION_APPROVED"
               ]
             }
           },
@@ -5299,13 +5301,14 @@
             "name": "level",
             "required": true,
             "in": "query",
-            "description": "woreda: kebele packages under woreda review; zone: woreda packages under zone review",
+            "description": "woreda: kebele packages; zone: woreda packages; region: zone packages",
             "schema": {
               "example": "woreda",
               "type": "string",
               "enum": [
                 "woreda",
-                "zone"
+                "zone",
+                "region"
               ]
             }
           },
@@ -5360,7 +5363,7 @@
             "bearer": []
           }
         ],
-        "summary": "Review queue: the kebele packages (level=woreda) or woreda packages (level=zone) submitted in your area",
+        "summary": "Review queue: the kebele packages (level=woreda), woreda packages (level=zone) or zone packages (level=region) submitted in your area",
         "tags": [
           "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
         ]
@@ -5379,7 +5382,8 @@
               "type": "string",
               "enum": [
                 "woreda",
-                "zone"
+                "zone",
+                "region"
               ]
             }
           },
@@ -5650,7 +5654,7 @@
             "bearer": []
           }
         ],
-        "summary": "Decide on the members of a woreda / zone package: approve, return, partial approval, hold (woreda), dispute (zone), resume",
+        "summary": "Decide on the members of a woreda / zone / region package: approve, return, partial approval, hold (woreda), dispute (zone), resume",
         "tags": [
           "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
         ]
@@ -18931,7 +18935,8 @@
             "enum": [
               "KEBELE_APPROVED",
               "WOREDA_APPROVED",
-              "ZONE_APPROVED"
+              "ZONE_APPROVED",
+              "REGION_APPROVED"
             ],
             "description": "Units: the furthest stage its demand has reached"
           },
@@ -19006,7 +19011,8 @@
             "enum": [
               "KEBELE_APPROVED",
               "WOREDA_APPROVED",
-              "ZONE_APPROVED"
+              "ZONE_APPROVED",
+              "REGION_APPROVED"
             ]
           },
           "fertilizerType": {
@@ -19899,7 +19905,8 @@
             "enum": [
               "KEBELE",
               "WOREDA",
-              "ZONE"
+              "ZONE",
+              "REGION"
             ],
             "example": "KEBELE"
           },
@@ -20122,7 +20129,8 @@
             "enum": [
               "KEBELE",
               "WOREDA",
-              "ZONE"
+              "ZONE",
+              "REGION"
             ],
             "example": "KEBELE"
           },
@@ -20393,7 +20401,8 @@
             "enum": [
               "KEBELE",
               "WOREDA",
-              "ZONE"
+              "ZONE",
+              "REGION"
             ],
             "example": "KEBELE"
           },

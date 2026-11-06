@@ -1,7 +1,7 @@
 import { Column, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { NUMERIC } from '../../../common/utils/decimal';
 
-export const TOTAL_STAGES = ['KEBELE_APPROVED', 'WOREDA_APPROVED', 'ZONE_APPROVED'] as const;
+export const TOTAL_STAGES = ['KEBELE_APPROVED', 'WOREDA_APPROVED', 'ZONE_APPROVED', 'REGION_APPROVED'] as const;
 export type TotalStage = (typeof TOTAL_STAGES)[number];
 
 /** Fertilizer type of the row holding a unit's total over every type (with the distinct farmer count). */

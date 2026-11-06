@@ -3,7 +3,7 @@ import { NUMERIC } from '../../../../common/utils/decimal';
 import { AdminUnit } from '../../../admin-units/entities/admin-unit.entity';
 import { Season } from '../../../seasons/entities/season.entity';
 
-export const PACKAGE_UNIT_TYPES = ['KEBELE', 'WOREDA', 'ZONE'] as const;
+export const PACKAGE_UNIT_TYPES = ['KEBELE', 'WOREDA', 'ZONE', 'REGION'] as const;
 export type PackageUnitType = (typeof PACKAGE_UNIT_TYPES)[number];
 
 /**

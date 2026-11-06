@@ -52,7 +52,7 @@ export const ZONE_PACKAGE_REVIEW_WORKFLOW: WorkflowDefinition = {
   shape: "RECORD",
   entityType: "DEMAND_PACKAGE",
   initialStatus: "SUBMITTED",
-  terminal: ["APPROVED", "RETURNED"],
+  terminal: ["RETURNED"],
   notifyChannels: [],
   transitions: [
     {
@@ -82,6 +82,13 @@ export const ZONE_PACKAGE_REVIEW_WORKFLOW: WorkflowDefinition = {
       to: "SUBMITTED",
       permission: "zone:review",
     },
+    {
+      action: "REOPEN",
+      from: ["APPROVED"],
+      to: "SUBMITTED",
+      permission: "region:review",
+      commentsRequired: true,
+    },
   ],
   deadlineHours: { SUBMITTED: 120 },
 };
@@ -91,9 +98,25 @@ export const REGION_PACKAGE_REVIEW_WORKFLOW: WorkflowDefinition = {
   shape: "RECORD",
   entityType: "DEMAND_PACKAGE",
   initialStatus: "SUBMITTED",
-  terminal: [],
-  transitions: [],
+  terminal: ["APPROVED", "RETURNED"],
   notifyChannels: [],
+  transitions: [
+    {
+      action: "APPROVE",
+      from: ["SUBMITTED"],
+      to: "APPROVED",
+      permission: "region:approve",
+      signature: true,
+    },
+    {
+      action: "RETURN",
+      from: ["SUBMITTED"],
+      to: "RETURNED",
+      permission: "region:review",
+      commentsRequired: true,
+    },
+  ],
+  deadlineHours: { SUBMITTED: 120 },
 };
 
 export const PACKAGE_REVIEW_WORKFLOWS = [
@@ -116,8 +139,8 @@ export const LEVEL_CONFIG: Record<
   ReviewLevel,
   {
     workflow: WorkflowDefinition;
-    permission: "woreda:review" | "zone:review" | null;
-    packageType: "WOREDA" | "ZONE" | null;
+    permission: "woreda:review" | "zone:review" | "region:review";
+    packageType: "WOREDA" | "ZONE" | "REGION";
     role: string;
   }
 > = {
@@ -135,8 +158,8 @@ export const LEVEL_CONFIG: Record<
   },
   REGION: {
     workflow: REGION_PACKAGE_REVIEW_WORKFLOW,
-    permission: null,
-    packageType: null,
+    permission: "region:review",
+    packageType: "REGION",
     role: "REGION",
   },
 };

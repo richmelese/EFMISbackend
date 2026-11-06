@@ -72,6 +72,7 @@ const PACKAGE_WORKFLOWS = new Set(PACKAGE_REVIEW_WORKFLOWS.map((w) => w.name));
 const KEBELE_APPROVED_LEVEL = 'Kebele Approved';
 const WOREDA_APPROVED_LEVEL = 'Woreda Approved';
 const ZONE_APPROVED_LEVEL = 'Zone Approved';
+const REGION_APPROVED_LEVEL = 'Region Approved';
 
 const SYSTEM_ACTOR = { id: null, name: 'System' };
 
@@ -169,6 +170,36 @@ export class DemandPackagesService implements OnModuleInit {
           tx
         );
       }
+      if (pkg.unitType === 'WOREDA' && (e.fromStatus === 'APPROVED' && e.toStatus === 'SUBMITTED' || e.toStatus === 'RETURNED')) {
+        const kebelePkgs: Array<{ id: string }> = await tx.query(
+          `SELECT k.id FROM demand_package_members wm JOIN demand_packages k ON k.id = wm.child_package_id
+           WHERE wm.package_id = $1`,
+          [pkg.id]
+        );
+        await this.setFarmerLevels(kebelePkgs.map((k) => k.id), WOREDA_APPROVED_LEVEL, tx);
+      }
+      if (pkg.unitType === 'ZONE' && e.toStatus === 'APPROVED') {
+        const kebelePkgs: Array<{ id: string }> = await tx.query(
+          `SELECT k.id FROM demand_package_members zm
+           JOIN demand_packages w ON w.id = zm.child_package_id
+           JOIN demand_package_members wm ON wm.package_id = w.id AND wm.child_package_id IS NOT NULL AND wm.released_at IS NULL
+           JOIN demand_packages k ON k.id = wm.child_package_id
+           WHERE zm.package_id = $1 AND zm.released_at IS NULL`,
+          [pkg.id]
+        );
+        await this.setFarmerLevels(kebelePkgs.map((k) => k.id), REGION_APPROVED_LEVEL, tx);
+      }
+      if (pkg.unitType === 'ZONE' && (e.fromStatus === 'APPROVED' && e.toStatus === 'SUBMITTED' || e.toStatus === 'RETURNED')) {
+        const kebelePkgs: Array<{ id: string }> = await tx.query(
+          `SELECT k.id FROM demand_package_members zm
+           JOIN demand_packages w ON w.id = zm.child_package_id
+           JOIN demand_package_members wm ON wm.package_id = w.id AND wm.child_package_id IS NOT NULL
+           JOIN demand_packages k ON k.id = wm.child_package_id
+           WHERE zm.package_id = $1`,
+          [pkg.id]
+        );
+        await this.setFarmerLevels(kebelePkgs.map((k) => k.id), ZONE_APPROVED_LEVEL, tx);
+      }
       await this.events.publish(
         new DemandPackageStatusChanged(pkg.id, pkg.unitType, pkg.adminUnitId, pkg.seasonId, e.fromStatus, e.toStatus),
         tx
@@ -216,7 +247,7 @@ export class DemandPackagesService implements OnModuleInit {
     });
   }
 
-  async ensureReviewPackage(unitId: string, seasonId: string, unitType: 'WOREDA' | 'ZONE', m: EntityManager): Promise<DemandPackage> {
+  async ensureReviewPackage(unitId: string, seasonId: string, unitType: 'WOREDA' | 'ZONE' | 'REGION', m: EntityManager): Promise<DemandPackage> {
     const repo = m.getRepository(DemandPackage);
     const active = () => repo.findOne({ where: { adminUnitId: unitId, seasonId, status: In(ACTIVE_REVIEW_STATUSES) } });
     const found = await active();

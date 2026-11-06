@@ -46,8 +46,11 @@ describe('demand packages', () => {
 
   it('each review level acts with its own permission only', () => {
     expect(LEVEL_CONFIG.WOREDA.workflow.transitions.filter(t => t.action !== 'REOPEN').every(t => t.permission === 'woreda:review')).toBe(true);
-    expect(LEVEL_CONFIG.ZONE.workflow.transitions.every(t => t.permission === 'zone:review')).toBe(true);
+    expect(LEVEL_CONFIG.ZONE.workflow.transitions.filter(t => t.action !== 'REOPEN').every(t => t.permission === 'zone:review')).toBe(true);
+    expect(LEVEL_CONFIG.REGION.workflow.transitions.find(t => t.action === 'APPROVE')).toMatchObject({ permission: 'region:approve' });
+    expect(LEVEL_CONFIG.REGION.workflow.transitions.find(t => t.action === 'RETURN')).toMatchObject({ permission: 'region:review' });
     expect(LEVEL_CONFIG.WOREDA.workflow.transitions.find(t => t.action === 'REOPEN')).toMatchObject({ from: ['APPROVED'], permission: 'zone:review' });
+    expect(LEVEL_CONFIG.ZONE.workflow.transitions.find(t => t.action === 'REOPEN')).toMatchObject({ from: ['APPROVED'], permission: 'region:review' });
   });
 
   it('special woredas review like woredas, city administrations like zones', () => {

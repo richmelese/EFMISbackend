@@ -43,6 +43,8 @@ export const PERMISSIONS = {
   'aggregation:read': [...FIELD, ...NATIONAL_VIEW, Role.EABC, Role.VIEWER],
   'woreda:review': [Role.WOREDA, Role.ADMIN],
   'zone:review': [Role.ZONE, Role.ADMIN],
+  'region:review': [Role.REGION, Role.ADMIN],
+  'region:approve': [Role.REGION, Role.ADMIN],
   'review:comment': [...FIELD, Role.MOA, Role.FTWG, Role.ADMIN],
   'region:analyze': [Role.REGION, Role.ZONE, ...NATIONAL_VIEW],
   'region:submit': [Role.REGION, Role.ADMIN],

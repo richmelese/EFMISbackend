@@ -14,6 +14,8 @@ export const SEED_USERS = {
   MOA: 'admin.moa@efmis.gov.et',
   OROMIA_REGION: 'boa.oromia@efmis.gov.et',
   AMHARA_REGION: 'boa.amhara@efmis.gov.et',
+  OROMIA_EXPERT: 'expert.oromia@efmis.gov.et',
+  AMHARA_EXPERT: 'expert.amhara@efmis.gov.et',
   EAST_SHEWA_ZONE: 'zone.eshewa@efmis.gov.et',
   ADAMA_WOREDA: 'woreda.adama@efmis.gov.et',
   LUME_WOREDA: 'woreda.lume@efmis.gov.et',

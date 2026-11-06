@@ -63,6 +63,21 @@ const BASE_SQL: Record<TotalStage, { quintals: string; farmers: string }> = {
       JOIN demand_packages k ON k.id = wm.child_package_id AND k.status = 'APPROVED'
       JOIN demand_package_members pm ON pm.package_id = k.id AND pm.submission_id IS NOT NULL
       WHERE w.season_id = $1 AND w.unit_type = 'WOREDA' AND w.status = 'APPROVED' AND ($2::varchar IS NULL OR w.admin_unit_id = $2)`, 'w')
+  },
+  REGION_APPROVED: {
+    quintals: `
+      SELECT z.admin_unit_id AS unit_id, l.fertilizer_type, SUM(l.final_qtl) AS quintals
+      FROM demand_packages z JOIN demand_package_lines l ON l.package_id = z.id
+      WHERE z.season_id = $1 AND z.unit_type = 'ZONE' AND z.status = 'APPROVED' AND ($2::varchar IS NULL OR z.admin_unit_id = $2)
+      GROUP BY GROUPING SETS ((z.admin_unit_id, l.fertilizer_type), (z.admin_unit_id))`,
+    farmers: farmersSql(`
+      FROM demand_packages z
+      JOIN demand_package_members zm ON zm.package_id = z.id AND zm.child_package_id IS NOT NULL AND zm.released_at IS NULL
+      JOIN demand_packages w ON w.id = zm.child_package_id AND w.status = 'APPROVED'
+      JOIN demand_package_members wm ON wm.package_id = w.id AND wm.child_package_id IS NOT NULL AND wm.released_at IS NULL
+      JOIN demand_packages k ON k.id = wm.child_package_id AND k.status = 'APPROVED'
+      JOIN demand_package_members pm ON pm.package_id = k.id AND pm.submission_id IS NOT NULL
+      WHERE z.season_id = $1 AND z.unit_type = 'ZONE' AND z.status = 'APPROVED' AND ($2::varchar IS NULL OR z.admin_unit_id = $2)`, 'z')
   }
 };
 
@@ -84,6 +99,7 @@ export class TotalsService implements OnModuleInit, OnApplicationBootstrap {
     this.events.subscribe(DemandPackageStatusChanged, async (e, m) => {
       if (e.unitType === 'KEBELE') await this.refresh('WOREDA_APPROVED', e.seasonId, e.adminUnitId, m);
       if (e.unitType === 'WOREDA') await this.refresh('ZONE_APPROVED', e.seasonId, e.adminUnitId, m);
+      if (e.unitType === 'ZONE') await this.refresh('REGION_APPROVED', e.seasonId, e.adminUnitId, m);
     });
     this.events.subscribe(FarmerDeleted, async (e, m) => {
       const run = async (tx: EntityManager) => {

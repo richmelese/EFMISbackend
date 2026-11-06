@@ -7,12 +7,12 @@ import { TABLE_EXPORT_FORMATS, type TableExportFormat } from '../../../../common
 import { PACKAGE_STATUSES } from '../entities/demand-package.entity';
 import { DemandPackageDto } from './demand-package.dto';
 
-export const REVIEW_QUEUE_LEVELS = ['woreda', 'zone'] as const;
+export const REVIEW_QUEUE_LEVELS = ['woreda', 'zone', 'region'] as const;
 export const PACKAGE_DECISIONS = ['APPROVE', 'RETURN', 'PARTIAL_APPROVE', 'HOLD', 'RESUME', 'DISPUTE'] as const;
 export type PackageDecision = (typeof PACKAGE_DECISIONS)[number];
 
 export class PackageQueueQueryDto {
-  @ApiProperty({ enum: REVIEW_QUEUE_LEVELS, example: 'woreda', description: 'woreda: kebele packages under woreda review; zone: woreda packages under zone review' })
+  @ApiProperty({ enum: REVIEW_QUEUE_LEVELS, example: 'woreda', description: 'woreda: kebele packages; zone: woreda packages; region: zone packages' })
   @IsIn(REVIEW_QUEUE_LEVELS)
   level: (typeof REVIEW_QUEUE_LEVELS)[number];
 

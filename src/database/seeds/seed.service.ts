@@ -79,8 +79,10 @@ const USERS: Array<[string, string, string, string, string | null, string, strin
   ['U-PMO-01', 'PMO Delivery Unit Analyst', 'delivery@pmo.gov.et', '0911000006', null, 'PMO', "Prime Minister's Office", {}],
   ['U-ECAE-01', 'ECAE Chief Chemist', 'lab@ecae.gov.et', '0911000007', null, 'ECAE', 'ECAE Central Quality Lab', {}],
   ['U-AUD-01', 'Federal Auditor General Office', 'auditor@efmis.gov.et', '0911000008', null, 'AUDITOR', 'Auditor (read-only)', {}],
-  ['U-REG-01', 'Oromia BoA Bureau Head', 'boa.oromia@efmis.gov.et', '0911000009', null, 'REGION', 'Head, Oromia Bureau of Agriculture', { region: 'REG-OROMIA' }],
-  ['U-REG-02', 'Amhara BoA Bureau Head', 'boa.amhara@efmis.gov.et', '0911000010', null, 'REGION', 'Head, Amhara Bureau of Agriculture', { region: 'REG-AMHARA' }],
+  ['U-REG-01', 'Oromia BoA Bureau Head', 'boa.oromia@efmis.gov.et', '0911000009', null, 'REGIONAL_BUREAU_HEAD', 'Head, Oromia Bureau of Agriculture', { region: 'REG-OROMIA' }],
+  ['U-REG-02', 'Amhara BoA Bureau Head', 'boa.amhara@efmis.gov.et', '0911000010', null, 'REGIONAL_BUREAU_HEAD', 'Head, Amhara Bureau of Agriculture', { region: 'REG-AMHARA' }],
+  ['U-REG-EXP-01', 'Oromia Regional Expert', 'expert.oromia@efmis.gov.et', '0911000019', null, 'REGIONAL_EXPERT', 'Oromia Regional Fertilizer & Soil Expert', { region: 'REG-OROMIA' }],
+  ['U-REG-EXP-02', 'Amhara Regional Expert', 'expert.amhara@efmis.gov.et', '0911000020', null, 'REGIONAL_EXPERT', 'Amhara Regional Fertilizer & Soil Expert', { region: 'REG-AMHARA' }],
   ['U-ZON-01', 'East Shewa Zone Director', 'zone.eshewa@efmis.gov.et', '0911000011', null, 'ZONE', 'East Shewa Zonal Agriculture Bureau', { zone: 'ZONE-OR-ESHEWA' }],
   ['U-WOR-01', 'Adama Woreda Agronomist', 'woreda.adama@efmis.gov.et', '0911000012', null, 'WOREDA', 'Adama Woreda Agriculture Office', { woreda: 'WOR-OR-ADAMA' }],
   ['U-WOR-02', 'Lume Woreda Agronomist', 'woreda.lume@efmis.gov.et', '0911000014', null, 'WOREDA', 'Lume Woreda Agriculture Office', { woreda: 'WOR-OR-LUME' }],
@@ -124,6 +126,7 @@ export class SeedService {
 
   async seed(): Promise<void> {
     this.logger.log('Seeding EFMIS master data...');
+    await this.rbac.syncCatalog();
     await this.ds.transaction(async m => {
       await this.seedReference(m);
       const units = await this.seedHierarchy(m);

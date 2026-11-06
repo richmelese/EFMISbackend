@@ -22,15 +22,15 @@ export class DemandPackagesController {
   ) {}
 
   @Get()
-  @RequirePermissions('woreda:review', 'zone:review')
-  @ApiOperation({ summary: 'Review queue: the kebele packages (level=woreda) or woreda packages (level=zone) submitted in your area' })
+  @RequirePermissions('woreda:review', 'zone:review', 'region:review')
+  @ApiOperation({ summary: 'Review queue: the kebele packages (level=woreda), woreda packages (level=zone) or zone packages (level=region) submitted in your area' })
   @ApiOkResponse({ type: PackageQueueItemDto, isArray: true })
   queue(@Query() query: PackageQueueQueryDto, @CurrentUser() user: AuthUser) {
     return this.review.queue(user, query);
   }
 
   @Get('metrics')
-  @RequirePermissions('woreda:review', 'zone:review')
+  @RequirePermissions('woreda:review', 'zone:review', 'region:review')
   @ApiOperation({ summary: 'Review dashboard figures: waiting packages, status counts, approval time per unit, large adjustments' })
   @ApiOkResponse({ type: PackageMetricsDto })
   metrics(@Query() query: PackageMetricsQueryDto, @CurrentUser() user: AuthUser) {
@@ -38,7 +38,7 @@ export class DemandPackagesController {
   }
 
   @Get('kebele/current')
-  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review', 'region:review')
   @ApiOperation({
     summary: "A kebele's demand package for a season: the open one with the approved requests it would submit, or the latest revision"
   })
@@ -48,7 +48,7 @@ export class DemandPackagesController {
   }
 
   @Get(':id')
-  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review', 'region:review')
   @ApiOperation({ summary: 'A package with its members, lines, adjustments, version history, comments and the actions open to you' })
   @ApiOkResponse({ type: PackageDetailDto })
   detail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
@@ -56,7 +56,7 @@ export class DemandPackagesController {
   }
 
   @Get(':id/export')
-  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review', 'region:review')
   @ApiOperation({ summary: 'A package as Excel, CSV or PDF (totals, members, adjustments), with the export details (audited)' })
   @ApiProduces(...Object.values(TABLE_EXPORT_TYPES))
   @ApiOkResponse({ description: 'The file (attachment)', schema: { type: 'string', format: 'binary' } })
@@ -76,15 +76,15 @@ export class DemandPackagesController {
 
   @Post(':id/decision')
   @HttpCode(200)
-  @RequirePermissions('woreda:review', 'zone:review')
-  @ApiOperation({ summary: 'Decide on the members of a woreda / zone package: approve, return, partial approval, hold (woreda), dispute (zone), resume' })
+  @RequirePermissions('woreda:review', 'zone:review', 'region:review')
+  @ApiOperation({ summary: 'Decide on the members of a woreda / zone / region package: approve, return, partial approval, hold (woreda), dispute (zone), resume' })
   @ApiOkResponse({ type: PackageDecisionResultDto })
   decide(@Param('id') id: string, @Body() dto: PackageDecisionDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.review.decide(user, id, dto, ctx);
   }
 
   @Post(':id/adjustments')
-  @RequirePermissions('woreda:review', 'zone:review')
+  @RequirePermissions('woreda:review', 'zone:review', 'region:review')
   @ApiOperation({ summary: "Adjust a waiting member's quantity of one fertilizer type (justification required; versioned and audited)" })
   @ApiOkResponse({ type: PackageAdjustmentDto })
   adjust(@Param('id') id: string, @Body() dto: CreatePackageAdjustmentDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
@@ -92,7 +92,7 @@ export class DemandPackagesController {
   }
 
   @Post(':id/comments')
-  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review', 'region:review')
   @ApiOperation({ summary: 'Comment on a package (@mentions notify the officers named)' })
   @ApiOkResponse({ type: PackageCommentDto })
   comment(@Param('id') id: string, @Body() dto: CreatePackageCommentDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {

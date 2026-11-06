@@ -30,8 +30,8 @@ import {
 
 export const PACKAGE_THREAD = 'DEMAND_PACKAGE';
 
-const QUEUE_CHILD_TYPE = { woreda: 'KEBELE', zone: 'WOREDA' } as const;
-const OWNER_ROLE: Record<string, string> = { KEBELE: 'KEBELE', WOREDA: 'WOREDA', ZONE: 'ZONE' };
+const QUEUE_CHILD_TYPE = { woreda: 'KEBELE', zone: 'WOREDA', region: 'ZONE' } as const;
+const OWNER_ROLE: Record<string, string> = { KEBELE: 'KEBELE', WOREDA: 'WOREDA', ZONE: 'ZONE', REGION: 'REGION' };
 const LARGE_ADJUSTMENT_PCT = 10;
 const WAITING: PackageStatus[] = ['SUBMITTED', 'HELD', 'DISPUTED'];
 
@@ -57,7 +57,7 @@ export class AreaReviewService {
   ) {}
 
 
-  async queue(user: AuthUser, query: { level: 'woreda' | 'zone'; seasonId?: string; status?: string }): Promise<PackageQueueItemDto[]> {
+  async queue(user: AuthUser, query: { level: 'woreda' | 'zone' | 'region'; seasonId?: string; status?: string }): Promise<PackageQueueItemDto[]> {
     const seasonId = await this.seasonOf(query.seasonId);
     const qb = this.ds.getRepository(DemandPackage).createQueryBuilder('p')
       .innerJoinAndSelect('p.adminUnit', 'u')
@@ -84,7 +84,7 @@ export class AreaReviewService {
     });
   }
 
-  async metrics(user: AuthUser, query: { level: 'woreda' | 'zone'; seasonId?: string }): Promise<PackageMetricsDto> {
+  async metrics(user: AuthUser, query: { level: 'woreda' | 'zone' | 'region'; seasonId?: string }): Promise<PackageMetricsDto> {
     const seasonId = await this.seasonOf(query.seasonId);
     const type = QUEUE_CHILD_TYPE[query.level];
     const scope = scopeCondition(user, 'p', 'adminUnitId');
@@ -138,12 +138,17 @@ export class AreaReviewService {
   async decide(user: AuthUser, id: string, dto: PackageDecisionDto, ctx: RequestContext = {}): Promise<PackageDecisionResultDto> {
     return this.ds.transaction(async m => {
       const pkg = await this.loadReviewPackage(user, id, m, true);
-      const level = pkg.unitType as 'WOREDA' | 'ZONE';
+      const level = pkg.unitType as 'WOREDA' | 'ZONE' | 'REGION';
       const action = dto.action;
       if (action === 'HOLD' && level !== 'WOREDA') throw Errors.badRequest('Only a woreda holds a package; the zone disputes it');
       if (action === 'DISPUTE' && level !== 'ZONE') throw Errors.badRequest('Only a zone disputes a package; the woreda holds it');
+      if (level === 'REGION' && (action === 'HOLD' || action === 'DISPUTE')) {
+        throw Errors.badRequest('The region does not hold or dispute packages; raise issues as a return');
+      }
       const paused: PackageStatus = level === 'WOREDA' ? 'HELD' : 'DISPUTED';
-      if (action === 'RESUME' ? pkg.status !== paused && pkg.status !== 'OPEN' : pkg.status !== 'OPEN') {
+      if (level !== 'REGION' && (action === 'RESUME' ? pkg.status !== paused && pkg.status !== 'OPEN' : pkg.status !== 'OPEN')) {
+        throw Errors.conflict(`${action} is not available while the package is ${pkg.status}`, { status: pkg.status });
+      } else if (level === 'REGION' && pkg.status !== 'OPEN') {
         throw Errors.conflict(`${action} is not available while the package is ${pkg.status}`, { status: pkg.status });
       }
       const comments = dto.comments?.trim() || null;
@@ -163,6 +168,7 @@ export class AreaReviewService {
         if (!child.workflowCaseId) throw Errors.conflict(`${child.id} has no review case`);
         await this.workflow.act(user, child.workflowCaseId, step.action, { ...credential, comments: step.comments }, ctx, m);
         if (step.action === 'RETURN' && child.unitType === 'WOREDA') await this.reopenForWoreda(user, child, step.comments!, m);
+        if (step.action === 'RETURN' && child.unitType === 'ZONE') await this.reopenForZone(user, child, step.comments!, m);
         await this.tellOwner(child, step.action, step.comments, pkg, m);
       }
 
@@ -232,6 +238,13 @@ export class AreaReviewService {
     }
     pkg.memberCount = approved.length;
     pkg.totalApprovedQtl = roundTo(approved.reduce((s, c) => s + c.finalQtl, 0), 2);
+    if (pkg.unitType === 'REGION') {
+      await m.getRepository(DemandPackage).update({ id: pkg.id }, {
+        memberCount: pkg.memberCount,
+        totalApprovedQtl: pkg.totalApprovedQtl
+      });
+      return false;
+    }
     const signature = await this.signatures.sign(user, credential, 'DEMAND_PACKAGE', pkg.id, {
       packageId: pkg.id, revision: pkg.revision, memberPackageIds: approved.map(c => c.packageId), lines
     }, m);
@@ -241,6 +254,19 @@ export class AreaReviewService {
       signatureId: signature.id, workflowCaseId: pkg.workflowCaseId, parentPackageId: pkg.parentPackageId
     }, { ...ctx, unitId: pkg.adminUnitId }, m);
     return true;
+  }
+
+  private async reopenForZone(user: AuthUser, zonePkg: DemandPackage, comments: string, m: EntityManager): Promise<void> {
+    const next = await this.packages.ensureReviewPackage(zonePkg.adminUnitId, zonePkg.seasonId, 'ZONE', m);
+    const woredaPkgs = (await this.packages.childPackages(zonePkg.id, m)).filter(c => c.status === 'APPROVED');
+    for (const w of woredaPkgs) {
+      const child = await m.getRepository(DemandPackage).findOneByOrFail({ id: w.packageId });
+      await m.getRepository(DemandPackageMember).insert({
+        packageId: next.id, submissionId: null, childPackageId: child.id, farmerId: null, approvedQtl: w.finalQtl, lines: w.lines
+      });
+      await m.getRepository(DemandPackage).update({ id: child.id }, { parentPackageId: next.id });
+      await this.workflow.act(user, child.workflowCaseId!, 'REOPEN', { comments }, {}, m);
+    }
   }
 
   private async reopenForWoreda(user: AuthUser, woredaPkg: DemandPackage, comments: string, m: EntityManager): Promise<void> {
@@ -440,12 +466,12 @@ export class AreaReviewService {
     if (pkg.unitType === 'KEBELE') return pkg.status === 'OPEN' && can(user, 'kebele:review') ? ['SUBMIT'] : [];
     if (!can(user, LEVEL_CONFIG[pkg.unitType].permission!)) return [];
     const paused: PackageStatus = pkg.unitType === 'WOREDA' ? 'HELD' : 'DISPUTED';
-    if (pkg.status === paused) return ['RESUME'];
+    if (pkg.unitType !== 'REGION' && pkg.status === paused) return ['RESUME'];
     if (pkg.status !== 'OPEN') return [];
     const waiting = members.filter(c => !c.released && c.status === 'SUBMITTED').length;
-    const held = members.some(c => !c.released && c.status === paused);
+    const held = pkg.unitType !== 'REGION' && members.some(c => !c.released && c.status === paused);
     return [
-      ...(waiting ? ['APPROVE', 'RETURN', ...(waiting > 1 ? ['PARTIAL_APPROVE'] : []), pkg.unitType === 'WOREDA' ? 'HOLD' : 'DISPUTE'] : []),
+      ...(waiting ? ['APPROVE', 'RETURN', ...(waiting > 1 ? ['PARTIAL_APPROVE'] : []), ...(pkg.unitType === 'WOREDA' ? ['HOLD'] : pkg.unitType === 'ZONE' ? ['DISPUTE'] : [])] : []),
       ...(held ? ['RESUME'] : []),
       ...(waiting ? ['ADJUST'] : [])
     ];
