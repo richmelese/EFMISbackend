@@ -5997,8 +5997,168 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {}
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Data-quality checks run before submission to MoA",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/prepare": {
+      "post": {
+        "operationId": "RegionalController_prepare",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmission"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Regional expert prepares a new submission draft from the regional package",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/send-for-approval": {
+      "post": {
+        "operationId": "RegionalController_sendForApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendForApprovalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmission"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Regional expert sends the prepared submission draft to the Regional Bureau Head",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/approve": {
+      "post": {
+        "operationId": "RegionalController_approveAndSubmit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitRegionDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -6009,7 +6169,278 @@
             "bearer": []
           }
         ],
-        "summary": "Data-quality checks run before submission to MoA",
+        "summary": "Regional Bureau Head signs and approves the submission, queuing dispatch to MoA",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/return": {
+      "post": {
+        "operationId": "RegionalController_returnSubmission",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmission"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Regional Bureau Head returns the submission to the expert for revision",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/withdraw": {
+      "post": {
+        "operationId": "RegionalController_withdrawSubmission",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmission"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Regional Bureau Head withdraws a pending or unacknowledged submission",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/manual-fallback": {
+      "post": {
+        "operationId": "RegionalController_manualFallback",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualFallbackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmission"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark submission as dispatched via manual channel if electronic delivery fails",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/documents": {
+      "post": {
+        "operationId": "RegionalController_attachDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "documentType": {
+                    "type": "string",
+                    "example": "SOIL_ANALYSIS"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmissionDocument"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Attach supporting evidence/document to a draft submission",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      },
+      "get": {
+        "operationId": "RegionalController_listDocuments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RegionalSubmissionDocument"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List supporting documents attached to a regional submission",
         "tags": [
           "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
         ]
@@ -6048,7 +6479,7 @@
             "bearer": []
           }
         ],
-        "summary": "Sign & submit the regional demand package to MoA (versioned, receipt issued)",
+        "summary": "Legacy/Deprecated: Single-step submit regional demand to MoA",
         "tags": [
           "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
         ]
@@ -6065,6 +6496,12 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {}
           },
           {
             "name": "full",
@@ -6122,6 +6559,12 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {}
           }
         ],
         "responses": {
@@ -20854,6 +21297,154 @@
           "message"
         ]
       },
+      "PrepareSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "seasonId": {
+            "type": "string",
+            "example": "MEHER-2026"
+          },
+          "comments": {
+            "type": "string",
+            "example": "Draft notes from regional expert"
+          }
+        }
+      },
+      "RegionalSubmission": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "regionId": {
+            "type": "string"
+          },
+          "seasonId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "SUBMITTED",
+              "PENDING_APPROVAL",
+              "ACKNOWLEDGED",
+              "WITHDRAWN",
+              "RETURNED",
+              "RECEIVED",
+              "DELIVERY_FAILED"
+            ],
+            "type": "string"
+          },
+          "receiptNo": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "payloadHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "payloadSizeBytes": {
+            "type": "number"
+          },
+          "dataQuality": {
+            "type": "object"
+          },
+          "finalComments": {
+            "type": "string",
+            "nullable": true
+          },
+          "workflowCaseId": {
+            "type": "string",
+            "nullable": true
+          },
+          "signatureId": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "outboxMessageId": {
+            "type": "string",
+            "nullable": true
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "acknowledgedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "acknowledgedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "withdrawnAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "withdrawnBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "withdrawnReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "regionId",
+          "seasonId",
+          "version",
+          "status",
+          "receiptNo",
+          "payload",
+          "payloadHash",
+          "payloadSizeBytes",
+          "dataQuality",
+          "finalComments",
+          "workflowCaseId",
+          "signatureId",
+          "submittedBy",
+          "outboxMessageId",
+          "receivedAt",
+          "acknowledgedAt",
+          "acknowledgedBy",
+          "withdrawnAt",
+          "withdrawnBy",
+          "withdrawnReason",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "SendForApprovalDto": {
+        "type": "object",
+        "properties": {
+          "comments": {
+            "type": "string",
+            "example": "Ready for Bureau Head signoff"
+          }
+        }
+      },
       "SubmitRegionDto": {
         "type": "object",
         "properties": {
@@ -20871,6 +21462,95 @@
             "example": "Final Meher demand"
           }
         }
+      },
+      "ReturnSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "comments": {
+            "type": "string",
+            "example": "Needs adjustment on East Shewa figures"
+          }
+        },
+        "required": [
+          "comments"
+        ]
+      },
+      "WithdrawSubmissionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Identified late discrepancy in woreda allocations"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ManualFallbackDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "example": "OFFICIAL_COURIER"
+          },
+          "note": {
+            "type": "string",
+            "example": "Signed hard copy sent via official diplomatic courier dispatch #4812"
+          }
+        },
+        "required": [
+          "channel",
+          "note"
+        ]
+      },
+      "RegionalSubmissionDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "submissionId": {
+            "type": "string"
+          },
+          "documentType": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "storageKey": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "uploadedBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "submissionId",
+          "documentType",
+          "fileName",
+          "storageKey",
+          "mimeType",
+          "sizeBytes",
+          "sha256",
+          "uploadedBy",
+          "createdAt"
+        ]
       },
       "UpdateCarryOverDto": {
         "type": "object",

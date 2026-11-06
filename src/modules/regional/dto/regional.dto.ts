@@ -1,7 +1,62 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { SignatureDto } from '../../../common/dto/signature.dto';
 
 export class SubmitRegionDto extends SignatureDto {
-  @ApiPropertyOptional({ example: 'Final Meher demand' }) @IsOptional() @IsString() finalComments?: string;
+  @ApiPropertyOptional({ example: 'Final Meher demand' })
+  @IsOptional()
+  @IsString()
+  finalComments?: string;
+}
+
+export class PrepareSubmissionDto {
+  @ApiPropertyOptional({ example: 'MEHER-2026' })
+  @IsOptional()
+  @IsString()
+  seasonId?: string;
+
+  @ApiPropertyOptional({ example: 'Draft notes from regional expert' })
+  @IsOptional()
+  @IsString()
+  comments?: string;
+}
+
+export class SendForApprovalDto {
+  @ApiPropertyOptional({ example: 'Ready for Bureau Head signoff' })
+  @IsOptional()
+  @IsString()
+  comments?: string;
+}
+
+export class ReturnSubmissionDto {
+  @ApiProperty({ example: 'Needs adjustment on East Shewa figures' })
+  @IsNotEmpty()
+  @IsString()
+  comments: string;
+}
+
+export class WithdrawSubmissionDto {
+  @ApiProperty({ example: 'Identified late discrepancy in woreda allocations' })
+  @IsNotEmpty()
+  @IsString()
+  reason: string;
+}
+
+export class ManualFallbackDto {
+  @ApiProperty({ example: 'OFFICIAL_COURIER' })
+  @IsNotEmpty()
+  @IsString()
+  channel: string;
+
+  @ApiProperty({ example: 'Signed hard copy sent via official diplomatic courier dispatch #4812' })
+  @IsNotEmpty()
+  @IsString()
+  note: string;
+}
+
+export class UploadSubmissionDocumentDto {
+  @ApiProperty({ example: 'SOIL_ANALYSIS' })
+  @IsNotEmpty()
+  @IsString()
+  documentType: string;
 }

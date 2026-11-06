@@ -22,7 +22,7 @@ export interface AppConfig {
     accessKey: string;
     secretKey: string;
     region: string;
-    buckets: { farmerDocuments: string; driverDocuments: string; deliveryProofs: string };
+    buckets: { farmerDocuments: string; driverDocuments: string; deliveryProofs: string; regionalDocuments: string };
     objectLock: boolean;
     connectAttempts: number;
   };
@@ -111,7 +111,8 @@ export default (): AppConfig => {
       buckets: {
         farmerDocuments: process.env.MINIO_BUCKET_FARMER_DOCUMENTS || 'efmis-farmer-documents',
         driverDocuments: process.env.MINIO_BUCKET_DRIVER_DOCUMENTS || 'efmis-driver-documents',
-        deliveryProofs: process.env.MINIO_BUCKET_DELIVERY_PROOFS || 'efmis-delivery-proofs'
+        deliveryProofs: process.env.MINIO_BUCKET_DELIVERY_PROOFS || 'efmis-delivery-proofs',
+        regionalDocuments: process.env.MINIO_BUCKET_REGIONAL_DOCUMENTS || 'efmis-regional-documents'
       },
       objectLock: bool(process.env.MINIO_OBJECT_LOCK, true),
       connectAttempts: num(process.env.MINIO_CONNECT_ATTEMPTS, 10)

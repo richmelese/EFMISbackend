@@ -1,4 +1,4 @@
-export const STORAGE_BUCKETS = ['FARMER_DOCUMENTS', 'DRIVER_DOCUMENTS', 'DELIVERY_PROOFS'] as const;
+export const STORAGE_BUCKETS = ['FARMER_DOCUMENTS', 'DRIVER_DOCUMENTS', 'DELIVERY_PROOFS', 'REGIONAL_DOCUMENTS'] as const;
 export type StorageBucket = (typeof STORAGE_BUCKETS)[number];
 
 export interface StoredObject {

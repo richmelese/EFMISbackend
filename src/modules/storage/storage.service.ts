@@ -31,7 +31,12 @@ export class StorageService implements OnModuleInit {
   }
 
   bucketName(bucket: StorageBucket): string {
-    return { FARMER_DOCUMENTS: this.cfg.buckets.farmerDocuments, DRIVER_DOCUMENTS: this.cfg.buckets.driverDocuments, DELIVERY_PROOFS: this.cfg.buckets.deliveryProofs }[bucket];
+    return {
+      FARMER_DOCUMENTS: this.cfg.buckets.farmerDocuments,
+      DRIVER_DOCUMENTS: this.cfg.buckets.driverDocuments,
+      DELIVERY_PROOFS: this.cfg.buckets.deliveryProofs,
+      REGIONAL_DOCUMENTS: this.cfg.buckets.regionalDocuments
+    }[bucket];
   }
 
   async onModuleInit() {

@@ -25,4 +25,5 @@ process.env.MINIO_SECRET_KEY = process.env.MINIO_SECRET_KEY || 'efmis_minio_dev_
 process.env.MINIO_BUCKET_FARMER_DOCUMENTS = 'efmis-test-farmer-documents';
 process.env.MINIO_BUCKET_DRIVER_DOCUMENTS = 'efmis-test-driver-documents';
 process.env.MINIO_BUCKET_DELIVERY_PROOFS = 'efmis-test-delivery-proofs';
+process.env.MINIO_BUCKET_REGIONAL_DOCUMENTS = 'efmis-test-regional-documents';
 process.env.MINIO_OBJECT_LOCK = 'true';

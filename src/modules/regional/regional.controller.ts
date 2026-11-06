@@ -1,9 +1,28 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { NSIS_LAYERS } from '../external/external.service';
-import { SubmitRegionDto } from './dto/regional.dto';
+import {
+  ManualFallbackDto,
+  PrepareSubmissionDto,
+  ReturnSubmissionDto,
+  SendForApprovalDto,
+  SubmitRegionDto,
+  UploadSubmissionDocumentDto,
+  WithdrawSubmissionDto
+} from './dto/regional.dto';
 import { RegionalService } from './regional.service';
 
 @ApiTags('Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)')
@@ -42,34 +61,157 @@ export class RegionalController {
   }
 
   @Get(':id/pre-submission-check')
-  @RequirePermissions('region:submit', 'national:read')
+  @RequirePermissions('region:review', 'region:approve', 'region:submit', 'national:read')
+  @ApiQuery({ name: 'seasonId', required: false })
   @ApiOperation({ summary: 'Data-quality checks run before submission to MoA' })
-  preSubmissionCheck(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.regional.preSubmissionCheck(id, user);
+  preSubmissionCheck(@Param('id') id: string, @Query('seasonId') seasonId: string | undefined, @CurrentUser() user: AuthUser) {
+    return this.regional.preSubmissionCheck(id, user, seasonId);
+  }
+
+  @Post(':id/submissions/prepare')
+  @RequirePermissions('region:review')
+  @ApiOperation({ summary: 'Regional expert prepares a new submission draft from the regional package' })
+  prepare(@Param('id') id: string, @Body() dto: PrepareSubmissionDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.regional.prepare(id, dto, user, ctx);
+  }
+
+  @Post(':id/submissions/:sid/send-for-approval')
+  @HttpCode(200)
+  @RequirePermissions('region:review')
+  @ApiOperation({ summary: 'Regional expert sends the prepared submission draft to the Regional Bureau Head' })
+  sendForApproval(
+    @Param('id') id: string,
+    @Param('sid') sid: string,
+    @Body() dto: SendForApprovalDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.regional.sendForApproval(id, sid, dto, user, ctx);
+  }
+
+  @Post(':id/submissions/:sid/approve')
+  @HttpCode(200)
+  @RequirePermissions('region:approve')
+  @ApiOperation({ summary: 'Regional Bureau Head signs and approves the submission, queuing dispatch to MoA' })
+  approveAndSubmit(
+    @Param('id') id: string,
+    @Param('sid') sid: string,
+    @Body() dto: SubmitRegionDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.regional.approveAndSubmit(id, sid, dto, user, ctx);
+  }
+
+  @Post(':id/submissions/:sid/return')
+  @HttpCode(200)
+  @RequirePermissions('region:approve')
+  @ApiOperation({ summary: 'Regional Bureau Head returns the submission to the expert for revision' })
+  returnSubmission(
+    @Param('id') id: string,
+    @Param('sid') sid: string,
+    @Body() dto: ReturnSubmissionDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.regional.returnSubmission(id, sid, dto, user, ctx);
+  }
+
+  @Post(':id/submissions/:sid/withdraw')
+  @HttpCode(200)
+  @RequirePermissions('region:approve')
+  @ApiOperation({ summary: 'Regional Bureau Head withdraws a pending or unacknowledged submission' })
+  withdrawSubmission(
+    @Param('id') id: string,
+    @Param('sid') sid: string,
+    @Body() dto: WithdrawSubmissionDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.regional.withdrawSubmission(id, sid, dto, user, ctx);
+  }
+
+  @Post(':id/submissions/:sid/manual-fallback')
+  @HttpCode(200)
+  @RequirePermissions('region:approve')
+  @ApiOperation({ summary: 'Mark submission as dispatched via manual channel if electronic delivery fails' })
+  manualFallback(
+    @Param('id') id: string,
+    @Param('sid') sid: string,
+    @Body() dto: ManualFallbackDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.regional.manualFallback(id, sid, dto, user, ctx);
+  }
+
+  @Post(':id/submissions/:sid/documents')
+  @RequirePermissions('region:review')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        documentType: { type: 'string', example: 'SOIL_ANALYSIS' }
+      }
+    }
+  })
+  @ApiOperation({ summary: 'Attach supporting evidence/document to a draft submission' })
+  attachDocument(
+    @Param('id') id: string,
+    @Param('sid') sid: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: UploadSubmissionDocumentDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.regional.attachDocument(id, sid, file, dto.documentType, user, ctx);
+  }
+
+  @Get(':id/submissions/:sid/documents')
+  @RequirePermissions('region:review', 'region:approve', 'national:read')
+  @ApiOperation({ summary: 'List supporting documents attached to a regional submission' })
+  listDocuments(@Param('id') id: string, @Param('sid') sid: string, @CurrentUser() user: AuthUser) {
+    return this.regional.listDocuments(id, sid, user);
   }
 
   @Post(':id/submit')
   @RequirePermissions('region:submit')
-  @ApiOperation({ summary: 'Sign & submit the regional demand package to MoA (versioned, receipt issued)' })
+  @ApiOperation({ summary: 'Legacy/Deprecated: Single-step submit regional demand to MoA' })
   submit(@Param('id') id: string, @Body() dto: SubmitRegionDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.regional.submit(id, dto, user, ctx);
   }
 
   @Get(':id/submissions')
-  @RequirePermissions('region:submit', 'national:read')
+  @RequirePermissions('region:review', 'region:approve', 'region:submit', 'national:read')
   @ApiQuery({ name: 'full', required: false, enum: ['true', 'false'] })
+  @ApiQuery({ name: 'seasonId', required: false })
   @ApiOperation({ summary: 'Submission versions (full=true includes the payload)' })
-  submissions(@Param('id') id: string, @Query('full') full: string | undefined, @CurrentUser() user: AuthUser) {
-    return this.regional.listSubmissions(id, String(full) === 'true', user);
+  submissions(
+    @Param('id') id: string,
+    @Query('full') full: string | undefined,
+    @Query('seasonId') seasonId: string | undefined,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.regional.listSubmissions(id, String(full) === 'true', user, seasonId);
   }
 
   @Get(':id/submissions/compare')
-  @RequirePermissions('region:submit', 'national:read')
+  @RequirePermissions('region:review', 'region:approve', 'region:submit', 'national:read')
   @ApiQuery({ name: 'from', required: true })
   @ApiQuery({ name: 'to', required: true })
+  @ApiQuery({ name: 'seasonId', required: false })
   @ApiOperation({ summary: 'Compare two submission versions' })
-  compare(@Param('id') id: string, @Query('from') from: string, @Query('to') to: string, @CurrentUser() user: AuthUser) {
-    return this.regional.compareSubmissions(id, Number(from), Number(to), user);
+  compare(
+    @Param('id') id: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('seasonId') seasonId: string | undefined,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.regional.compareSubmissions(id, Number(from), Number(to), user, seasonId);
   }
 
   @Post(':id/submissions/:sid/acknowledge')

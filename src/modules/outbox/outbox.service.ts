@@ -8,6 +8,7 @@ import { Errors } from '../../common/utils/errors';
 import { nowStamp, shortId } from '../../common/utils/helpers';
 import { DomainEvents } from '../../common/events';
 import { LoggingStubAdapter } from './adapters/stub.adapters';
+import { MoaDeliveryAdapter } from './adapters/moa-delivery.adapter';
 import { OutboxMessage } from './entities/outbox-message.entity';
 import { backoffMs, ChannelAdapter, DEFAULT_MAX_ATTEMPTS, OutboxChannel, OutboxMessageInput, OutboxProblem } from './outbox.types';
 
@@ -34,6 +35,7 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
   ) {
     this.mode = this.config.get<string>('redisUrl') ? 'bullmq' : 'inline';
     for (const channel of ['EMAIL', 'SMS', 'PUSH'] as const) this.registerAdapter(new LoggingStubAdapter(channel));
+    this.registerAdapter(new MoaDeliveryAdapter());
   }
 
   async onModuleInit() {
