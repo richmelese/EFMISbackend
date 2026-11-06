@@ -50,5 +50,5 @@ jobs:
       - name: API reference is up to date
         run: npm run api:docs:check || (echo "::error::docs/API_REFERENCE.html is stale - run npm run api:docs and commit it" && exit 1)
       # ratchet: lower the number as each roadmap phase documents its area; it may never go up
-      - run: npm run openapi:check -- --max=191
+      - run: npm run openapi:check -- --max=184
       - run: npm run test:e2e

@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
 import { ALL_TYPES } from '../src/modules/aggregation/entities/demand-total.entity';
-import { NsisAdapter } from '../src/modules/external/adapters/nsis.adapter';
+import { NsisAdapter } from '../src/modules/external/nsis/nsis.adapter';
 import { packageId } from '../src/modules/reviews/packages/entities/demand-package.entity';
 import { SEED_USERS, startTestApi, TestApi } from './helpers/e2e';
 
@@ -237,6 +237,59 @@ describe('Regional analysis: soil overlay, trends and expert alerts (Stage C e2e
       const n = await ds.query(`SELECT recipient_role, recipient_unit_id FROM notifications WHERE title LIKE '%Regional%' OR title LIKE '[%' ORDER BY id DESC LIMIT 50`);
       expect(n.some((x: any) => x.recipient_role === 'REGION' && x.recipient_unit_id === REGION)).toBe(true);
       expect(n.some((x: any) => x.recipient_role === 'MOA')).toBe(true);
+    });
+  });
+
+  describe('analysis report', () => {
+    const exportAs = (format: string, who = 'OROMIA_EXPERT') => api('get', `/regions/${REGION}/analysis/export?format=${format}&seasonId=${SEASON}`, who).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+
+    it('CSV, Excel and PDF carry the overlay, hotspots, trend and alerts; every export is audited', async () => {
+      await setSoil('ZONE-OR-ESHEWA', { p: 80, acid: 45 });
+      const csv = await exportAs('csv');
+      expect(csv.status).toBe(200);
+      expect(csv.headers['content-type']).toMatch(/text\/csv/);
+      const text = (csv.body as Buffer).toString('utf8');
+      expect(text).toContain('Demand vs soil need (zone)');
+      expect(text).toContain('Hotspots');
+      expect(text).toContain('Trend - approved demand per season (MT)');
+      expect(text).toContain('Open expert alerts');
+      expect(text).toContain('East Shewa');
+
+      const xlsx = await exportAs('xlsx');
+      expect(xlsx.headers['content-type']).toMatch(/spreadsheetml/);
+      expect((xlsx.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+
+      const pdf = await exportAs('pdf');
+      expect(pdf.headers['content-type']).toMatch(/application\/pdf/);
+      expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+
+      const [n] = await ds.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'DATA_EXPORT' AND target = $1`, [`REGIONAL_ANALYSIS/${REGION}`]);
+      expect(n.n).toBe(3);
+    });
+
+    it('wrong region 403; an unknown format is rejected', async () => {
+      expect((await exportAs('csv', 'AMHARA_EXPERT')).status).toBe(403);
+      expect((await api('get', `/regions/${REGION}/analysis/export?format=doc`, 'OROMIA_EXPERT')).status).toBe(422);
+    });
+  });
+
+  describe('deactivated zones', () => {
+    it('take no part in the overlay, the trends or the pre-submission completeness check', async () => {
+      await ds.query(`UPDATE admin_units SET active = false WHERE id = 'ZONE-OR-WESTSHEWA'`);
+      try {
+        const overlay = await api('get', `/regions/${REGION}/soil-overlay?seasonId=${SEASON}`, 'OROMIA_EXPERT');
+        expect(overlay.body.units.map((u: any) => u.unitId)).not.toContain('ZONE-OR-WESTSHEWA');
+        const trends = await api('get', `/regions/${REGION}/trends`, 'OROMIA_EXPERT');
+        expect(trends.body.zones.map((z: any) => z.zoneId)).not.toContain('ZONE-OR-WESTSHEWA');
+        const check = await api('get', `/regions/${REGION}/pre-submission-check?seasonId=${SEASON}`, 'OROMIA_EXPERT');
+        expect(JSON.stringify(check.body.issues)).not.toMatch(/West Shewa/i);
+      } finally {
+        await ds.query(`UPDATE admin_units SET active = true WHERE id = 'ZONE-OR-WESTSHEWA'`);
+      }
     });
   });
 

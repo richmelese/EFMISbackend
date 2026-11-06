@@ -105,7 +105,7 @@ export const REGION_PACKAGE_REVIEW_WORKFLOW: WorkflowDefinition = {
       action: "APPROVE",
       from: ["SUBMITTED"],
       to: "APPROVED",
-      permission: "region:approve",
+      permission: "region:review",
       signature: true,
     },
     {

@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
-import { NsisAdapter, SoilProfileDto } from './adapters/nsis.adapter';
-import { WeatherAdapter, WeatherRiskDto } from './adapters/weather.adapter';
+import { NsisAdapter, SoilProfileDto } from './nsis/nsis.adapter';
+import { WeatherAdapter, WeatherRiskDto } from './weather/weather.adapter';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { stamp } from '../../common/utils/helpers';
 

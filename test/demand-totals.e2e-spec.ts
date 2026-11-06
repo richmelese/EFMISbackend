@@ -198,7 +198,7 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
     expect((await api('get', `/aggregation/drilldown?level=WOREDA&id=WOR-OR-ADAMA`, 'LUME')).status).toBe(403);
     const amhara = (await api('get', `/aggregation/drilldown?level=NATIONAL`, 'AMHARA')).body;
     expect(amhara.unit.id).toBe('REG-AMHARA');
-    expect(amhara.children.every((c: any) => c.id.startsWith('ZONE-AM-'))).toBe(true);
+    expect(amhara.children.every((c: any) => c.id.startsWith('ZONE-AM-') || c.id === 'ZONE-ZN-CG')).toBe(true);
     expect((await api('get', `/aggregation/drilldown?level=WOREDA&id=WOR-OR-ADAMA`, 'AMHARA')).status).toBe(403);
   });
 

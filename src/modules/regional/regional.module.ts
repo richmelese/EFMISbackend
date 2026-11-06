@@ -17,6 +17,8 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { SeasonsModule } from '../seasons/seasons.module';
 import { RegionalController } from './regional.controller';
 import { RegionalService } from './regional.service';
+import { RegionalTrackingService } from './regional-tracking.service';
+import { RegionalReportsService } from './regional-reports.service';
 import { RegionalAnalysisService } from './analysis/regional-analysis.service';
 import { RegionalAlertsService } from './analysis/regional-alerts.service';
 import { REGIONAL_SUBMISSION_WORKFLOW } from './regional-submission.workflow';
@@ -37,7 +39,7 @@ import { REGIONAL_SUBMISSION_WORKFLOW } from './regional-submission.workflow';
     SeasonsModule
   ],
   controllers: [RegionalController],
-  providers: [RegionalService, RegionalAnalysisService, RegionalAlertsService],
+  providers: [RegionalService, RegionalTrackingService, RegionalReportsService, RegionalAnalysisService, RegionalAlertsService],
   exports: [RegionalService, RegionalAnalysisService, RegionalAlertsService]
 })
 export class RegionalModule implements OnModuleInit {

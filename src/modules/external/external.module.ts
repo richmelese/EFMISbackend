@@ -6,8 +6,8 @@ import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entit
 import { NsisSoilCache } from './entities/nsis-soil-cache.entity';
 import { WeatherCache } from './entities/weather-cache.entity';
 import { ExternalService } from './external.service';
-import { NsisAdapter } from './adapters/nsis.adapter';
-import { WeatherAdapter } from './adapters/weather.adapter';
+import { NsisAdapter } from './nsis/nsis.adapter';
+import { WeatherAdapter } from './weather/weather.adapter';
 import { HttpAti, HttpFayda, HttpNrlais, RegistryClient } from './connectors/http';
 import { SimulatedAti, SimulatedFayda, SimulatedNrlais } from './connectors/simulated';
 import { ATI_CONNECTOR, AtiConnector, FAYDA_CONNECTOR, FaydaConnector, NRLAIS_CONNECTOR, NrlaisConnector } from './connectors/types';

@@ -280,6 +280,12 @@ describe('Regional Submission Lifecycle (Stage B e2e)', () => {
     // Verify submission record links the outboxMessageId
     const sub = await ds.getRepository(RegionalSubmission).findOneOrFail({ where: { id: v1SubId } });
     expect(sub.outboxMessageId).toBe(msg.id);
+
+    // The delivery to MoA moves the submission to RECEIVED and the version list shows the acknowledgement deadline
+    expect(sub.status).toBe('RECEIVED');
+    expect(sub.receivedAt).not.toBeNull();
+    const list = await api('get', `/regions/REG-OROMIA/submissions?seasonId=${SEASON}`, 'OROMIA_EXPERT');
+    expect(list.body.find((x: any) => x.id === v1SubId)).toMatchObject({ status: 'RECEIVED', ackDueAt: expect.any(String), receivedAt: expect.any(String) });
   });
 
   it('10. MoA officer acknowledges submission → ACKNOWLEDGED and acks outbox message', async () => {
@@ -318,6 +324,9 @@ describe('Regional Submission Lifecycle (Stage B e2e)', () => {
     const send = await api('post', `/regions/REG-OROMIA/submissions/${v2SubId}/send-for-approval`, 'OROMIA_EXPERT').send({});
     expect(send.status).toBe(200);
     expect(send.body.status).toBe('PENDING_APPROVAL');
+    // The Bureau Head sees the notification in the bell (matched on the base role REGION and the region)
+    const bell = await api('get', '/notifications', 'OROMIA_HEAD');
+    expect(JSON.stringify(bell.body)).toMatch(/regional demand ready for approval/);
 
     // Bureau Head withdraws
     const withdrawRes = await api('post', `/regions/REG-OROMIA/submissions/${v2SubId}/withdraw`, 'OROMIA_HEAD').send({
@@ -339,6 +348,59 @@ describe('Regional Submission Lifecycle (Stage B e2e)', () => {
       toStatus: 'WITHDRAWN',
       changes: expect.any(Array)
     });
+  });
+
+  it('12b. Comparison lists the zones; the version list carries tracking dates; MoA inbox and audited download', async () => {
+    const compare = await api('get', `/regions/REG-OROMIA/submissions/compare?from=1&to=2`, 'OROMIA_EXPERT');
+    expect(Array.isArray(compare.body.zones)).toBe(true);
+    expect(compare.body.zones[0]).toMatchObject({ zoneId: expect.any(String), change: expect.stringMatching(/ADDED|REMOVED|CHANGED|SAME/), byType: expect.any(Array) });
+    expect(compare.body).toHaveProperty('commentsChanged');
+
+    const list = await api('get', `/regions/REG-OROMIA/submissions?seasonId=${SEASON}`, 'OROMIA_EXPERT');
+    const v1 = list.body.find((x: any) => x.version === 1);
+    const v2 = list.body.find((x: any) => x.version === 2);
+    expect(v1).toHaveProperty('receivedAt');
+    expect(v1.acknowledgedAt).not.toBeNull();
+    expect(v2.withdrawnReason).toMatch(/Withdrawn by BoA/);
+
+    const inbox = await api('get', '/regions/submissions/inbox', 'MOA');
+    expect(inbox.status).toBe(200);
+    expect(inbox.body.find((x: any) => x.id === v1SubId)).toMatchObject({ regionId: 'REG-OROMIA', regionName: expect.any(String), status: 'ACKNOWLEDGED', version: 1 });
+    expect(inbox.body.every((x: any) => ['SUBMITTED', 'RECEIVED', 'ACKNOWLEDGED', 'DELIVERY_FAILED'].includes(x.status))).toBe(true);
+    expect((await api('get', '/regions/submissions/inbox', 'OROMIA_HEAD')).status).toBe(403);
+
+    const file = await api('get', `/regions/REG-OROMIA/submissions/${v1SubId}/download`, 'OROMIA_HEAD');
+    expect(file.status).toBe(200);
+    expect(file.headers['content-disposition']).toMatch(/attachment; filename="efmis-.*\.json"/);
+    expect(file.body).toMatchObject({ schemaVersion: 1, status: 'ACKNOWLEDGED', payload: expect.any(Object) });
+    const [audit] = await ds.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'REGIONAL_SUBMISSION_DOWNLOADED' AND target = $1`, [v1SubId]);
+    expect(audit.n).toBe(1);
+    expect((await api('get', `/regions/REG-OROMIA/submissions/${v1SubId}/download`, 'AMHARA_HEAD')).status).toBe(403);
+  });
+
+  it('12c. The submission package as PDF, Excel and CSV carries receipt, zones, checks and approval history', async () => {
+    const get = (format: string, who = 'OROMIA_HEAD') =>
+      api('get', `/regions/REG-OROMIA/submissions/${v1SubId}/export?format=${format}`, who).buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    const csv = await get('csv');
+    expect(csv.status).toBe(200);
+    const text = (csv.body as Buffer).toString('utf8');
+    for (const part of ['Receipt', 'RCPT-MOA-', 'Summary by fertilizer type (MT)', 'By zone', 'Pre-submission checks', 'Approval history', 'APPROVE']) expect(text).toContain(part);
+    expect((await get('pdf')).body.subarray(0, 4).toString()).toBe('%PDF');
+    expect((await get('xlsx')).body.subarray(0, 2).toString()).toBe('PK');
+    expect((await get('csv', 'AMHARA_HEAD')).status).toBe(403);
+  });
+
+  it('13a. A delivery that gives up moves the submission to DELIVERY_FAILED', async () => {
+    const [{ id: sid }] = await ds.query(`SELECT id FROM regional_submissions WHERE region_id = 'REG-OROMIA' ORDER BY version DESC LIMIT 1`);
+    await ds.query(`UPDATE regional_submissions SET status = 'SUBMITTED' WHERE id = $1`, [sid]);
+    await outbox.enqueue({ channel: 'EXTERNAL_API', payload: { destination: 'MOA_NATIONAL', submissionId: sid, simulateFailure: true }, maxAttempts: 1 }, ds.manager);
+    await outbox.drain();
+    const after = await ds.getRepository(RegionalSubmission).findOneOrFail({ where: { id: sid } });
+    expect(after.status).toBe('DELIVERY_FAILED');
   });
 
   it('13. Manual fallback records physical/courier delivery when electronic delivery fails', async () => {

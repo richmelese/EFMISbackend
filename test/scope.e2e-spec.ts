@@ -625,13 +625,17 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       outOfScope(await api('get', '/regions/REG-OROMIA', 'AMHARA'));
       expect((await api('get', '/regions/REG-OROMIA', 'ADAMA')).status).toBe(200);
     },
-    'GET /api/regions/{id}/soil': async () => {
-      outOfScope(await api('get', '/regions/REG-OROMIA/soil', 'AMHARA'));
-      expect((await api('get', '/regions/REG-OROMIA/soil', 'ZONE')).status).toBe(200);
+    'GET /api/regions/submissions/inbox': async () => {
+      outOfScope(await api('get', '/regions/submissions/inbox', 'AMHARA'));
     },
-    'GET /api/regions/{id}/analysis': async () => {
-      outOfScope(await api('get', '/regions/REG-OROMIA/analysis', 'AMHARA'));
-      expect((await api('get', '/regions/REG-OROMIA/analysis', 'ZONE')).status).toBe(200);
+    'GET /api/regions/{id}/submissions/{sid}/download': async () => {
+      outOfScope(await api('get', '/regions/REG-OROMIA/submissions/SUB-TEST/download', 'AMHARA'));
+    },
+    'GET /api/regions/{id}/analysis/export': async () => {
+      outOfScope(await api('get', '/regions/REG-OROMIA/analysis/export?format=csv', 'AMHARA'));
+    },
+    'GET /api/regions/{id}/submissions/{sid}/export': async () => {
+      outOfScope(await api('get', '/regions/REG-OROMIA/submissions/SUB-TEST/export?format=csv', 'AMHARA'));
     },
     'GET /api/regions/{id}/soil-overlay': async () => {
       outOfScope(await api('get', '/regions/REG-OROMIA/soil-overlay', 'AMHARA'));
@@ -647,9 +651,6 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
     'GET /api/regions/{id}/pre-submission-check': async () => {
       outOfScope(await api('get', '/regions/REG-OROMIA/pre-submission-check', 'AMHARA'));
       expect((await api('get', '/regions/REG-OROMIA/pre-submission-check', 'OROMIA')).status).toBe(200);
-    },
-    'POST /api/regions/{id}/submit': async () => {
-      outOfScope(await api('post', '/regions/REG-OROMIA/submit', 'AMHARA').send({ pin: PIN, finalComments: 'Scope test' }));
     },
     'POST /api/regions/{id}/submissions/prepare': async () => {
       outOfScope(await api('post', '/regions/REG-OROMIA/submissions/prepare', 'AMHARA').send({ seasonId: 'MEHER-2026' }));

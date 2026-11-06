@@ -52,6 +52,11 @@ export class AdminUnitsService {
     return this.r(m).find({ where: { parentId }, order: { sort: 'ASC', name: 'ASC' } });
   }
 
+  /** Children that are in use: a deactivated zone or woreda takes no part in review, totals or analysis. */
+  activeChildren(parentId: string, m?: EntityManager): Promise<AdminUnit[]> {
+    return this.r(m).find({ where: { parentId, active: true }, order: { sort: 'ASC', name: 'ASC' } });
+  }
+
   subtree(unit: AdminUnit, m?: EntityManager): Promise<AdminUnit[]> {
     return this.r(m)
       .createQueryBuilder('a')

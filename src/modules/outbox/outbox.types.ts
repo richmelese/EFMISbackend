@@ -32,5 +32,15 @@ export class OutboxProblem {
   ) {}
 }
 
+/** A message reached its destination (status SENT, or ACKED when the receiver acknowledged at once). */
+export class OutboxDelivered {
+  constructor(
+    readonly channel: OutboxChannel,
+    readonly messageId: string,
+    readonly payload: Record<string, unknown>,
+    readonly acked: boolean
+  ) {}
+}
+
 export const DEFAULT_MAX_ATTEMPTS = 8;
 export const backoffMs = (attempts: number): number => Math.min(30_000 * 2 ** Math.max(attempts - 1, 0), 6 * 3_600_000);

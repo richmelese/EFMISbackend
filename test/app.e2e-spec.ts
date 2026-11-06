@@ -148,15 +148,12 @@ describe('EFMIS API (e2e)', () => {
     expect((await api('get', `/farmers/${newFarmerId}`, t.ZONE)).body.approvalLevel).toBe('Zone Approved');
   });
 
-  it('region soil analysis and signed submission to MoA', async () => {
-    const soil = await api('get', '/regions/REG-OROMIA/soil?layer=P_DEFICIENCY', t.REGION);
-    expect(soil.body.layerValue).toBe(81);
-    expect(soil.body.hafas.prescription).toMatch(/70% Boron-fortified NPSB/);
-    expect((await api('get', '/regions/REG-AMHARA/soil', t.REGION)).status).toBe(403);
-    const sub = await api('post', '/regions/REG-OROMIA/submit', t.REGION).send({ pin: PIN, finalComments: 'Final Meher demand' });
-    expect(sub.status).toBe(201);
-    expect(sub.body.receiptNo).toMatch(/^RCPT-MOA-OR-/);
-    expect((await api('get', `/farmers/${newFarmerId}`, t.REGION)).body.approvalLevel).toBe('Region Approved');
+  it('region soil overlay; the one-step legacy submit is gone (signed submission: regional-submission.e2e-spec.ts)', async () => {
+    const overlay = await api('get', '/regions/REG-OROMIA/soil-overlay', t.REGION);
+    expect(overlay.status).toBe(200);
+    expect(overlay.body.units.length).toBeGreaterThan(0);
+    expect((await api('get', '/regions/REG-AMHARA/soil-overlay', t.REGION)).status).toBe(403);
+    expect((await api('post', '/regions/REG-OROMIA/submit', t.REGION).send({ pin: PIN })).status).toBe(404);
   });
 
   it('drill-down National -> Region -> Zone -> Woreda -> Kebele -> Farmer', async () => {

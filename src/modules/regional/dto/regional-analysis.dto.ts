@@ -96,3 +96,18 @@ export class EvaluateAlertsResultDto {
   resolved: number;
   findings: AlertFindingDto[];
 }
+
+export class InboxItemDto {
+  id: string;
+  regionId: string;
+  regionName: string;
+  seasonId: string;
+  version: number;
+  status: string;
+  receiptNo: string;
+  grossDemandMT: number;
+  receivedAt: string | null;
+  /** Acknowledgement deadline (24 h after receipt) */
+  ackDueAt: string | null;
+  acknowledgedAt: string | null;
+}

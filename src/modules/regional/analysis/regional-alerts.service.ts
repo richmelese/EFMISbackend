@@ -90,7 +90,7 @@ export class RegionalAlertsService {
   async evaluate(region: AdminUnit, seasonId: string) {
     const th = await this.thresholds(region.id);
     const season = await this.seasons.byId(seasonId);
-    const zones = await this.adminUnits.children(region.id);
+    const zones = await this.adminUnits.activeChildren(region.id);
     const findings = [
       ...(await this.demandRules(region, zones, season, th)),
       ...(await this.pendingRule(region, zones, seasonId, th)),

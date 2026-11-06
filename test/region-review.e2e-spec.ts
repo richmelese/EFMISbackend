@@ -183,16 +183,12 @@ describe('Region review: zone package review (e2e)', () => {
     ]);
   });
 
-  it('regional bureau head approves zone package: lines aggregate into region package, not auto-forwarded', async () => {
-    // Regional expert does NOT have region:approve permission
-    const expertAttempt = await decide(R1, 'OROMIA_EXPERT', { action: 'APPROVE', pin: DEMO_PIN });
-    expect(expertAttempt.status).toBe(403);
-
-    // Regional bureau head approves with PIN signature
-    const headApproval = await decide(R1, 'OROMIA_HEAD', { action: 'APPROVE', pin: DEMO_PIN });
-    expect(headApproval.status).toBe(200);
+  it('regional expert approves the zone package (region:review): lines aggregate into the region package, not auto-forwarded', async () => {
+    // The expert reviews and approves zone packages; only the final submission needs the Bureau Head (REQ-1.2-007)
+    const approval = await decide(R1, 'OROMIA_EXPERT', { action: 'APPROVE', pin: DEMO_PIN });
+    expect(approval.status).toBe(200);
     // Region package is NOT forwarded automatically (forwardIfComplete returns false)
-    expect(headApproval.body).toMatchObject({ forwarded: false });
+    expect(approval.body).toMatchObject({ forwarded: false });
 
     // Zone package Z2 is now APPROVED
     const z2 = await pkg(Z2, 'ZONE');

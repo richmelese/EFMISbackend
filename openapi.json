@@ -5874,6 +5874,51 @@
         ]
       }
     },
+    "/api/regions/submissions/inbox": {
+      "get": {
+        "operationId": "RegionalController_inbox",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "SUBMITTED",
+                "RECEIVED",
+                "ACKNOWLEDGED",
+                "DELIVERY_FAILED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InboxItemDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "MoA inbox: regional submissions sent to the Ministry, newest first (national users)",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
     "/api/regions/{id}": {
       "get": {
         "operationId": "RegionalController_get",
@@ -5905,82 +5950,6 @@
           }
         ],
         "summary": "One region with its nested hierarchy",
-        "tags": [
-          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
-        ]
-      }
-    },
-    "/api/regions/{id}/soil": {
-      "get": {
-        "operationId": "RegionalController_soil",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "layer",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "N_DEFICIENCY",
-                "P_DEFICIENCY",
-                "S_DEFICIENCY",
-                "B_DEFICIENCY",
-                "ZN_DEFICIENCY",
-                "K_DEFICIENCY",
-                "SOIL_PH",
-                "DROUGHT_RISK"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "NSIS soil layer, HaFAS recommendation and demand-vs-soil scientific validation",
-        "tags": [
-          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
-        ]
-      }
-    },
-    "/api/regions/{id}/analysis": {
-      "get": {
-        "operationId": "RegionalController_analysis",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Historical trends, zone hotspots and risk assessment",
         "tags": [
           "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
         ]
@@ -6164,6 +6133,163 @@
         ]
       }
     },
+    "/api/regions/{id}/analysis/export": {
+      "get": {
+        "operationId": "RegionalController_exportAnalysis",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "pdf",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv",
+                "pdf"
+              ]
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the current season",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "zone",
+              "type": "string",
+              "enum": [
+                "zone",
+                "woreda"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The analysis report (attachment)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Regional analysis report (overlay, hotspots, trends, open alerts) as PDF, Excel or CSV; audited",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
+    "/api/regions/{id}/submissions/{sid}/export": {
+      "get": {
+        "operationId": "RegionalController_exportSubmission",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "pdf",
+              "type": "string",
+              "enum": [
+                "xlsx",
+                "csv",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submission package (attachment)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Submission package (summary, zones, checks, approval history, receipt) as PDF, Excel or CSV; audited",
+        "tags": [
+          "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
+        ]
+      }
+    },
     "/api/regions/{id}/pre-submission-check": {
       "get": {
         "operationId": "RegionalController_preSubmissionCheck",
@@ -6189,7 +6315,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/QualityReportDto"
                 }
               }
             }
@@ -6339,7 +6465,14 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalSubmission"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6624,9 +6757,9 @@
         ]
       }
     },
-    "/api/regions/{id}/submit": {
-      "post": {
-        "operationId": "RegionalController_submit",
+    "/api/regions/{id}/submissions/{sid}/download": {
+      "get": {
+        "operationId": "RegionalController_download",
         "parameters": [
           {
             "name": "id",
@@ -6635,21 +6768,27 @@
             "schema": {
               "type": "string"
             }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SubmitRegionDto"
-              }
+          },
+          {
+            "name": "sid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
-          "201": {
-            "description": ""
+          "200": {
+            "description": "The submission package (attachment)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6657,7 +6796,7 @@
             "bearer": []
           }
         ],
-        "summary": "Legacy/Deprecated: Single-step submit regional demand to MoA",
+        "summary": "Download the frozen submission package as JSON (manual fallback); audited",
         "tags": [
           "Regions — Analysis & MoA Submission (REQ-1.2-005/007, REQ-1.3-002)"
         ]
@@ -6696,7 +6835,17 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubmissionVersionDto"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6747,7 +6896,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionComparisonDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6784,7 +6940,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcknowledgeResultDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -21475,6 +21638,61 @@
           "message"
         ]
       },
+      "InboxItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "regionId": {
+            "type": "string"
+          },
+          "regionName": {
+            "type": "string"
+          },
+          "seasonId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "receiptNo": {
+            "type": "string"
+          },
+          "grossDemandMT": {
+            "type": "number"
+          },
+          "receivedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "ackDueAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Acknowledgement deadline (24 h after receipt)"
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "regionId",
+          "regionName",
+          "seasonId",
+          "version",
+          "status",
+          "receiptNo",
+          "grossDemandMT",
+          "receivedAt",
+          "ackDueAt",
+          "acknowledgedAt"
+        ]
+      },
       "RefDto": {
         "type": "object",
         "properties": {
@@ -21858,6 +22076,60 @@
           "findings"
         ]
       },
+      "QualityIssueDto": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string",
+            "description": "BLOCKING stops \"send for approval\"; WARNING does not",
+            "enum": [
+              "WARNING",
+              "BLOCKING"
+            ]
+          },
+          "check": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "check",
+          "message"
+        ]
+      },
+      "QualityReportDto": {
+        "type": "object",
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "sumOfZonesMT": {
+            "type": "number"
+          },
+          "regionalTotalMT": {
+            "type": "number"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityIssueDto"
+            }
+          }
+        },
+        "required": [
+          "passed",
+          "checkedAt",
+          "sumOfZonesMT",
+          "regionalTotalMT",
+          "issues"
+        ]
+      },
       "PrepareSubmissionDto": {
         "type": "object",
         "properties": {
@@ -22111,6 +22383,266 @@
           "sha256",
           "uploadedBy",
           "createdAt"
+        ]
+      },
+      "SubmissionVersionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "receiptNo": {
+            "type": "string"
+          },
+          "payloadHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "payloadSizeBytes": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "ackDueAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Acknowledgement deadline set when MoA received the submission (24 h)"
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "withdrawnAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "withdrawnReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "workflowCaseId": {
+            "type": "string",
+            "nullable": true
+          },
+          "finalComments": {
+            "type": "string",
+            "nullable": true
+          },
+          "dataQuality": {
+            "$ref": "#/components/schemas/QualityReportDto"
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Totals by fertilizer type and zone count"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Only with `full=true`: the frozen payload"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "receiptNo",
+          "payloadHash",
+          "payloadSizeBytes",
+          "createdAt",
+          "receivedAt",
+          "ackDueAt",
+          "acknowledgedAt",
+          "withdrawnAt",
+          "withdrawnReason",
+          "workflowCaseId",
+          "finalComments",
+          "dataQuality",
+          "summary"
+        ]
+      },
+      "FieldChangeDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          },
+          "delta": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "field",
+          "from",
+          "to",
+          "delta"
+        ]
+      },
+      "TypeDiffDto": {
+        "type": "object",
+        "properties": {
+          "fertilizerType": {
+            "type": "string"
+          },
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          },
+          "delta": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "from",
+          "to",
+          "delta"
+        ]
+      },
+      "ZoneDiffDto": {
+        "type": "object",
+        "properties": {
+          "zoneId": {
+            "type": "string"
+          },
+          "zoneName": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "SAME",
+              "ADDED",
+              "REMOVED",
+              "CHANGED"
+            ]
+          },
+          "fromQtl": {
+            "type": "number"
+          },
+          "toQtl": {
+            "type": "number"
+          },
+          "deltaQtl": {
+            "type": "number"
+          },
+          "byType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TypeDiffDto"
+            }
+          }
+        },
+        "required": [
+          "zoneId",
+          "zoneName",
+          "change",
+          "fromQtl",
+          "toQtl",
+          "deltaQtl",
+          "byType"
+        ]
+      },
+      "CheckPairDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityIssueDto"
+            }
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityIssueDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "SubmissionComparisonDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeDto"
+            }
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ZoneDiffDto"
+            }
+          },
+          "commentsChanged": {
+            "type": "boolean"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/CheckPairDto"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "fromStatus",
+          "toStatus",
+          "changes",
+          "zones",
+          "commentsChanged",
+          "checks"
+        ]
+      },
+      "AcknowledgeResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
         ]
       },
       "UpdateCarryOverDto": {

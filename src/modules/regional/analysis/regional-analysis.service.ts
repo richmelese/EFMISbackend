@@ -8,8 +8,8 @@ import { AdminUnit } from '../../admin-units/entities/admin-unit.entity';
 import { AdminUnitsService } from '../../admin-units/admin-units.service';
 import { ALL_TYPES, DemandTotal } from '../../aggregation/entities/demand-total.entity';
 import { AlertsService } from '../../alerts/alerts.service';
-import { NsisAdapter, SoilProfileDto } from '../../external/adapters/nsis.adapter';
-import { WeatherAdapter, WeatherRiskDto } from '../../external/adapters/weather.adapter';
+import { NsisAdapter, SoilProfileDto } from '../../external/nsis/nsis.adapter';
+import { WeatherAdapter, WeatherRiskDto } from '../../external/weather/weather.adapter';
 import { SeasonsService } from '../../seasons/seasons.service';
 
 /** Map layers: soil profile / weather field shown per unit. DEMAND_VS_SOIL is the difference % itself. */
@@ -77,9 +77,9 @@ export class RegionalAnalysisService {
 
   /** The units analysed: the region's zones, or the woredas below them. */
   async unitsAt(region: AdminUnit, level: 'zone' | 'woreda'): Promise<AdminUnit[]> {
-    const zones = await this.adminUnits.children(region.id);
+    const zones = await this.adminUnits.activeChildren(region.id);
     if (level === 'zone') return zones;
-    return (await Promise.all(zones.map(z => this.adminUnits.children(z.id)))).flat();
+    return (await Promise.all(zones.map(z => this.adminUnits.activeChildren(z.id)))).flat();
   }
 
   /** Soil profile with fallback to the last cached answer when NSIS is unreachable (REQ-1.5-001). */
@@ -138,7 +138,7 @@ export class RegionalAnalysisService {
       this.ds.getRepository(DemandTotal).createQueryBuilder('t')
         .where('t.seasonId = :seasonId AND t.stage = :stage AND t.unitId IN (:...ids)', { seasonId, stage: 'REGION_APPROVED', ids: ids.length ? ids : [''] })
         .getMany(),
-      this.farmAreas((await this.adminUnits.children(region.id)).map(z => z.id), seasonId)
+      this.farmAreas((await this.adminUnits.activeChildren(region.id)).map(z => z.id), seasonId)
     ]);
     const qtl = (unitId: string, type: string) => Number(totals.find(t => t.unitId === unitId && t.fertilizerType === type)?.quintals ?? 0);
 
@@ -198,7 +198,7 @@ export class RegionalAnalysisService {
   /** Demand per season for the region and its zones, from `demand_totals` (decision P1). */
   async trends(region: AdminUnit, type: string | undefined) {
     const fertilizerType = (type || ALL_TYPES).toUpperCase();
-    const zones = await this.adminUnits.children(region.id);
+    const zones = await this.adminUnits.activeChildren(region.id);
     const ids = [region.id, ...zones.map(z => z.id)];
     const [seasons, totals] = await Promise.all([
       this.seasons.list(),

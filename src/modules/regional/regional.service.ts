@@ -7,7 +7,6 @@ import { Farmer } from '../farmers/entities/farmer.entity';
 import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
 import { DemandPackage, DemandPackageLine, DemandPackageMember } from '../reviews/packages/entities/demand-package.entity';
 import { DemandTotal, DemandTotalsCheck, ALL_TYPES } from '../aggregation/entities/demand-total.entity';
-import { RULES } from '../../common/constants/rules';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { nowStamp, round, sha256, stamp } from '../../common/utils/helpers';
@@ -15,7 +14,7 @@ import { assertInScope, assertUnitVisible, isNational } from '../../common/utils
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { AggregationService } from '../aggregation/aggregation.service';
-import { ExternalService, NSIS_LAYERS } from '../external/external.service';
+import { ExternalService } from '../external/external.service';
 import { AuditService } from '../audit/audit.service';
 import { SignaturesService } from '../signatures/signatures.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -24,6 +23,7 @@ import { SettingsService } from '../settings/settings.service';
 import { StorageService } from '../storage/storage.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { SeasonsService } from '../seasons/seasons.service';
+import { diffZones } from './submission-diff';
 import {
   ManualFallbackDto,
   PrepareSubmissionDto,
@@ -32,8 +32,6 @@ import {
   SubmitRegionDto,
   WithdrawSubmissionDto
 } from './dto/regional.dto';
-
-type NsisProfile = NonNullable<Awaited<ReturnType<ExternalService['nsisProfile']>>>;
 
 export interface DataQualityIssue {
   severity: 'BLOCKING' | 'WARNING';
@@ -100,114 +98,6 @@ export class RegionalService {
     return nested;
   }
 
-  private recommendation(profile: NsisProfile, regionName: string) {
-    const d = profile.deficiencies;
-    const fortify = d.B >= 30 ? 'Boron-fortified NPSB' : 'NPS';
-    const acid = profile.acidity.acidicAreaPct >= 40;
-    return {
-      engine: 'HaFAS Agronomic Engine (rule-based v1)',
-      confidence: profile.confidence,
-      verifiedPct: profile.verifiedPct,
-      prescription: `Allocate 70% ${fortify} and 30% Granular Urea.${
-        d.P >= 70 ? ' Substitute straight DAP with Boron-fortified blends in high-P sorption vertisols.' : ''
-      }${d.Zn >= 40 ? ' Add Zn-containing blends (NPSZn) where zinc deficiency exceeds 40%.' : ''}${
-        acid ? ' Pair with agricultural lime on acidic soils (pH < 5.5).' : ''
-      }`,
-      recommendedRatesKgHa: profile.recommendedRatesKgHa,
-      rationale: [
-        `P deficiency ${d.P}% of sampled area`,
-        `N deficiency ${d.N}%`,
-        `B deficiency ${d.B}%`,
-        `Acidic area ${profile.acidity.acidicAreaPct}% (avg pH ${profile.acidity.averagePh})`
-      ]
-    };
-  }
-
-  async soil(id: string, layerQ: string | undefined, user: AuthUser) {
-    const r = await this.regionRow(id, user);
-    const profile = await this.external.nsisProfile(r.id);
-    if (!profile) throw Errors.notFound('NSIS soil profile');
-    const layer = String(layerQ || 'P_DEFICIENCY').toUpperCase();
-    if (!NSIS_LAYERS[layer]) throw Errors.badRequest(`layer must be one of ${Object.keys(NSIS_LAYERS).join(', ')}`);
-    const raw = await this.external.nsisRaw(r.id);
-    const layerValue = raw ? raw[NSIS_LAYERS[layer]] : null;
-
-    const seasonId = await this.seasonOf();
-    const totals = await this.ds.getRepository(DemandTotal).find({
-      where: { seasonId, unitId: r.id, stage: 'REGION_APPROVED' }
-    });
-    const totalQtl = totals.find((t) => t.fertilizerType === ALL_TYPES)?.quintals ?? 0;
-    const grossDemandMt = totalQtl / 10;
-    const farmers = await this.farmers.count({ where: { regionId: r.id, deleted: false } }) || 1;
-    const demandPerFarmerQtl = (grossDemandMt * 10) / farmers;
-    const soilNeedQtl = ((profile.recommendedRatesKgHa.NPSB + profile.recommendedRatesKgHa.UREA) / 100) * 1.1;
-    const discrepancyPct = round(((demandPerFarmerQtl - soilNeedQtl) / soilNeedQtl) * 100, 1);
-    const flagged = Math.abs(discrepancyPct) > RULES.anomalyThresholdPct;
-
-    return {
-      region: { id: r.id, name: r.name },
-      layer,
-      layerValue,
-      layerUnit: layer === 'DROUGHT_RISK' ? '% rainfall anomaly' : '% of sampled area',
-      profile,
-      hafas: this.recommendation(profile, r.name),
-      scientificValidation: {
-        demandPerFarmerQtl: round(demandPerFarmerQtl, 2),
-        soilBasedNeedPerFarmerQtl: round(soilNeedQtl, 2),
-        discrepancyPct,
-        flagged,
-        suggestion: !flagged
-          ? 'Demand is consistent with soil fertility needs'
-          : discrepancyPct > 0
-          ? 'Demand may be over-estimated relative to soil needs - review hotspot woredas'
-          : 'Demand may be under-estimated relative to soil needs - consider an increase',
-        confidence: profile.confidence
-      },
-      disclaimer:
-        profile.source === 'NSIS_CACHE'
-          ? `Served from cached NSIS data (version ${profile.dataVersion}, updated ${profile.lastUpdated})`
-          : undefined
-    };
-  }
-
-  async analysis(id: string, user: AuthUser) {
-    const r = await this.regionRow(id, user);
-    const seasonId = await this.seasonOf();
-    const totals = await this.ds.getRepository(DemandTotal).find({
-      where: { seasonId, unitId: r.id, stage: 'REGION_APPROVED' }
-    });
-    const totalQtl = totals.find((t) => t.fertilizerType === ALL_TYPES)?.quintals ?? 0;
-    const grossDemandMt = totalQtl / 10;
-
-    const growth = [0.86, 0.9, 0.93, 0.96, 1];
-    const years = [2022, 2023, 2024, 2025, 2026];
-    const profile = await this.external.nsisProfile(r.id);
-    const drill = await this.aggregation.drilldown('REGION', r.id);
-    const zones: any[] = drill.children ?? [];
-
-    return {
-      region: { id: r.id, name: r.name },
-      trend: years.map((y, i) => ({
-        year: y,
-        demandMT: Math.round(grossDemandMt * growth[i]),
-        uptakeMT: i < 4 ? Math.round((grossDemandMt * 0.8 * growth[i]) / growth[3]) : null,
-        repaymentRatePct: round(90 + i * 1.2, 1)
-      })),
-      hotspots: zones.map((z) => ({
-        zoneId: z.id,
-        zone: z.name,
-        demandMT: z.demandMT,
-        pDeficiencyPct: profile?.deficiencies.P,
-        concern: z.demandMT > 0 && profile && profile.deficiencies.P > 70 ? 'HIGH demand / LOW soil P' : 'NORMAL'
-      })),
-      riskAssessment: {
-        drought: profile?.climate.droughtRisk,
-        rainfallAnomalyPct: profile?.climate.rainfallAnomalyPct,
-        priceShock: 'MODERATE'
-      }
-    };
-  }
-
   async dataQuality(regionId: string, seasonId: string): Promise<DataQualityReport> {
     const issues: DataQualityIssue[] = [];
 
@@ -222,7 +112,7 @@ export class RegionalService {
     }
 
     // Zone packages count and status
-    const allZones = await this.adminUnits.children(regionId);
+    const allZones = await this.adminUnits.activeChildren(regionId);
     const zonePackages: Array<{ admin_unit_id: string; status: string }> = regPkg
       ? await this.ds.query(
           `SELECT p.admin_unit_id, p.status FROM demand_package_members pm
@@ -299,7 +189,7 @@ export class RegionalService {
     });
 
     const lines = await this.ds.getRepository(DemandPackageLine).find({ where: { packageId: regPkg.id } });
-    const zones = await this.adminUnits.children(region.id);
+    const zones = await this.adminUnits.activeChildren(region.id);
 
     const byZone: Array<{ zoneId: string; zoneName: string; lines: Record<string, number>; totalQtl: number }> = [];
     const members = await this.ds.getRepository(DemandPackageMember).find({
@@ -319,7 +209,7 @@ export class RegionalService {
       });
     }
 
-    const nsis = await this.external.nsisProfile(region.id);
+    const nsis = await this.external.getSoilProfile(region.id);
 
     return {
       metadata: {
@@ -436,7 +326,7 @@ export class RegionalService {
       // Notify Regional Bureau Head
       await this.notifications.notify(
         {
-          role: 'REGIONAL_BUREAU_HEAD',
+          role: 'REGION',
           unitId: r.id,
           title: `${r.name} regional demand ready for approval`,
           message: `Submission version ${sub.version} prepared by ${user.name} is waiting for your signature.`,
@@ -576,7 +466,7 @@ export class RegionalService {
 
       await this.notifications.notify(
         {
-          role: 'REGIONAL_EXPERT',
+          role: 'REGION',
           unitId: r.id,
           title: `${r.name} submission returned by Bureau Head`,
           message: dto.comments,
@@ -725,7 +615,7 @@ export class RegionalService {
 
       await this.notifications.notify(
         {
-          role: 'REGIONAL_BUREAU_HEAD',
+          role: 'REGION',
           unitId: s.regionId,
           title: 'MoA acknowledged your submission',
           message: `Receipt ${s.receiptNo} acknowledged by Ministry of Agriculture.`
@@ -744,6 +634,7 @@ export class RegionalService {
       where: { regionId: r.id, seasonId },
       order: { version: 'DESC' }
     });
+    const deadlines = await this.outbox.ackDeadlines(rows.map((s) => s.outboxMessageId).filter((m): m is string => !!m));
     return rows.map((s) => ({
       id: s.id,
       version: s.version,
@@ -752,7 +643,12 @@ export class RegionalService {
       payloadHash: s.payloadHash,
       payloadSizeBytes: s.payloadSizeBytes,
       createdAt: stamp(s.createdAt),
+      receivedAt: stamp(s.receivedAt),
+      ackDueAt: s.outboxMessageId ? stamp(deadlines.get(s.outboxMessageId) ?? null) : null,
       acknowledgedAt: stamp(s.acknowledgedAt),
+      withdrawnAt: stamp(s.withdrawnAt),
+      withdrawnReason: s.withdrawnReason,
+      workflowCaseId: s.workflowCaseId,
       finalComments: s.finalComments,
       dataQuality: s.dataQuality,
       summary: s.payload?.summary,
@@ -791,18 +687,10 @@ export class RegionalService {
       to: b.version,
       fromStatus: a.status,
       toStatus: b.status,
-      changes
+      changes,
+      zones: diffZones(a.payload?.byZone, b.payload?.byZone),
+      commentsChanged: (a.payload?.comments ?? null) !== (b.payload?.comments ?? null),
+      checks: { from: a.dataQuality?.issues ?? [], to: b.dataQuality?.issues ?? [] }
     };
-  }
-
-  /**
-   * Deprecated single-step submit for backward compatibility (REQ-1.2-007 old flow).
-   */
-  async submit(id: string, dto: SubmitRegionDto, user: AuthUser, ctx: RequestContext) {
-    const r = await this.regionRow(id, user, true);
-    const seasonId = await this.seasonOf();
-    const draft = await this.prepare(r.id, { seasonId, comments: dto.finalComments }, user, ctx);
-    await this.sendForApproval(r.id, draft.id, { comments: dto.finalComments }, user, ctx);
-    return this.approveAndSubmit(r.id, draft.id, dto, user, ctx);
   }
 }

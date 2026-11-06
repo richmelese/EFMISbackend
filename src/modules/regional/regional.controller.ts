@@ -6,14 +6,15 @@ import {
   Param,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseInterceptors
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiConsumes, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
-import { NSIS_LAYERS } from '../external/external.service';
 import {
   ManualFallbackDto,
   PrepareSubmissionDto,
@@ -26,8 +27,16 @@ import {
   UploadSubmissionDocumentDto,
   WithdrawSubmissionDto
 } from './dto/regional.dto';
-import { EvaluateAlertsResultDto, RegionalTrendsDto, SoilOverlayDto } from './dto/regional-analysis.dto';
+import { InboxItemDto, EvaluateAlertsResultDto, RegionalTrendsDto, SoilOverlayDto } from './dto/regional-analysis.dto';
 import { RegionalService } from './regional.service';
+import { AcknowledgeResultDto, QualityReportDto, SubmissionComparisonDto, SubmissionVersionDto } from './dto/regional-submission.dto';
+import { RegionalSubmission } from './entities/regional-submission.entity';
+import { RegionalSubmissionDocument } from './entities/regional-submission-document.entity';
+import { RegionalReportsService } from './regional-reports.service';
+import { TABLE_EXPORT_TYPES } from '../../common/utils/table-export';
+import { AuditService } from '../audit/audit.service';
+import { RegionalAnalysisExportQueryDto, RegionalSubmissionExportQueryDto } from './dto/regional.dto';
+import { INBOX_STATUSES, RegionalTrackingService } from './regional-tracking.service';
 import { OVERLAY_LAYERS, RegionalAnalysisService } from './analysis/regional-analysis.service';
 import { RegionalAlertsService } from './analysis/regional-alerts.service';
 
@@ -37,6 +46,9 @@ import { RegionalAlertsService } from './analysis/regional-alerts.service';
 export class RegionalController {
   constructor(
     private readonly regional: RegionalService,
+    private readonly tracking: RegionalTrackingService,
+    private readonly reports: RegionalReportsService,
+    private readonly audit: AuditService,
     private readonly analytics: RegionalAnalysisService,
     private readonly regionalAlerts: RegionalAlertsService
   ) {}
@@ -48,26 +60,20 @@ export class RegionalController {
     return this.regional.list(user);
   }
 
+  @Get('submissions/inbox')
+  @RequirePermissions('national:read')
+  @ApiQuery({ name: 'status', required: false, enum: INBOX_STATUSES })
+  @ApiOkResponse({ type: [InboxItemDto] })
+  @ApiOperation({ summary: 'MoA inbox: regional submissions sent to the Ministry, newest first (national users)' })
+  inbox(@Query('status') status: string | undefined, @CurrentUser() user: AuthUser) {
+    return this.tracking.inbox(user, status);
+  }
+
   @Get(':id')
   @RequirePermissions('aggregation:read')
   @ApiOperation({ summary: 'One region with its nested hierarchy' })
   get(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.regional.get(id, user);
-  }
-
-  @Get(':id/soil')
-  @RequirePermissions('region:analyze')
-  @ApiQuery({ name: 'layer', required: false, enum: Object.keys(NSIS_LAYERS) })
-  @ApiOperation({ summary: 'NSIS soil layer, HaFAS recommendation and demand-vs-soil scientific validation' })
-  soil(@Param('id') id: string, @Query('layer') layer: string | undefined, @CurrentUser() user: AuthUser) {
-    return this.regional.soil(id, layer, user);
-  }
-
-  @Get(':id/analysis')
-  @RequirePermissions('region:analyze')
-  @ApiOperation({ summary: 'Historical trends, zone hotspots and risk assessment' })
-  analysis(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.regional.analysis(id, user);
   }
 
   @Get(':id/soil-overlay')
@@ -98,6 +104,29 @@ export class RegionalController {
     return this.regionalAlerts.evaluate(region, await this.regional.seasonOf(dto.seasonId));
   }
 
+  @Get(':id/analysis/export')
+  @RequirePermissions('region:analyze')
+  @ApiProduces(...Object.values(TABLE_EXPORT_TYPES))
+  @ApiOkResponse({ description: 'The analysis report (attachment)', schema: { type: 'string', format: 'binary' } })
+  @ApiOperation({ summary: 'Regional analysis report (overlay, hotspots, trends, open alerts) as PDF, Excel or CSV; audited' })
+  async exportAnalysis(@Param('id') id: string, @Query() q: RegionalAnalysisExportQueryDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext, @Res() res: Response) {
+    const file = await this.reports.analysisReport(user, id, q.seasonId, q.level ?? 'zone', q.format);
+    await this.audit.record(user, 'DATA_EXPORT', `REGIONAL_ANALYSIS/${file.regionId}`, { format: q.format, rows: file.rows, seasonId: q.seasonId ?? null, level: q.level ?? 'zone' }, { ...ctx, unitId: file.regionId });
+    res.attachment(file.fileName).type(file.type).send(file.body);
+  }
+
+  @Get(':id/submissions/:sid/export')
+  @RequirePermissions('region:review', 'region:approve', 'national:read')
+  @ApiProduces(...Object.values(TABLE_EXPORT_TYPES))
+  @ApiOkResponse({ description: 'The submission package (attachment)', schema: { type: 'string', format: 'binary' } })
+  @ApiOperation({ summary: 'Submission package (summary, zones, checks, approval history, receipt) as PDF, Excel or CSV; audited' })
+  async exportSubmission(@Param('id') id: string, @Param('sid') sid: string, @Query() q: RegionalSubmissionExportQueryDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext, @Res() res: Response) {
+    const file = await this.reports.submissionPackage(user, id, sid, q.format);
+    await this.audit.record(user, 'REGIONAL_SUBMISSION_DOWNLOADED', sid, { format: q.format, rows: file.rows }, { ...ctx, unitId: file.regionId });
+    res.attachment(file.fileName).type(file.type).send(file.body);
+  }
+
+  @ApiOkResponse({ type: QualityReportDto })
   @Get(':id/pre-submission-check')
   @RequirePermissions('region:review', 'region:approve', 'region:submit', 'national:read')
   @ApiQuery({ name: 'seasonId', required: false })
@@ -106,6 +135,7 @@ export class RegionalController {
     return this.regional.preSubmissionCheck(id, user, seasonId);
   }
 
+  @ApiCreatedResponse({ type: RegionalSubmission })
   @Post(':id/submissions/prepare')
   @RequirePermissions('region:review')
   @ApiOperation({ summary: 'Regional expert prepares a new submission draft from the regional package' })
@@ -113,6 +143,7 @@ export class RegionalController {
     return this.regional.prepare(id, dto, user, ctx);
   }
 
+  @ApiOkResponse({ type: RegionalSubmission })
   @Post(':id/submissions/:sid/send-for-approval')
   @HttpCode(200)
   @RequirePermissions('region:review')
@@ -127,6 +158,7 @@ export class RegionalController {
     return this.regional.sendForApproval(id, sid, dto, user, ctx);
   }
 
+  @ApiOkResponse({ type: RegionalSubmission })
   @Post(':id/submissions/:sid/approve')
   @HttpCode(200)
   @RequirePermissions('region:approve')
@@ -141,6 +173,7 @@ export class RegionalController {
     return this.regional.approveAndSubmit(id, sid, dto, user, ctx);
   }
 
+  @ApiOkResponse({ type: RegionalSubmission })
   @Post(':id/submissions/:sid/return')
   @HttpCode(200)
   @RequirePermissions('region:approve')
@@ -155,6 +188,7 @@ export class RegionalController {
     return this.regional.returnSubmission(id, sid, dto, user, ctx);
   }
 
+  @ApiOkResponse({ type: RegionalSubmission })
   @Post(':id/submissions/:sid/withdraw')
   @HttpCode(200)
   @RequirePermissions('region:approve')
@@ -169,6 +203,7 @@ export class RegionalController {
     return this.regional.withdrawSubmission(id, sid, dto, user, ctx);
   }
 
+  @ApiOkResponse({ type: RegionalSubmission })
   @Post(':id/submissions/:sid/manual-fallback')
   @HttpCode(200)
   @RequirePermissions('region:approve')
@@ -183,6 +218,7 @@ export class RegionalController {
     return this.regional.manualFallback(id, sid, dto, user, ctx);
   }
 
+  @ApiCreatedResponse({ type: RegionalSubmissionDocument })
   @Post(':id/submissions/:sid/documents')
   @RequirePermissions('region:review')
   @UseInterceptors(FileInterceptor('file'))
@@ -208,6 +244,7 @@ export class RegionalController {
     return this.regional.attachDocument(id, sid, file, dto.documentType, user, ctx);
   }
 
+  @ApiOkResponse({ type: [RegionalSubmissionDocument] })
   @Get(':id/submissions/:sid/documents')
   @RequirePermissions('region:review', 'region:approve', 'national:read')
   @ApiOperation({ summary: 'List supporting documents attached to a regional submission' })
@@ -215,13 +252,17 @@ export class RegionalController {
     return this.regional.listDocuments(id, sid, user);
   }
 
-  @Post(':id/submit')
-  @RequirePermissions('region:submit')
-  @ApiOperation({ summary: 'Legacy/Deprecated: Single-step submit regional demand to MoA' })
-  submit(@Param('id') id: string, @Body() dto: SubmitRegionDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
-    return this.regional.submit(id, dto, user, ctx);
+  @Get(':id/submissions/:sid/download')
+  @RequirePermissions('region:review', 'region:approve', 'national:read')
+  @ApiOkResponse({ description: 'The submission package (attachment)', schema: { type: 'object', additionalProperties: true } })
+  @ApiOperation({ summary: 'Download the frozen submission package as JSON (manual fallback); audited' })
+  async download(@Param('id') id: string, @Param('sid') sid: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext, @Res({ passthrough: true }) res: Response) {
+    const file = await this.tracking.download(id, sid, user, ctx);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    return file.body;
   }
 
+  @ApiOkResponse({ type: [SubmissionVersionDto] })
   @Get(':id/submissions')
   @RequirePermissions('region:review', 'region:approve', 'region:submit', 'national:read')
   @ApiQuery({ name: 'full', required: false, enum: ['true', 'false'] })
@@ -236,6 +277,7 @@ export class RegionalController {
     return this.regional.listSubmissions(id, String(full) === 'true', user, seasonId);
   }
 
+  @ApiOkResponse({ type: SubmissionComparisonDto })
   @Get(':id/submissions/compare')
   @RequirePermissions('region:review', 'region:approve', 'region:submit', 'national:read')
   @ApiQuery({ name: 'from', required: true })
@@ -252,6 +294,7 @@ export class RegionalController {
     return this.regional.compareSubmissions(id, Number(from), Number(to), user, seasonId);
   }
 
+  @ApiOkResponse({ type: AcknowledgeResultDto })
   @Post(':id/submissions/:sid/acknowledge')
   @HttpCode(200)
   @RequirePermissions('national:edit')

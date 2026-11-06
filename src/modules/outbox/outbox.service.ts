@@ -3,14 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { Job, Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
-import { DataSource, EntityManager, LessThan, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, LessThan, Repository } from 'typeorm';
 import { Errors } from '../../common/utils/errors';
 import { nowStamp, shortId } from '../../common/utils/helpers';
 import { DomainEvents } from '../../common/events';
 import { LoggingStubAdapter } from './adapters/stub.adapters';
 import { MoaDeliveryAdapter } from './adapters/moa-delivery.adapter';
 import { OutboxMessage } from './entities/outbox-message.entity';
-import { backoffMs, ChannelAdapter, DEFAULT_MAX_ATTEMPTS, OutboxChannel, OutboxMessageInput, OutboxProblem } from './outbox.types';
+import { backoffMs, ChannelAdapter, DEFAULT_MAX_ATTEMPTS, OutboxChannel, OutboxDelivered, OutboxMessageInput, OutboxProblem } from './outbox.types';
 
 const QUEUE = 'outbox';
 const LEASE_MS = 5 * 60_000;
@@ -116,6 +116,7 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
         status: result.acked ? 'ACKED' : 'SENT', attempts, sentAt: now, lastError: null, providerRef: result.providerRef ?? null,
         ackedAt: result.acked ? now : null, ackDueAt: awaitsAck ? new Date(now.getTime() + msg.ackWithinHours! * 3_600_000) : null
       });
+      await this.events.publish(new OutboxDelivered(msg.channel, id, msg.payload, !!result.acked)).catch(e => this.logger.error(`Delivered handler failed for ${id}: ${(e as Error).message}`));
     } catch (e) {
       const error = (e as Error)?.message || String(e);
       const dead = attempts >= msg.maxAttempts;
@@ -128,6 +129,17 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
         await this.events.publish(new OutboxProblem('DEAD', msg.channel, id, detail, `OUTBOX-DEAD-${msg.channel}-${nowStamp().slice(0, 10)}`));
       }
     }
+  }
+
+  messageById(id: string): Promise<OutboxMessage | null> {
+    return this.repo.findOne({ where: { id } });
+  }
+
+  /** Acknowledgement deadlines of messages (null: none or already acknowledged). */
+  async ackDeadlines(ids: string[]): Promise<Map<string, Date | null>> {
+    if (!ids.length) return new Map();
+    const rows = await this.repo.find({ where: { id: In(ids) }, select: { id: true, ackDueAt: true } });
+    return new Map(rows.map(r => [r.id, r.ackDueAt]));
   }
 
   async checkAckOverdue(now = new Date()): Promise<number> {

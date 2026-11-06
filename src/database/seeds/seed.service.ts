@@ -5,6 +5,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { EFMIS_DATA } from './data/efmis-data';
 import * as daily from './data/daily-reports-data';
+import { GONDAR_FARMERS, GONDAR_PASSWORD, GONDAR_USERS, regionsWithGondar } from './data/gondar-data';
 import { RULES } from '../../common/constants/rules';
 import { nowStamp, parseStamp, sha256 } from '../../common/utils/helpers';
 import { AuditService } from '../../modules/audit/audit.service';
@@ -193,7 +194,7 @@ export class SeedService {
   private async seedHierarchy(m: EntityManager) {
     const units = { kebele: {} as Record<string, { regionId: string; zoneId: string; woredaId: string }>, woreda: {} as Record<string, { regionId: string; zoneId: string }>, zone: {} as Record<string, { regionId: string }>, kebeleByName: {} as Record<string, string>, regionByName: {} as Record<string, string> };
     let zs = 0, ws = 0, ks = 0;
-    for (const [i, r] of (EFMIS_DATA.regions as any[]).entries()) {
+    for (const [i, r] of regionsWithGondar(EFMIS_DATA.regions).entries()) {
       const f = REGION_FACTORS[r.id] || { hist: r.grossDemandMT * 0.95, soil: 1, arrears: 0 };
       await m.getRepository(Region).insert({
         id: r.id, name: r.name, code: r.code, sharePercent: r.sharePercent, grossDemandMt: r.grossDemandMT, quotaAllocationMt: r.quotaAllocationMT,
@@ -229,13 +230,18 @@ export class SeedService {
   private async seedUsers(m: EntityManager, units: Awaited<ReturnType<SeedService['seedHierarchy']>>) {
     const passwordHash = bcrypt.hashSync(DEMO_PASSWORD, 10);
     const pinHash = bcrypt.hashSync(DEMO_PIN, 10);
-    for (const [id, fullName, email, phone, faydaId, role, title, scope] of USERS) {
+    const gondarHash = bcrypt.hashSync(GONDAR_PASSWORD, 10);
+    const everyone = [
+      ...USERS.map(u => ({ u, hash: passwordHash })),
+      ...GONDAR_USERS.map(([id, fullName, email, phone, role, scope]) => ({ u: [id, fullName, email, phone, null, role, '', scope] as (typeof USERS)[number], hash: gondarHash }))
+    ];
+    for (const { u: [id, fullName, email, phone, faydaId, role, title, scope], hash } of everyone) {
       let regionId = scope.region || null, zoneId = scope.zone || null, woredaId = scope.woreda || null;
       const kebeleId = scope.kebele || null;
       if (kebeleId) ({ regionId, zoneId, woredaId } = units.kebele[kebeleId]);
       else if (woredaId) ({ regionId, zoneId } = units.woreda[woredaId]);
       else if (zoneId) ({ regionId } = units.zone[zoneId]);
-      await m.getRepository(User).insert({ id, fullName, email, phone, faydaId, passwordHash, pinHash, role, title, regionId, zoneId, woredaId, kebeleId });
+      await m.getRepository(User).insert({ id, fullName, email, phone, faydaId, passwordHash: hash, pinHash, role, title: title || null, regionId, zoneId, woredaId, kebeleId });
     }
     for (const [id, fullName, email, phone, role, title] of LOGISTICS_USERS) {
       await m.getRepository(User).insert({ id, fullName, email, phone, passwordHash, pinHash, role, title });
@@ -245,8 +251,8 @@ export class SeedService {
   private async seedFarmers(m: EntityManager, units: Awaited<ReturnType<SeedService['seedHierarchy']>>) {
     const seasonName = EFMIS_DATA.systemMetadata.currentSeason;
     const seasonId = seasonFromName(seasonName)?.id || 'MEHER-2026';
-    for (const f of EFMIS_DATA.farmerRegistry as any[]) {
-      const kebeleId = units.kebeleByName[f.kebele];
+    for (const f of [...(EFMIS_DATA.farmerRegistry as any[]), ...GONDAR_FARMERS]) {
+      const kebeleId = f.kebeleId ?? units.kebeleByName[f.kebele];
       const chain = units.kebele[kebeleId];
       const [first, middle, ...rest] = String(f.name).split(' ');
       const da = await m.getRepository(User).findOne({ where: { fullName: f.daName, role: 'DA' } });

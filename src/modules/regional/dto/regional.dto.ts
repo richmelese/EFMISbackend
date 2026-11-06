@@ -96,3 +96,25 @@ export class EvaluateAlertsDto {
   @IsString()
   seasonId?: string;
 }
+
+export class RegionalAnalysisExportQueryDto {
+  @ApiProperty({ enum: ['xlsx', 'csv', 'pdf'], example: 'pdf' })
+  @IsIn(['xlsx', 'csv', 'pdf'])
+  format: 'xlsx' | 'csv' | 'pdf';
+
+  @ApiPropertyOptional({ example: 'MEHER-2026', description: 'Defaults to the current season' })
+  @IsOptional()
+  @IsString()
+  seasonId?: string;
+
+  @ApiPropertyOptional({ example: 'zone', enum: ['zone', 'woreda'] })
+  @IsOptional()
+  @IsIn(['zone', 'woreda'])
+  level?: 'zone' | 'woreda';
+}
+
+export class RegionalSubmissionExportQueryDto {
+  @ApiProperty({ enum: ['xlsx', 'csv', 'pdf'], example: 'pdf' })
+  @IsIn(['xlsx', 'csv', 'pdf'])
+  format: 'xlsx' | 'csv' | 'pdf';
+}
