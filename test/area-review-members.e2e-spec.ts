@@ -80,8 +80,10 @@ describe('Area review: one kebele at a time (e2e)', () => {
     expect(await status(K1)).toBe('SUBMITTED');
   });
 
-  it('approving the last waiting kebele forwards the woreda package', async () => {
+  it('approving the last waiting kebele stores it; the woreda then submits the whole package', async () => {
     const r = await api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN, memberIds: [K1] });
-    expect(r.body).toMatchObject({ forwarded: true, package: { status: 'SUBMITTED', memberCount: 3 } });
+    expect(r.body).toMatchObject({ forwarded: false, package: { status: 'OPEN', availableActions: ['SUBMIT'] } });
+    const sent = await api('post', `/reviews/packages/${W1}/submit`, 'ADAMA').send({ pin: DEMO_PIN });
+    expect(sent.body).toMatchObject({ status: 'SUBMITTED', memberCount: 3 });
   });
 });

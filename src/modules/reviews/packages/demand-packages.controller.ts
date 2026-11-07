@@ -8,7 +8,7 @@ import { AreaReviewService } from './area-review.service';
 import { DemandPackagesService } from './demand-packages.service';
 import {
   CreatePackageAdjustmentDto, CreatePackageCommentDto, PackageAdjustmentDto, PackageCommentDto, PackageDecisionDto, PackageDecisionResultDto,
-  PackageDetailDto, PackageExportQueryDto, PackageMetricsDto, PackageMetricsQueryDto, PackageQueueItemDto, PackageQueueQueryDto
+  PackageDetailDto, OpenPackagesQueryDto, PackageExportQueryDto, PackageMetricsDto, PackageMetricsQueryDto, PackageQueueItemDto, PackageQueueQueryDto
 } from './dto/area-review.dto';
 import { CurrentKebelePackageQueryDto, DemandPackageDto, SubmitPackageDto } from './dto/demand-package.dto';
 
@@ -35,6 +35,14 @@ export class DemandPackagesController {
   @ApiOkResponse({ type: PackageMetricsDto })
   metrics(@Query() query: PackageMetricsQueryDto, @CurrentUser() user: AuthUser) {
     return this.review.metrics(user, query);
+  }
+
+  @Get('open')
+  @RequirePermissions('woreda:review', 'zone:review')
+  @ApiOperation({ summary: 'The woreda (level=woreda) or zone (level=zone) packages still being put together in your area: approved members stored, not yet submitted to the next level' })
+  @ApiOkResponse({ type: PackageQueueItemDto, isArray: true })
+  open(@Query() query: OpenPackagesQueryDto, @CurrentUser() user: AuthUser) {
+    return this.review.open(user, query);
   }
 
   @Get('kebele/current')
@@ -67,11 +75,14 @@ export class DemandPackagesController {
 
   @Post(':id/submit')
   @HttpCode(200)
-  @RequirePermissions('kebele:review')
-  @ApiOperation({ summary: 'Submit an open kebele package to the woreda, signed with the officer PIN' })
+  @RequirePermissions('kebele:review', 'woreda:review', 'zone:review')
+  @ApiOperation({
+    summary:
+      'Submit an open package, signed with the officer PIN: a kebele package to the woreda, or a woreda / zone package (every approved member together) to the next level'
+  })
   @ApiOkResponse({ type: DemandPackageDto })
   submit(@Param('id') id: string, @Body() dto: SubmitPackageDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
-    return this.packages.submit(user, id, { pin: dto.pin, password: dto.password }, ctx);
+    return this.review.submit(user, id, { pin: dto.pin, password: dto.password }, ctx);
   }
 
   @Post(':id/decision')

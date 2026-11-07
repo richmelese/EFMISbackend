@@ -27,6 +27,17 @@ export class PackageQueueQueryDto {
   status?: string;
 }
 
+export class OpenPackagesQueryDto {
+  @ApiProperty({ enum: ['woreda', 'zone'], example: 'woreda', description: 'woreda: woreda packages being put together; zone: zone packages' })
+  @IsIn(['woreda', 'zone'])
+  level: 'woreda' | 'zone';
+
+  @ApiPropertyOptional({ example: 'MEHER-2026', description: 'Defaults to the current season' })
+  @IsOptional()
+  @IsString()
+  seasonId?: string;
+}
+
 export class PackageExportQueryDto {
   @ApiProperty({ enum: TABLE_EXPORT_FORMATS, example: 'xlsx' })
   @IsIn(TABLE_EXPORT_FORMATS)
@@ -208,7 +219,7 @@ export class PackageDetailDto extends DemandPackageDto {
 }
 
 export class PackageDecisionResultDto {
-  @ApiProperty({ example: true, description: 'Every member is approved: the package went to the next level' }) forwarded: boolean;
+  @ApiProperty({ example: true, description: 'Always false now: approving members stores them in the package; submit sends it on (kept for compatibility)' }) forwarded: boolean;
   @ApiProperty({ type: PackageDetailDto }) package: PackageDetailDto;
 }
 

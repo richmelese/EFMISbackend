@@ -173,7 +173,17 @@ describe('Area review: woreda & zone package review (e2e)', () => {
 
     const r = await decide(W1, 'ADAMA', { action: 'APPROVE', pin: DEMO_PIN });
     expect(r.status).toBe(200);
-    expect(r.body.forwarded).toBe(true);
+    expect(r.body.forwarded).toBe(false);
+    expect(r.body.package).toMatchObject({ status: 'OPEN', availableActions: ['SUBMIT'] });
+    expect((await api('get', `/reviews/packages?level=zone&seasonId=${SEASON}`, 'ZONE')).body).toEqual([]);
+    const open = (await api('get', `/reviews/packages/open?level=woreda&seasonId=${SEASON}`, 'ADAMA')).body;
+    expect(open.map((q: any) => [q.id, q.status])).toEqual([[W1, 'OPEN']]);
+    expect((await api('post', `/reviews/packages/${W1}/submit`, 'ADAMA').send({})).status).toBe(400);
+    expect((await api('post', `/reviews/packages/${W1}/submit`, 'ZONE').send({ pin: DEMO_PIN })).status).toBe(403);
+    const sent = await api('post', `/reviews/packages/${W1}/submit`, 'ADAMA').send({ pin: DEMO_PIN });
+    expect(sent.status).toBe(200);
+    expect((await api('post', `/reviews/packages/${W1}/submit`, 'ADAMA').send({ pin: DEMO_PIN })).status).toBe(409);
+    r.body.package = sent.body;
     expect(r.body.package).toMatchObject({ status: 'SUBMITTED', parentPackageId: Z1, memberCount: 2 });
     expect(r.body.package.signatureId).toMatch(/^SIG-/);
     expect(await caseOf(W1)).toEqual({ definition: 'ZONE_PACKAGE_REVIEW', status: 'SUBMITTED', assignee_unit_id: 'ZONE-OR-ESHEWA' });
@@ -204,7 +214,8 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     expect((await adjust(W2, 'ADAMA', { memberPackageId: K1, fertilizerType: 'UREA', newQtl: Math.round((urea - 1) * 100) / 100, justification: 'Zone asked for less Urea' })).status).toBe(201);
 
     const approved = await decide(W2, 'ADAMA', { action: 'APPROVE', pin: DEMO_PIN });
-    expect(approved.body).toMatchObject({ forwarded: true, package: { status: 'SUBMITTED', parentPackageId: Z1 } });
+    expect(approved.body).toMatchObject({ forwarded: false, package: { status: 'OPEN', availableActions: ['SUBMIT'] } });
+    expect((await api('post', `/reviews/packages/${W2}/submit`, 'ADAMA').send({ pin: DEMO_PIN })).body).toMatchObject({ status: 'SUBMITTED', parentPackageId: Z1 });
     const z = await pkg(Z1, 'ZONE');
     expect(z.childPackages.map((c: any) => [c.packageId, c.status, c.supersededByRevision])).toEqual([[W1, 'RETURNED', 2], [W2, 'SUBMITTED', null]]);
     expect((await api('get', `/reviews/packages?level=zone&seasonId=${SEASON}`, 'ZONE')).body.map((q: any) => [q.id, q.status])).toEqual([[W2, 'SUBMITTED']]);
@@ -221,7 +232,9 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     expect((await decide(Z1, 'ZONE', { action: 'RESUME' })).body.package.status).toBe('OPEN');
 
     const r = await decide(Z1, 'ZONE', { action: 'APPROVE', pin: DEMO_PIN });
-    expect(r.body).toMatchObject({ forwarded: true, package: { status: 'SUBMITTED', memberCount: 1 } });
+    expect(r.body).toMatchObject({ forwarded: false, package: { status: 'OPEN', availableActions: ['SUBMIT'] } });
+    r.body.package = (await api('post', `/reviews/packages/${Z1}/submit`, 'ZONE').send({ pin: DEMO_PIN })).body;
+    expect(r.body.package).toMatchObject({ status: 'SUBMITTED', memberCount: 1 });
     expect(await caseOf(Z1)).toEqual({ definition: 'REGION_PACKAGE_REVIEW', status: 'SUBMITTED', assignee_unit_id: 'REG-OROMIA' });
     const w2 = await pkg(W2);
     expect(r.body.package.totalFinalQtl).toBeCloseTo(w2.totalFinalQtl, 2);

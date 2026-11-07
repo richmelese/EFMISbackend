@@ -23,7 +23,7 @@ import {
   CreatePackageAdjustmentDto, CreatePackageCommentDto, PackageAdjustmentDto, PackageCommentDto, PackageDecision, PackageDecisionDto,
   PackageDecisionResultDto, PackageDetailDto, PackageMetricsDto, PackageQueueItemDto, PackageVersionDto
 } from './dto/area-review.dto';
-import { DemandPackageChildDto } from './dto/demand-package.dto';
+import { DemandPackageChildDto, DemandPackageDto } from './dto/demand-package.dto';
 import {
   DemandPackage, DemandPackageAdjustment, DemandPackageLine, DemandPackageMember, DemandPackageVersion, PackageStatus
 } from './entities/demand-package.entity';
@@ -183,8 +183,9 @@ export class AreaReviewService {
         packageId: pkg.id, level, comments, members: plan.map(p => ({ packageId: p.packageId, action: p.action }))
       }, { ...ctx, unitId: pkg.adminUnitId }, m);
 
-      const forwarded = action === 'APPROVE' || action === 'PARTIAL_APPROVE' ? await this.forwardIfComplete(user, pkg, credential, ctx, m) : false;
-      return { forwarded, package: await this.detailOf(user, pkg, m) };
+      // Approving members only stores them in this package; a woreda / zone officer sends the package on with `submit`
+      if ((action === 'APPROVE' || action === 'PARTIAL_APPROVE') && level === 'REGION') await this.refreshRegionTotals(pkg, m);
+      return { forwarded: false, package: await this.detailOf(user, pkg, m) };
     });
   }
 
@@ -220,16 +221,19 @@ export class AreaReviewService {
     return [...new Set(ids)].map(packageId => ({ packageId, action, comments }));
   }
 
-  private async forwardIfComplete(
-    user: AuthUser, pkg: DemandPackage, credential: { pin?: string; password?: string }, ctx: RequestContext, m: EntityManager
-  ): Promise<boolean> {
-    const members = (await this.packages.childPackages(pkg.id, m)).filter(c => !c.released);
-    if (members.some(c => WAITING.includes(c.status as PackageStatus))) return false;
-    const unresolved = members.filter(c => c.status === 'RETURNED' && !members.some(o => o.adminUnitId === c.adminUnitId && o.revision > c.revision));
-    if (unresolved.length) return false;
-    const approved = members.filter(c => c.status === 'APPROVED');
-    if (!approved.length) return false;
+  /** What a woreda / zone package can send on: its approved members, or the reason it cannot go yet. */
+  static readiness(members: DemandPackageChildDto[]): { approved: DemandPackageChildDto[]; blocker: string | null } {
+    const live = members.filter(c => !c.released);
+    const approved = live.filter(c => c.status === 'APPROVED');
+    const waiting = live.filter(c => WAITING.includes(c.status as PackageStatus));
+    if (waiting.length) return { approved, blocker: `${waiting.length} member package(s) are still waiting for a decision (${waiting.map(c => c.unitName).join(', ')})` };
+    const unresolved = live.filter(c => c.status === 'RETURNED' && !live.some(o => o.adminUnitId === c.adminUnitId && o.revision > c.revision));
+    if (unresolved.length) return { approved, blocker: `${unresolved.map(c => c.unitName).join(', ')} was returned and has not been resubmitted yet` };
+    if (!approved.length) return { approved, blocker: 'The package has no approved members to submit' };
+    return { approved, blocker: null };
+  }
 
+  private async storeTotals(pkg: DemandPackage, approved: DemandPackageChildDto[], m: EntityManager) {
     const lines = sumLines(approved);
     await m.getRepository(DemandPackageLine).delete({ packageId: pkg.id });
     await m.getRepository(DemandPackageLine).insert(lines.map(l => ({ packageId: pkg.id, ...l })));
@@ -238,22 +242,70 @@ export class AreaReviewService {
     }
     pkg.memberCount = approved.length;
     pkg.totalApprovedQtl = roundTo(approved.reduce((s, c) => s + c.finalQtl, 0), 2);
-    if (pkg.unitType === 'REGION') {
-      await m.getRepository(DemandPackage).update({ id: pkg.id }, {
-        memberCount: pkg.memberCount,
-        totalApprovedQtl: pkg.totalApprovedQtl
+    return lines;
+  }
+
+  /** The region package is the end of the chain: it only keeps its totals up to date. */
+  private async refreshRegionTotals(pkg: DemandPackage, m: EntityManager): Promise<void> {
+    const { approved, blocker } = AreaReviewService.readiness(await this.packages.childPackages(pkg.id, m));
+    if (blocker) return;
+    await this.storeTotals(pkg, approved, m);
+    await m.getRepository(DemandPackage).update({ id: pkg.id }, { memberCount: pkg.memberCount, totalApprovedQtl: pkg.totalApprovedQtl });
+  }
+
+  /** Woreda / zone officer sends the whole package (every approved member together) to the next level, signed with the PIN. */
+  async submitReviewPackage(user: AuthUser, id: string, credential: { pin?: string; password?: string }, ctx: RequestContext = {}): Promise<PackageDetailDto> {
+    return this.ds.transaction(async m => {
+      const pkg = await this.loadReviewPackage(user, id, m, true);
+      if (pkg.unitType === 'REGION') throw Errors.badRequest('The region package is the last level; it is not submitted');
+      if (pkg.status !== 'OPEN') throw Errors.conflict(`Package ${pkg.id} is already ${pkg.status}`, { status: pkg.status });
+      if (!credential.pin && !credential.password) throw Errors.badRequest('Submitting requires an electronic signature: PIN (or account password)');
+      const { approved, blocker } = AreaReviewService.readiness(await this.packages.childPackages(pkg.id, m));
+      if (blocker) throw Errors.conflict(blocker);
+
+      const lines = await this.storeTotals(pkg, approved, m);
+      const signature = await this.signatures.sign(user, credential, 'DEMAND_PACKAGE', pkg.id, {
+        packageId: pkg.id, revision: pkg.revision, memberPackageIds: approved.map(c => c.packageId), lines
+      }, m);
+      await this.packages.submitToReviewer(pkg, { by: user, signatureId: signature.id }, m);
+      await this.audit.record(user, 'PACKAGE_FORWARDED', pkg.id, {
+        packageId: pkg.id, revision: pkg.revision, memberCount: pkg.memberCount, totalQtl: pkg.totalApprovedQtl,
+        signatureId: signature.id, workflowCaseId: pkg.workflowCaseId, parentPackageId: pkg.parentPackageId
+      }, { ...ctx, unitId: pkg.adminUnitId }, m);
+      return this.detailOf(user, pkg, m);
+    });
+  }
+
+  /** The woreda / zone packages still being put together (not yet sent) in the officer's area. */
+  async open(user: AuthUser, query: { level: 'woreda' | 'zone'; seasonId?: string }): Promise<PackageQueueItemDto[]> {
+    const seasonId = await this.seasonOf(query.seasonId);
+    const scope = scopeCondition(user, 'p', 'adminUnitId');
+    const rows = await this.ds.getRepository(DemandPackage).createQueryBuilder('p')
+      .innerJoinAndSelect('p.adminUnit', 'u')
+      .where('p.unitType = :type AND p.seasonId = :seasonId', { type: query.level.toUpperCase(), seasonId })
+      .andWhere(`p.status = 'OPEN'`)
+      .andWhere(scope.sql, scope.params)
+      .orderBy('p.id', 'ASC')
+      .getMany();
+    const out: PackageQueueItemDto[] = [];
+    for (const p of rows) {
+      const dto = await this.packages.toDto(p, this.ds.manager);
+      out.push({
+        id: p.id, unitType: p.unitType, adminUnitId: p.adminUnitId, unitName: dto.unitName, revision: p.revision, status: p.status,
+        submittedAt: p.submittedAt, autoSubmitted: p.autoSubmitted, decidedAt: p.decidedAt, memberCount: dto.memberCount, totalApprovedQtl: dto.totalApprovedQtl,
+        totalFinalQtl: dto.totalFinalQtl, parentPackageId: p.parentPackageId, pendingHours: null
       });
-      return false;
     }
-    const signature = await this.signatures.sign(user, credential, 'DEMAND_PACKAGE', pkg.id, {
-      packageId: pkg.id, revision: pkg.revision, memberPackageIds: approved.map(c => c.packageId), lines
-    }, m);
-    await this.packages.submitToReviewer(pkg, { by: user, signatureId: signature.id }, m);
-    await this.audit.record(user, 'PACKAGE_FORWARDED', pkg.id, {
-      packageId: pkg.id, revision: pkg.revision, memberCount: pkg.memberCount, totalQtl: pkg.totalApprovedQtl,
-      signatureId: signature.id, workflowCaseId: pkg.workflowCaseId, parentPackageId: pkg.parentPackageId
-    }, { ...ctx, unitId: pkg.adminUnitId }, m);
-    return true;
+    return out;
+  }
+
+  /** Kebele packages go through the kebele officer's submit; woreda / zone packages through the reviewer's. */
+  async submit(user: AuthUser, id: string, credential: { pin?: string; password?: string }, ctx: RequestContext = {}): Promise<DemandPackageDto> {
+    const pkg = await this.ds.getRepository(DemandPackage).findOne({ where: { id }, select: ['id', 'unitType'] });
+    if (!pkg) throw Errors.notFound('Demand package');
+    if (pkg.unitType !== 'KEBELE') return this.submitReviewPackage(user, id, credential, ctx);
+    if (!can(user, 'kebele:review')) throw Errors.forbidden('Submitting a kebele package requires the kebele:review permission');
+    return this.packages.submit(user, id, credential, ctx);
   }
 
   private async reopenForZone(user: AuthUser, zonePkg: DemandPackage, comments: string, m: EntityManager): Promise<void> {
@@ -469,11 +521,13 @@ export class AreaReviewService {
     if (pkg.unitType !== 'REGION' && pkg.status === paused) return ['RESUME'];
     if (pkg.status !== 'OPEN') return [];
     const waiting = members.filter(c => !c.released && c.status === 'SUBMITTED').length;
+    const ready = pkg.unitType !== 'REGION' && !AreaReviewService.readiness(members).blocker;
     const held = pkg.unitType !== 'REGION' && members.some(c => !c.released && c.status === paused);
     return [
       ...(waiting ? ['APPROVE', 'RETURN', ...(waiting > 1 ? ['PARTIAL_APPROVE'] : []), ...(pkg.unitType === 'WOREDA' ? ['HOLD'] : pkg.unitType === 'ZONE' ? ['DISPUTE'] : [])] : []),
       ...(held ? ['RESUME'] : []),
-      ...(waiting ? ['ADJUST'] : [])
+      ...(waiting ? ['ADJUST'] : []),
+      ...(ready ? ['SUBMIT'] : [])
     ];
   }
 

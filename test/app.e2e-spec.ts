@@ -138,13 +138,14 @@ describe('EFMIS API (e2e)', () => {
     expect((await api('post', `/reviews/packages/${kebele.id}/submit`, t.KEBELE).send({ pin: PIN })).status).toBe(200);
     const woredaPkg = (await api('get', `/reviews/packages/${kebele.id}`, t.KEBELE)).body.parentPackageId;
     const forwarded = await api('post', `/reviews/packages/${woredaPkg}/decision`, t.WOREDA).send({ action: 'APPROVE', pin: PIN });
-    expect(forwarded.body.forwarded).toBe(true);
+    expect(forwarded.body.forwarded).toBe(false);
+    expect((await api('post', `/reviews/packages/${woredaPkg}/submit`, t.WOREDA).send({ pin: PIN })).status).toBe(200);
     expect((await api('get', `/farmers/${newFarmerId}`, t.WOREDA)).body.approvalLevel).toBe('Woreda Approved');
     const comment = await api('post', '/reviews/comments', t.ZONE).send({ scopeType: 'ZONE', scopeId: 'ZONE-OR-ESHEWA', text: 'Please check @Adama Woreda figures' });
     expect(comment.status).toBe(201);
     expect(comment.body.mentions).toEqual(['Adama Woreda Agronomist']);
-    const zonePkg = forwarded.body.package.parentPackageId;
-    expect((await api('post', `/reviews/packages/${zonePkg}/decision`, t.ZONE).send({ action: 'APPROVE', pin: PIN })).body.forwarded).toBe(true);
+    const zonePkg = (await api('get', `/reviews/packages/${woredaPkg}`, t.WOREDA)).body.parentPackageId;
+    expect((await api('post', `/reviews/packages/${zonePkg}/decision`, t.ZONE).send({ action: 'APPROVE', pin: PIN })).body.forwarded).toBe(false);
     expect((await api('get', `/farmers/${newFarmerId}`, t.ZONE)).body.approvalLevel).toBe('Zone Approved');
   });
 

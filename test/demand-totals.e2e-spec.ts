@@ -113,7 +113,8 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
     const urea = k1.lines.find((l: any) => l.fertilizerType === 'UREA').finalQtl;
     expect((await api('post', `/reviews/packages/${W1}/adjustments`, 'ADAMA')
       .send({ memberPackageId: K1, fertilizerType: 'UREA', newQtl: urea - 2, justification: 'Flooding in the lowland plots' })).status).toBe(201);
-    expect((await api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN })).body.forwarded).toBe(true);
+    expect((await api('post', `/reviews/packages/${W1}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN })).body.forwarded).toBe(false);
+    expect((await api('post', `/reviews/packages/${W1}/submit`, 'ADAMA').send({ pin: DEMO_PIN })).status).toBe(200);
     const finalQtl = Math.round((k1.totalFinalQtl - 2) * 100) / 100;
     for (const u of CHAIN) expect({ u, ...(await stored(u, 'WOREDA_APPROVED')) }).toEqual({ u, qtl: finalQtl, farmers: k1.memberCount });
     expect((await stored('KEB-01', 'WOREDA_APPROVED', 'UREA')).qtl).toBe(Math.round((urea - 2) * 100) / 100);
@@ -122,8 +123,9 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
     expect((await api('post', `/reviews/packages/${Z1}/decision`, 'ZONE').send({ action: 'RETURN', comments: 'Recheck Urea' })).status).toBe(200);
     for (const u of CHAIN) expect((await stored(u, 'WOREDA_APPROVED')).qtl).toBe(0);
 
-    expect((await api('post', `/reviews/packages/${W2}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN })).body.forwarded).toBe(true);
-    expect((await api('post', `/reviews/packages/${Z1}/decision`, 'ZONE').send({ action: 'APPROVE', pin: DEMO_PIN })).body.forwarded).toBe(true);
+    expect((await api('post', `/reviews/packages/${W2}/decision`, 'ADAMA').send({ action: 'APPROVE', pin: DEMO_PIN })).body.forwarded).toBe(false);
+    expect((await api('post', `/reviews/packages/${W2}/submit`, 'ADAMA').send({ pin: DEMO_PIN })).status).toBe(200);
+    expect((await api('post', `/reviews/packages/${Z1}/decision`, 'ZONE').send({ action: 'APPROVE', pin: DEMO_PIN })).body.forwarded).toBe(false);
     for (const u of CHAIN.slice(1)) expect({ u, ...(await stored(u, 'ZONE_APPROVED')) }).toEqual({ u, qtl: finalQtl, farmers: k1.memberCount });
     expect((await stored('KEB-01', 'ZONE_APPROVED')).qtl).toBe(0);
   });

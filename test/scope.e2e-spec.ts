@@ -533,6 +533,11 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       expect((await api('get', '/reviews/packages?level=woreda', 'ADAMA')).body.map((p: any) => p.id)).toContain(kebele);
       expect((await api('get', '/reviews/packages?level=woreda', 'LUME')).body.filter((p: any) => p.adminUnitId === 'KEB-01')).toEqual([]);
     },
+    'GET /api/reviews/packages/open': async () => {
+      const { woreda } = await adamaPackages();
+      expect((await api('get', '/reviews/packages/open?level=woreda', 'ADAMA')).body.map((p: any) => p.id)).toContain(woreda);
+      expect((await api('get', '/reviews/packages/open?level=woreda', 'LUME')).body.map((p: any) => p.id)).not.toContain(woreda);
+    },
     'GET /api/reviews/packages/metrics': async () => {
       await adamaPackages();
       expect((await api('get', '/reviews/packages/metrics?level=woreda', 'ADAMA')).body.byUnit.map((u: any) => u.unitId)).toContain(

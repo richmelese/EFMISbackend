@@ -72,15 +72,17 @@ describe('Region review: zone package review (e2e)', () => {
     expect((await api('get', `/reviews/packages/kebele/current?seasonId=${SEASON}&unitId=KEB-02`, 'ADMIN')).body.id).toBe(K2);
     expect((await api('post', `/reviews/packages/${K2}/submit`, 'ADMIN').send({ pin: DEMO_PIN })).status).toBe(200);
 
-    // 3. Woreda approves both kebele packages, forwarding W1 to Zone
+    // 3. Woreda approves both kebele packages (stored in W1), then submits W1 to Zone as a whole
     const wApprove = await decide(W1, 'ADAMA', { action: 'APPROVE', pin: DEMO_PIN });
     expect(wApprove.status).toBe(200);
-    expect(wApprove.body).toMatchObject({ forwarded: true });
+    expect(wApprove.body).toMatchObject({ forwarded: false, package: { status: 'OPEN' } });
+    expect((await api('post', `/reviews/packages/${W1}/submit`, 'ADAMA').send({ pin: DEMO_PIN })).body).toMatchObject({ status: 'SUBMITTED' });
 
-    // 4. Zone approves woreda package, submitting Z1 to Region
+    // 4. Zone approves woreda package, then submits Z1 to Region
     const zApprove = await decide(Z1, 'ZONE', { action: 'APPROVE', pin: DEMO_PIN });
     expect(zApprove.status).toBe(200);
-    expect(zApprove.body).toMatchObject({ forwarded: true });
+    expect(zApprove.body).toMatchObject({ forwarded: false, package: { status: 'OPEN' } });
+    expect((await api('post', `/reviews/packages/${Z1}/submit`, 'ZONE').send({ pin: DEMO_PIN })).body).toMatchObject({ status: 'SUBMITTED' });
   });
 
   afterAll(() => t.close());
@@ -173,7 +175,8 @@ describe('Region review: zone package review (e2e)', () => {
     // Resubmit zone revision 2 after approving in zone
     const z2Approve = await decide(Z2, 'ZONE', { action: 'APPROVE', pin: DEMO_PIN });
     expect(z2Approve.status).toBe(200);
-    expect(z2Approve.body).toMatchObject({ forwarded: true });
+    expect(z2Approve.body).toMatchObject({ forwarded: false });
+    expect((await api('post', `/reviews/packages/${Z2}/submit`, 'ZONE').send({ pin: DEMO_PIN })).status).toBe(200);
 
     // Region package now has Z2 as SUBMITTED and Z1 as RETURNED (superseded)
     const regPkgResubmitted = await pkg(R1, 'OROMIA_HEAD');
