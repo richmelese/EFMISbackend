@@ -99,21 +99,6 @@ export const EFMIS_DATA: any = {
       approvalStatus: "Submitted to MoA",
       soilDeficiency: "N, P (Very High), S, Zn",
       zones: [
-        {
-          id: "ZONE-AM-WGOJJAM",
-          name: "West Gojjam Zone",
-          woredas: [
-            { id: "WOR-AM-FINOTE", name: "Finote Selam Zuria", kebeles: [{ id: "KEB-10", name: "Jiga", da: "Abebe Kasahun", farmers: 920, demandMT: 2750 }] },
-            { id: "WOR-AM-MECHA", name: "Mecha Woreda (Merawi)", kebeles: [{ id: "KEB-11", name: "Kurt Bahir", da: "Yared Mekonnen", farmers: 840, demandMT: 2510 }] }
-          ]
-        },
-        {
-          id: "ZONE-AM-EGOJJAM",
-          name: "East Gojjam Zone",
-          woredas: [
-            { id: "WOR-AM-DEBREM", name: "Debre Markos Zuria", kebeles: [{ id: "KEB-12", name: "Yedeb", da: "Fasil Assefa", farmers: 730, demandMT: 2100 }] }
-          ]
-        }
       ]
     },
     {
@@ -246,42 +231,6 @@ export const EFMIS_DATA: any = {
       photoUrl: "farmer_girma.jpg",
       approvalLevel: "Woreda Approved",
       notes: "High potential irrigated wheat cluster"
-    },
-    {
-      id: "FARM-2026-04822",
-      name: "Almaz Hailu Mengesha",
-      faydaId: "FAN-8371-9201-4412",
-      faydaStatus: "VERIFIED_ACTIVE",
-      nationalIdNumber: "NID-ET-04817293",
-      phone: "0923881029",
-      gender: "Female",
-      ageGroup: "46-55",
-      householdSize: 5,
-      educationLevel: "Secondary",
-      primaryOccupation: "Farming",
-      region: "Amhara Region",
-      zone: "West Gojjam Zone",
-      woreda: "Finote Selam Zuria",
-      kebele: "Jiga",
-      cooperative: "Damot Union - Jiga Primary Cooperative (ID: PC-AM-319)",
-      landCertNumber: "NRLAIS-AM-FS-49102-2023",
-      farmSizeHa: 2.50,
-      irrigationAccess: "No (Rainfed Meher)",
-      landTenure: "Owner",
-      crops: ["Maize", "Teff"],
-      demands: [
-        { type: "NPS", requestedQtl: 6.0, recommendedQtl: 5.0, approvedQtl: 5.0, status: "APPROVED" },
-        { type: "UREA", requestedQtl: 7.5, recommendedQtl: 6.0, approvedQtl: 6.0, status: "APPROVED" }
-      ],
-      submissionDate: "2026-08-19",
-      daName: "Abebe Kasahun",
-      creditScore: 92,
-      creditArrearsETB: 0,
-      telebirrPhone: "0923881029",
-      cbeAccount: "1000392817221",
-      photoUrl: "farmer_almaz.jpg",
-      approvalLevel: "Zone Approved",
-      notes: "Acidic soil zone, requires lime + NPS"
     },
     {
       id: "FARM-2026-04823",
