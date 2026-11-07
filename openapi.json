@@ -4760,7 +4760,7 @@
             "name": "stage",
             "required": false,
             "in": "query",
-            "description": "Which approval the figures count (default KEBELE_APPROVED)",
+            "description": "Which approval the figures count (default KEBELE_APPROVED). OWN: the approval of the unit’s own level (kebele: KEBELE_APPROVED, woreda: WOREDA_APPROVED, zone: ZONE_APPROVED, region and country: REGION_APPROVED)",
             "schema": {
               "example": "KEBELE_APPROVED",
               "type": "string",
@@ -4768,7 +4768,8 @@
                 "KEBELE_APPROVED",
                 "WOREDA_APPROVED",
                 "ZONE_APPROVED",
-                "REGION_APPROVED"
+                "REGION_APPROVED",
+                "OWN"
               ]
             }
           },
@@ -4876,7 +4877,7 @@
             "name": "stage",
             "required": false,
             "in": "query",
-            "description": "Which approval the figures count (default KEBELE_APPROVED)",
+            "description": "Which approval the figures count (default KEBELE_APPROVED). OWN: the approval of the unit’s own level (kebele: KEBELE_APPROVED, woreda: WOREDA_APPROVED, zone: ZONE_APPROVED, region and country: REGION_APPROVED)",
             "schema": {
               "example": "KEBELE_APPROVED",
               "type": "string",
@@ -4884,7 +4885,8 @@
                 "KEBELE_APPROVED",
                 "WOREDA_APPROVED",
                 "ZONE_APPROVED",
-                "REGION_APPROVED"
+                "REGION_APPROVED",
+                "OWN"
               ]
             }
           },
@@ -19685,6 +19687,92 @@
           "farmers"
         ]
       },
+      "StageCardDto": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "KEBELE_APPROVED",
+              "WOREDA_APPROVED",
+              "ZONE_APPROVED",
+              "REGION_APPROVED"
+            ],
+            "example": "WOREDA_APPROVED"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "OWN",
+              "NEXT"
+            ],
+            "example": "OWN",
+            "description": "OWN: the approval of the unit’s own level; NEXT: what the level above made of it"
+          },
+          "quintals": {
+            "type": "number",
+            "example": 2100,
+            "description": "Quintals at this stage (all types, or the `type` asked for)"
+          },
+          "mt": {
+            "type": "number",
+            "example": 210
+          },
+          "farmers": {
+            "type": "number",
+            "example": 400
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "PARTIAL",
+              "RETURNED",
+              "WAITING",
+              "NOT_SUBMITTED"
+            ],
+            "example": "APPROVED",
+            "description": "NOT_SUBMITTED: nothing sent up yet; WAITING: sent, no decision; PARTIAL: some members approved; RETURNED: sent back"
+          },
+          "done": {
+            "type": "number",
+            "example": 12,
+            "description": "Requests (kebele stage) or packages (higher stages) approved"
+          },
+          "total": {
+            "type": "number",
+            "example": 15,
+            "description": "Requests (kebele stage) or units with demand (higher stages) that should be approved"
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "example": "Abebe Koyew",
+            "description": "Kebele stage: who submitted the package; higher stages: who approved last"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When that happened"
+          },
+          "auto": {
+            "type": "boolean",
+            "example": true,
+            "description": "Kebele stage: the package was submitted automatically at the deadline"
+          }
+        },
+        "required": [
+          "stage",
+          "role",
+          "quintals",
+          "mt",
+          "farmers",
+          "state",
+          "done",
+          "total"
+        ]
+      },
       "UnitTotalsDto": {
         "type": "object",
         "properties": {
@@ -19885,6 +19973,13 @@
             },
             "description": "The unit at every stage"
           },
+          "cards": {
+            "description": "The unit’s own approval and the next level’s, with state and approver; the cards of the screen",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageCardDto"
+            }
+          },
           "childLevel": {
             "type": "string",
             "example": "KEBELE",
@@ -19930,6 +20025,7 @@
           "breadcrumb",
           "totals",
           "stages",
+          "cards",
           "childLevel",
           "children"
         ]

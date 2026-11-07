@@ -6,7 +6,7 @@ import { round } from '../../../common/utils/helpers';
 import { Errors } from '../../../common/utils/errors';
 import { AdminUnit } from '../../admin-units/entities/admin-unit.entity';
 import { AdminUnitsService } from '../../admin-units/admin-units.service';
-import { ALL_TYPES, DemandTotal } from '../../aggregation/entities/demand-total.entity';
+import { ALL_TYPES, DemandTotal, TotalStage } from '../../aggregation/entities/demand-total.entity';
 import { AlertsService } from '../../alerts/alerts.service';
 import { NsisAdapter, SoilProfileDto } from '../../external/nsis/nsis.adapter';
 import { WeatherAdapter, WeatherRiskDto } from '../../external/weather/weather.adapter';
@@ -106,7 +106,11 @@ export class RegionalAnalysisService {
     }
   }
 
-  /** Registered area (ha) of the farmers in zone packages the region approved, per zone and woreda. */
+  /**
+   * Registered area (ha) per zone and woreda, using the best available zone packages:
+   * submitted (SUBMITTED) zone packages are included so the analysis is available
+   * before the region approves them — which is the whole point of the soil overlay.
+   */
   private async farmAreas(zoneIds: string[], seasonId: string): Promise<Map<string, number>> {
     const rows: Array<{ unit_id: string; ha: string }> = await this.ds.query(
       `WITH fr AS (
@@ -117,7 +121,9 @@ export class RegionalAnalysisService {
          JOIN demand_package_members wm ON wm.package_id = w.id AND wm.child_package_id IS NOT NULL AND wm.released_at IS NULL
          JOIN demand_packages k ON k.id = wm.child_package_id AND k.status = 'APPROVED'
          JOIN demand_package_members pm ON pm.package_id = k.id AND pm.farmer_id IS NOT NULL
-         WHERE z.season_id = $1 AND z.unit_type = 'ZONE' AND z.status = 'APPROVED' AND z.admin_unit_id = ANY($2)
+         WHERE z.season_id = $1 AND z.unit_type = 'ZONE'
+           AND z.status IN ('APPROVED', 'SUBMITTED')
+           AND z.admin_unit_id = ANY($2)
        )
        SELECT u AS unit_id, SUM(fm.size_ha) AS ha
        FROM fr JOIN farms fm ON fm.farmer_id = fr.farmer_id AND fm.active
@@ -134,12 +140,35 @@ export class RegionalAnalysisService {
 
     const units = await this.unitsAt(region, level);
     const ids = units.map(u => u.id);
-    const [totals, areas] = await Promise.all([
-      this.ds.getRepository(DemandTotal).createQueryBuilder('t')
-        .where('t.seasonId = :seasonId AND t.stage = :stage AND t.unitId IN (:...ids)', { seasonId, stage: 'REGION_APPROVED', ids: ids.length ? ids : [''] })
-        .getMany(),
-      this.farmAreas((await this.adminUnits.activeChildren(region.id)).map(z => z.id), seasonId)
-    ]);
+
+    /**
+     * Use the best available demand stage so the analysis is useful BEFORE the
+     * region approves zone packages (which is exactly when the expert needs it).
+     * Priority: REGION_APPROVED > ZONE_APPROVED.
+     * If some units have REGION_APPROVED and some only ZONE_APPROVED, each unit
+     * uses its best available row (the query picks the highest-priority stage per unit).
+     */
+    const STAGE_PRIORITY: TotalStage[] = ['REGION_APPROVED', 'ZONE_APPROVED'];
+    const allTotals = await this.ds.getRepository(DemandTotal).createQueryBuilder('t')
+      .where('t.seasonId = :seasonId AND t.stage IN (:...stages) AND t.unitId IN (:...ids)',
+        { seasonId, stages: STAGE_PRIORITY, ids: ids.length ? ids : [''] })
+      .getMany();
+
+    // For each (unitId, fertilizerType) keep only the highest-priority stage row.
+    const stageRank = (s: TotalStage) => STAGE_PRIORITY.indexOf(s);
+    const bestMap = new Map<string, DemandTotal>();
+    for (const t of allTotals) {
+      const key = `${t.unitId}::${t.fertilizerType}`;
+      const existing = bestMap.get(key);
+      if (!existing || stageRank(t.stage) < stageRank(existing.stage)) bestMap.set(key, t);
+    }
+    const totals = [...bestMap.values()];
+
+    // Determine effective stage used (for the UI notice)
+    const hasRegionApproved = totals.some(t => t.stage === 'REGION_APPROVED');
+    const demandStage: TotalStage = hasRegionApproved ? 'REGION_APPROVED' : 'ZONE_APPROVED';
+
+    const areas = await this.farmAreas((await this.adminUnits.activeChildren(region.id)).map(z => z.id), seasonId);
     const qtl = (unitId: string, type: string) => Number(totals.find(t => t.unitId === unitId && t.fertilizerType === type)?.quintals ?? 0);
 
     const rows: OverlayUnit[] = [];
@@ -182,16 +211,23 @@ export class RegionalAnalysisService {
 
     const stale = rows.filter(r => r.soilSource && r.soilSource !== 'NSIS_API');
     const missing = rows.filter(r => r.differencePct === null).map(r => r.unitId);
+    const demandNotice = demandStage === 'ZONE_APPROVED'
+      ? 'Showing demand from submitted zone packages (not yet region-approved). Approve or return zones after reviewing this analysis.'
+      : null;
     return {
       region: { id: region.id, name: region.name },
       seasonId, layer, level,
+      demandStage,
       units: rows,
       ranking: [...rows].sort((a, b) => Math.abs(b.differencePct ?? 0) - Math.abs(a.differencePct ?? 0)).map(r => r.unitId),
       missingSoilUnits: missing,
       fallback: missing.length === rows.length && rows.length > 0,
-      notice: stale.length
-        ? `Soil data served from ${stale[0].soilSource === 'NSIS_CACHE' ? 'cache' : 'simulated source'} (version ${stale[0].dataVersion}, updated ${stale[0].soilUpdated})`
-        : null
+      notice: [
+        demandNotice,
+        stale.length
+          ? `Soil data served from ${stale[0].soilSource === 'NSIS_CACHE' ? 'cache' : 'simulated source'} (version ${stale[0].dataVersion}, updated ${stale[0].soilUpdated})`
+          : null
+      ].filter(Boolean).join(' | ') || null
     };
   }
 
@@ -200,15 +236,25 @@ export class RegionalAnalysisService {
     const fertilizerType = (type || ALL_TYPES).toUpperCase();
     const zones = await this.adminUnits.activeChildren(region.id);
     const ids = [region.id, ...zones.map(z => z.id)];
+    // For the current season, also include ZONE_APPROVED so trends appear before region approval.
     const [seasons, totals] = await Promise.all([
       this.seasons.list(),
       this.ds.getRepository(DemandTotal).createQueryBuilder('t')
-        .where('t.stage = :stage AND t.fertilizerType = :fertilizerType AND t.unitId IN (:...ids)', { stage: 'REGION_APPROVED', fertilizerType, ids })
+        .where('t.stage IN (:...stages) AND t.fertilizerType = :fertilizerType AND t.unitId IN (:...ids)',
+          { stages: ['REGION_APPROVED', 'ZONE_APPROVED'], fertilizerType, ids })
         .getMany()
     ]);
-    const bySeason = [...seasons].filter(s => totals.some(t => t.seasonId === s.id)).reverse();
+    // Per (unitId, seasonId) prefer REGION_APPROVED over ZONE_APPROVED.
+    const bestTotals = new Map<string, DemandTotal>();
+    for (const t of totals) {
+      const key = `${t.unitId}::${t.seasonId}`;
+      const existing = bestTotals.get(key);
+      if (!existing || (t.stage === 'REGION_APPROVED' && existing.stage !== 'REGION_APPROVED')) bestTotals.set(key, t);
+    }
+    const resolvedTotals = [...bestTotals.values()];
+    const bySeason = [...seasons].filter(s => resolvedTotals.some(t => t.seasonId === s.id)).reverse();
     const series = (unitId: string) => bySeason.map(s => {
-      const q = Number(totals.find(t => t.seasonId === s.id && t.unitId === unitId)?.quintals ?? 0);
+      const q = Number(resolvedTotals.find(t => t.seasonId === s.id && t.unitId === unitId)?.quintals ?? 0);
       return { seasonId: s.id, season: s.name, demandMT: round(q / 10, 2) };
     });
     return {

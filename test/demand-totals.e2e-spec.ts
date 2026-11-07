@@ -194,6 +194,13 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
     expect(row(farmer.approved)).toMatchObject({ counted: true, quintals: 4.4, status: 'KEBELE_APPROVED' });
     expect(row(farmer.pending)).toMatchObject({ counted: false, quintals: 0, status: 'SUBMITTED', requestedQtl: 4.4 });
     expect(row(farmer.deleted)).toBeUndefined();
+    expect(kebele.cards.map((c: any) => `${c.role}:${c.stage}`)).toEqual(['OWN:KEBELE_APPROVED', 'NEXT:WOREDA_APPROVED']);
+    expect(kebele.cards[0]).toMatchObject({ state: 'PARTIAL', done: kebele.totals.farmers });
+    const woredaStage = (await stored('KEB-01', 'WOREDA_APPROVED')).qtl;
+    expect(kebele.cards[1]).toMatchObject({ quintals: woredaStage, state: woredaStage > 0 ? 'APPROVED' : expect.any(String) });
+    if (woredaStage > 0) expect(typeof kebele.cards[1].by).toBe('string');
+    expect(woreda.cards.map((c: any) => `${c.role}:${c.stage}`)).toEqual(['OWN:WOREDA_APPROVED', 'NEXT:ZONE_APPROVED']);
+    expect(national.cards.map((c: any) => `${c.role}:${c.stage}`)).toEqual(['OWN:REGION_APPROVED']);
     const counted = kebele.children.filter((c: any) => c.counted).reduce((s: number, c: any) => s + c.quintals, 0);
     expect(counted).toBeCloseTo(kebele.totals.quintals, 2);
 

@@ -23,9 +23,12 @@ export class DrilldownQueryDto {
   @IsString()
   seasonId?: string;
 
-  @ApiPropertyOptional({ enum: TOTAL_STAGES, example: 'KEBELE_APPROVED', description: 'Which approval the figures count (default KEBELE_APPROVED)' })
+  @ApiPropertyOptional({
+    enum: [...TOTAL_STAGES, 'OWN'], example: 'KEBELE_APPROVED',
+    description: 'Which approval the figures count (default KEBELE_APPROVED). OWN: the approval of the unit’s own level (kebele: KEBELE_APPROVED, woreda: WOREDA_APPROVED, zone: ZONE_APPROVED, region and country: REGION_APPROVED)'
+  })
   @IsOptional()
-  @IsIn(TOTAL_STAGES)
+  @IsIn([...TOTAL_STAGES, 'OWN'])
   stage?: string;
 
   @ApiPropertyOptional({ example: 'UREA', description: 'Show one fertilizer type (children quantities and farmers)' })
@@ -83,6 +86,22 @@ export class StageTotalDto {
   @ApiProperty({ example: 400 }) farmers: number;
 }
 
+export const CARD_STATES = ['APPROVED', 'PARTIAL', 'RETURNED', 'WAITING', 'NOT_SUBMITTED'] as const;
+
+export class StageCardDto {
+  @ApiProperty({ enum: TOTAL_STAGES, example: 'WOREDA_APPROVED' }) stage: string;
+  @ApiProperty({ example: 'OWN', description: 'OWN: the approval of the unit’s own level; NEXT: what the level above made of it' }) role: 'OWN' | 'NEXT';
+  @ApiProperty({ example: 2100, description: 'Quintals at this stage (all types, or the `type` asked for)' }) quintals: number;
+  @ApiProperty({ example: 210 }) mt: number;
+  @ApiProperty({ example: 400 }) farmers: number;
+  @ApiProperty({ enum: CARD_STATES, example: 'APPROVED', description: 'NOT_SUBMITTED: nothing sent up yet; WAITING: sent, no decision; PARTIAL: some members approved; RETURNED: sent back' }) state: string;
+  @ApiProperty({ example: 12, description: 'Requests (kebele stage) or packages (higher stages) approved' }) done: number;
+  @ApiProperty({ example: 15, description: 'Requests (kebele stage) or units with demand (higher stages) that should be approved' }) total: number;
+  @ApiPropertyOptional({ example: 'Abebe Koyew', nullable: true, description: 'Kebele stage: who submitted the package; higher stages: who approved last' }) by: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'When that happened' }) at: Date | null;
+  @ApiPropertyOptional({ example: true, description: 'Kebele stage: the package was submitted automatically at the deadline' }) auto?: boolean;
+}
+
 export class UnitTotalsDto {
   @ApiProperty({ example: 2100, description: 'All fertilizer types (or the `type` asked for)' }) quintals: number;
   @ApiProperty({ example: 210 }) mt: number;
@@ -121,6 +140,7 @@ export class DrilldownDto {
   @ApiProperty({ type: UnitTotalsDto, description: 'The unit at the chosen stage' }) totals: UnitTotalsDto;
   @ApiProperty({ example: { KEBELE_APPROVED: { quintals: 2100, mt: 210, farmers: 400 } }, description: 'The unit at every stage' })
   stages: Record<string, StageTotalDto>;
+  @ApiProperty({ type: [StageCardDto], description: 'The unit’s own approval and the next level’s, with state and approver; the cards of the screen' }) cards: StageCardDto[];
   @ApiProperty({ example: 'KEBELE', description: 'What the children are: a unit type, or FARMER' }) childLevel: string;
   @ApiProperty({ type: [DrilldownChildDto] }) children: DrilldownChildDto[];
   @ApiPropertyOptional({ example: 236, description: 'Farmer level: requests in the season (all pages)' }) totalChildren?: number;

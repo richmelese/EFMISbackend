@@ -14,11 +14,27 @@ import { COUNTRY_UNIT_ID } from '../admin-units/admin-unit-backfill';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
 import { SeasonsService } from '../seasons/seasons.service';
-import { DrilldownChildDto, DrilldownDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
+import { DrilldownChildDto, DrilldownDto, StageCardDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
 
 import { ALL_TYPES, DemandTotal, DemandTotalsCheck, TOTAL_STAGES, TotalStage } from './entities/demand-total.entity';
 
 const mt = (qtl: number) => roundTo(qtl / 10, 3);
+/** The unit type each approval stage belongs to (a unit's own stage and the stage the level above gives it). */
+const LADDER: Record<string, { own: TotalStage; next: TotalStage | null }> = {
+  KEBELE: { own: 'KEBELE_APPROVED', next: 'WOREDA_APPROVED' },
+  WOREDA: { own: 'WOREDA_APPROVED', next: 'ZONE_APPROVED' },
+  SPECIAL_WOREDA: { own: 'WOREDA_APPROVED', next: 'ZONE_APPROVED' },
+  ZONE: { own: 'ZONE_APPROVED', next: 'REGION_APPROVED' },
+  CITY_ADMIN: { own: 'ZONE_APPROVED', next: 'REGION_APPROVED' },
+  REGION: { own: 'REGION_APPROVED', next: null },
+  COUNTRY: { own: 'REGION_APPROVED', next: null }
+};
+/** The package level whose approval produces a stage, with the admin-unit types of that level. */
+const DECIDED_PACKAGES: Record<Exclude<TotalStage, 'KEBELE_APPROVED'>, { packageType: string; unitTypes: string[] }> = {
+  WOREDA_APPROVED: { packageType: 'KEBELE', unitTypes: ['KEBELE'] },
+  ZONE_APPROVED: { packageType: 'WOREDA', unitTypes: ['WOREDA', 'SPECIAL_WOREDA'] },
+  REGION_APPROVED: { packageType: 'ZONE', unitTypes: ['ZONE', 'CITY_ADMIN'] }
+};
 const levelOf = (u: AdminUnit) => (u.type === 'COUNTRY' ? 'NATIONAL' : u.type);
 
 @Injectable()
@@ -85,7 +101,7 @@ export class DrilldownService {
     if (unit.type === 'KEBELE') assertInScope(user, ref, 'kebele');
     else if (unit.id !== COUNTRY_UNIT_ID) assertUnitVisible(user, ref);
     const seasonId = await this.seasonOf(q.seasonId);
-    const stage = (q.stage ?? 'KEBELE_APPROVED') as TotalStage;
+    const stage = (q.stage === 'OWN' ? (LADDER[unit.type] ?? LADDER.COUNTRY).own : (q.stage ?? 'KEBELE_APPROVED')) as TotalStage;
     const type = q.type ?? null;
 
     const rows = await this.ds.getRepository(DemandTotal).find({ where: { seasonId, unitId: unit.id } });
@@ -98,6 +114,7 @@ export class DrilldownService {
       const r = at(s);
       return [s, { quintals: r?.quintals ?? 0, mt: mt(r?.quintals ?? 0), farmers: r?.farmerCount ?? 0 }];
     }));
+    const cards = await this.stageCards(unit, seasonId, type, at);
     const times = (k: 'lastEventAt' | 'lastRebuildAt') => rows.map(r => r[k]).filter((d): d is Date => !!d).sort((a, b) => +b - +a)[0] ?? null;
 
     const base = {
@@ -109,11 +126,67 @@ export class DrilldownService {
       breadcrumb: [...(await this.adminUnits.ancestors(unit)), unit].map(u => ({ level: levelOf(u), id: u.id, name: u.name })),
       totals: { quintals: shown?.quintals ?? 0, mt: mt(shown?.quintals ?? 0), farmers: shown?.farmerCount ?? 0, byType },
       stages,
+      cards,
       lastEventAt: times('lastEventAt'),
       lastRebuildAt: times('lastRebuildAt')
     };
     if (unit.type === 'KEBELE') return { ...base, ...(await this.farmers(unit.id, seasonId, type, q.page ?? 1, farmerPageSize ?? q.pageSize ?? 50)) };
     return { ...base, childLevel: 'UNIT', children: await this.childUnits(user, unit, seasonId, stage, type) };
+  }
+
+  /** The unit's own approval and the next level's: quantity, how far the approval is, and who did it. */
+  private async stageCards(unit: AdminUnit, seasonId: string, type: string | null, at: (s: TotalStage, t?: string) => DemandTotal | undefined): Promise<StageCardDto[]> {
+    const ladder = LADDER[unit.type] ?? LADDER.COUNTRY;
+    const figures = (s: TotalStage) => {
+      const r = at(s, type ?? ALL_TYPES);
+      return { quintals: r?.quintals ?? 0, mt: mt(r?.quintals ?? 0), farmers: r?.farmerCount ?? 0 };
+    };
+    const stages: Array<[TotalStage, 'OWN' | 'NEXT']> = [[ladder.own, 'OWN'], ...(ladder.next ? [[ladder.next, 'NEXT'] as [TotalStage, 'NEXT']] : [])];
+    return Promise.all(stages.map(async ([stage, role]) => ({ stage, role, ...figures(stage), ...(await this.approvalOf(unit, seasonId, stage)) })));
+  }
+
+  private async approvalOf(unit: AdminUnit, seasonId: string, stage: TotalStage): Promise<Pick<StageCardDto, 'state' | 'done' | 'total' | 'by' | 'at' | 'auto'>> {
+    if (stage === 'KEBELE_APPROVED') {
+      const [row] = await this.ds.query(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE ds.status = 'KEBELE_APPROVED')::int AS done
+         FROM demand_submissions ds JOIN farmers f ON f.id = ds.farmer_id AND NOT f.deleted
+         JOIN admin_units u ON u.id = ds.admin_unit_id AND u.path <@ $1::ltree
+         WHERE ds.season_id = $2`, [unit.path, seasonId]
+      );
+      const [sent] = await this.ds.query(
+        `SELECT p.submitted_at AS at, p.auto_submitted AS auto, x.full_name AS by
+         FROM demand_packages p JOIN admin_units u ON u.id = p.admin_unit_id AND u.path <@ $1::ltree
+         LEFT JOIN users x ON x.id = p.submitted_by
+         WHERE p.season_id = $2 AND p.unit_type = 'KEBELE' AND p.status <> 'OPEN' AND p.submitted_at IS NOT NULL
+         ORDER BY p.submitted_at DESC LIMIT 1`, [unit.path, seasonId]
+      );
+      const state = !row.total || !row.done ? 'WAITING' : row.done === row.total ? 'APPROVED' : 'PARTIAL';
+      return { state, done: row.done, total: row.total, by: sent?.by ?? null, at: sent?.at ?? null, auto: sent?.auto ?? false };
+    }
+    const { packageType, unitTypes } = DECIDED_PACKAGES[stage];
+    const [row] = await this.ds.query(
+      `WITH latest AS (
+         SELECT DISTINCT ON (p.admin_unit_id) p.status FROM demand_packages p
+         JOIN admin_units u ON u.id = p.admin_unit_id AND u.path <@ $1::ltree
+         WHERE p.season_id = $2 AND p.unit_type = $3 AND p.status <> 'OPEN'
+         ORDER BY p.admin_unit_id, p.revision DESC)
+       SELECT (SELECT count(DISTINCT p.admin_unit_id)::int FROM demand_packages p JOIN admin_units u ON u.id = p.admin_unit_id AND u.path <@ $1::ltree
+               WHERE p.season_id = $2 AND p.unit_type = $3 AND u.active AND u.type = ANY($4)) AS total,
+              count(*) FILTER (WHERE status = 'APPROVED')::int AS done,
+              count(*) FILTER (WHERE status = 'RETURNED')::int AS returned,
+              count(*)::int AS sent
+       FROM latest`, [unit.path, seasonId, packageType, unitTypes]
+    );
+    const [last] = await this.ds.query(
+      `SELECT p.decided_at AS at, x.full_name AS by FROM demand_packages p
+       JOIN admin_units u ON u.id = p.admin_unit_id AND u.path <@ $1::ltree
+       LEFT JOIN users x ON x.id = p.decided_by
+       WHERE p.season_id = $2 AND p.unit_type = $3 AND p.status = 'APPROVED' AND p.decided_at IS NOT NULL
+       ORDER BY p.decided_at DESC LIMIT 1`, [unit.path, seasonId, packageType]
+    );
+    const total = Math.max(row.total, row.sent);
+    const state = !row.sent ? 'NOT_SUBMITTED' : row.done >= total ? 'APPROVED' : row.done > 0 ? 'PARTIAL' : row.returned > 0 ? 'RETURNED' : 'WAITING';
+    return { state, done: row.done, total, by: last?.by ?? null, at: last?.at ?? null };
   }
 
   private async childUnits(user: AuthUser, unit: AdminUnit, seasonId: string, stage: TotalStage, type: string | null): Promise<DrilldownChildDto[]> {
