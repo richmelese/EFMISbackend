@@ -23,6 +23,10 @@ export interface SoilProfileDto {
   source: 'NSIS_API' | 'NSIS_CACHE' | 'NSIS_SYNTHESIZED';
 }
 
+/** Live soil values change slowly and stay cached; a coordinate that fell back to its unit is looked up live again after a day. */
+export const LIVE_SOIL_DATA_VERSION = 'ISRIC-SoilGrids-2.0';
+export const COORD_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class NsisAdapter {
   private readonly logger = new Logger('NsisAdapter');
@@ -44,7 +48,7 @@ export class NsisAdapter {
 
     // 1. Check local coordinate cache first
     const cached = await this.cacheRepo.findOne({ where: { unitId: coordUnitId } });
-    if (cached) {
+    if (cached && (cached.dataVersion === LIVE_SOIL_DATA_VERSION || Date.now() - new Date(cached.fetchedAt).getTime() < COORD_FALLBACK_TTL_MS)) {
       return this.mapFromCache(cached, 'NSIS_CACHE');
     }
 
@@ -75,7 +79,7 @@ export class NsisAdapter {
             verifiedPct: 92,
             soilCores: 200,
             soilType: liveSoil.soilType || baseline?.soilType || 'Vertisol / Nitisol',
-            dataVersion: 'ISRIC-SoilGrids-2.0',
+            dataVersion: LIVE_SOIL_DATA_VERSION,
             fetchedAt: new Date()
           });
           return this.mapFromCache(saved, 'NSIS_API');

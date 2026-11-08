@@ -26,6 +26,7 @@ import { backfillOpeningLots } from '../../modules/logistics/warehouses/lot-back
 import { User } from '../../modules/users/entities/user.entity';
 import { FertilizerType } from '../../modules/admin-units/entities/fertilizer-type.entity';
 import { Region } from '../../modules/admin-units/entities/region.entity';
+import { applyRegionBoundaries } from '../../modules/admin-units/region-boundaries';
 import { Zone } from '../../modules/admin-units/entities/zone.entity';
 import { Woreda } from '../../modules/admin-units/entities/woreda.entity';
 import { Kebele } from '../../modules/admin-units/entities/kebele.entity';
@@ -56,8 +57,7 @@ const REGION_FACTORS: Record<string, { hist: number; soil: number; arrears: numb
   'REG-SIDAMA': { hist: 174800, soil: 1.1, arrears: 150_000_000 },
   'REG-SOUTH': { hist: 188600, soil: 1.0, arrears: 400_000_000 },
   'REG-TIGRAY': { hist: 92400, soil: 0.95, arrears: 600_000_000 },
-  'REG-SOMALI': { hist: 33900, soil: 0.8, arrears: 50_000_000 },
-  'REG-OTHER': { hist: 29100, soil: 0.9, arrears: 80_000_000 }
+  'REG-SOMALI': { hist: 33900, soil: 0.8, arrears: 50_000_000 }
 };
 
 const SOIL: Record<string, [number, number, number, number, number, number, number, number, number, string, number, number, number, string, number, number]> = {
@@ -66,8 +66,7 @@ const SOIL: Record<string, [number, number, number, number, number, number, numb
   'REG-SIDAMA': [55, 74, 69, 22, 18, 9, 64, 5.1, 3.0, 'LOW', -3, 100, 100, 'MEDIUM', 88.7, 1400],
   'REG-SOUTH': [63, 70, 41, 45, 20, 8, 37, 5.6, 2.6, 'LOW', -5, 100, 110, 'MEDIUM', 90.4, 1900],
   'REG-TIGRAY': [69, 66, 35, 18, 24, 4, 12, 6.9, 1.2, 'HIGH', -21, 90, 110, 'MEDIUM', 86.5, 1600],
-  'REG-SOMALI': [58, 32, 15, 9, 12, 3, 4, 7.8, 0.8, 'SEVERE', -34, 60, 120, 'LOW', 71.0, 900],
-  'REG-OTHER': [52, 49, 28, 31, 16, 7, 48, 5.3, 2.4, 'MODERATE', -10, 90, 100, 'LOW', 76.3, 1300]
+  'REG-SOMALI': [58, 32, 15, 9, 12, 3, 4, 7.8, 0.8, 'SEVERE', -34, 60, 120, 'LOW', 71.0, 900]
 };
 
 const USERS: Array<[string, string, string, string, string | null, string, string, { region?: string; zone?: string; woreda?: string; kebele?: string }]> = [
@@ -133,6 +132,7 @@ export class SeedService {
       await this.seedReference(m);
       const units = await this.seedHierarchy(m);
       await backfillAdminUnits(m);
+      await applyRegionBoundaries(m);
       await this.seedUsers(m, units);
       await backfillUserUnits(m);
       await this.seedFarmers(m, units);

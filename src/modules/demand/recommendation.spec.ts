@@ -2,6 +2,7 @@ import { RecommendationService, DEFAULT_FERTILIZER_RATES_QTL_HA } from './recomm
 import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { Farm } from '../farmers/entities/farm.entity';
+import { seasonTimeline } from './season-timeline';
 
 describe('RecommendationService', () => {
   let service: RecommendationService;
@@ -168,6 +169,120 @@ describe('RecommendationService', () => {
       expect(rates.NPS_B).toBe(0.7);
       expect(rates.UREA).toBe(0.7);
       expect(advisories.some(a => a.includes('Severe drought alert'))).toBe(true);
+    });
+  });
+  describe('crop names from the registration form', () => {
+    it('treats "Pulses / Chickpeas" as a legume, not as a cereal with full urea', () => {
+      const { rates, advisories } = service.tailorRates(null, 'Pulses / Chickpeas', null);
+      expect(rates.UREA).toBe(0.2);
+      expect(advisories.some(a => a.includes('Legume'))).toBe(true);
+    });
+
+    it('ignores case and extra spaces in a crop name', () => {
+      expect(service.tailorRates(null, '  maize ', null).rates.UREA).toBe(1.5);
+    });
+
+    it('says so when a crop has no rates of its own, instead of passing the defaults off as crop advice', () => {
+      const { rates, advisories } = service.tailorRates(null, 'Sugarcane', null);
+      expect(rates.UREA).toBeGreaterThan(0);
+      expect(advisories.some(a => a.includes('No crop-specific rates for Sugarcane'))).toBe(true);
+    });
+  });
+
+  describe('farm location', () => {
+    const farmer = { id: 'F1', regionId: 'REG-AMHARA', kebeleId: 'KEB-1', deleted: false } as Farmer;
+    const farm = (over: Record<string, unknown>) => ({ id: 'P1', farmerId: 'F1', sizeHa: 1, active: true, landCertStatus: 'VERIFIED', crops: [], ...over }) as unknown as Farm;
+    const adapters = () => {
+      const soil = { deficiencies: { N: 70, P: 75, S: 50, B: 30, Zn: 25, K: 5 }, acidity: { averagePh: 5.7 }, recommendedRatesKgHa: { NPSB: 100, UREA: 100 }, source: 'NSIS_API' };
+      const nsis = { getProfileByCoords: jest.fn().mockResolvedValue(soil), getProfile: jest.fn().mockResolvedValue(soil) };
+      const weather = { getRiskByCoords: jest.fn().mockResolvedValue(null), getRisk: jest.fn().mockResolvedValue(null) };
+      return { nsis, weather, svc: new RecommendationService(farmersRepo, farmsRepo, soilRepo, nsis as any, weather as any) };
+    };
+
+    it('looks the soil and weather up at the farm GPS (gpsLat / gpsLng, numeric columns arrive as strings)', async () => {
+      const { nsis, weather, svc } = adapters();
+      farmersRepo.findOne.mockResolvedValue(farmer);
+      farmsRepo.find.mockResolvedValue([farm({ gpsLat: '12.6030', gpsLng: '37.4650' })]);
+      await svc.calculateForFarmer('F1');
+      expect(nsis.getProfileByCoords).toHaveBeenCalledWith(12.603, 37.465, 'KEB-1');
+      expect(weather.getRiskByCoords).toHaveBeenCalledWith(12.603, 37.465, 'KEB-1');
+      expect(nsis.getProfile).not.toHaveBeenCalled();
+    });
+
+    it('uses the unit when no farm has a location (a missing or 0,0 location is not a location)', async () => {
+      const { nsis, svc } = adapters();
+      farmersRepo.findOne.mockResolvedValue(farmer);
+      farmsRepo.find.mockResolvedValue([farm({ gpsLat: null, gpsLng: null }), farm({ id: 'P2', gpsLat: '0', gpsLng: '0' })]);
+      await svc.calculateForFarmer('F1');
+      expect(nsis.getProfileByCoords).not.toHaveBeenCalled();
+      expect(nsis.getProfile).toHaveBeenCalledWith('KEB-1');
+    });
+  });
+  describe('season timeline', () => {
+    const meher = { id: 'MEHER-2026', name: 'Meher 2026', type: 'MEHER', startsOn: '2026-06-01', endsOn: '2026-12-31' };
+    const irrigation = { id: 'IRRIGATION-2026', name: 'Irrigation 2026-27', type: 'IRRIGATION', startsOn: '2026-11-01', endsOn: '2027-04-30' };
+    const at = (season: typeof meher, iso: string) => seasonTimeline(season as any, new Date(`${iso}T09:00:00Z`));
+    const severe = { droughtRisk: 'SEVERE', floodRisk: 'LOW', rainfallAnomalyPct: -30 } as any;
+
+    it('adds the apply-by dates for where the season stands, without changing the soil-based quantities', () => {
+      const plain = service.tailorRates(null, 'Wheat', null);
+      const early = service.tailorRates(null, 'Wheat', null, { timeline: at(meher, '2026-06-10') });
+      const late = service.tailorRates(null, 'Wheat', null, { timeline: at(meher, '2026-11-08') });
+      expect(early.rates).toEqual(plain.rates);
+      expect(late.rates).toEqual(plain.rates);
+      expect(early.advisories.join(' ')).toMatch(/Meher 2026 day 9: NPSB \(basal\) is due at planting until 2026-07-16/);
+      expect(late.advisories.join(' ')).toMatch(/Meher 2026: the fertilizer application window closed on 2026-08-20/);
+    });
+
+    it('does not cut rates for drought in the irrigation season, or on irrigated land in any season', () => {
+      const rainFed = service.tailorRates(null, 'Wheat', severe);
+      expect(rainFed.rates.UREA).toBe(0.7);
+      const inIrrigationSeason = service.tailorRates(null, 'Wheat', severe, { timeline: at(irrigation, '2026-11-08') });
+      expect(inIrrigationSeason.rates.UREA).toBe(1.0);
+      expect(inIrrigationSeason.advisories.join(' ')).toMatch(/Irrigated season\/land/);
+      const irrigatedFarm = service.tailorRates(null, 'Wheat', severe, { timeline: at(meher, '2026-07-01'), irrigated: true });
+      expect(irrigatedFarm.rates.UREA).toBe(1.0);
+    });
+
+    describe('which season is used', () => {
+      const seasons = { current: jest.fn(), byName: jest.fn(), byId: jest.fn() };
+      const withSeasons = () => new RecommendationService(farmersRepo, farmsRepo, soilRepo, undefined, undefined, seasons as any);
+      beforeEach(() => {
+        seasons.current.mockResolvedValue(meher);
+        seasons.byName.mockResolvedValue(null);
+        seasons.byId.mockResolvedValue(irrigation);
+      });
+
+      it('takes the current season unless one is asked for (by name or id)', async () => {
+        const today = new Date('2026-11-08T09:00:00Z');
+        expect((await withSeasons().timelineFor(undefined, today))?.seasonId).toBe('MEHER-2026');
+        expect((await withSeasons().timelineFor('IRRIGATION-2026', today))?.phase).toBe('BASAL_WINDOW');
+        seasons.byName.mockResolvedValue(meher);
+        expect((await withSeasons().timelineFor('Meher 2026', today))?.phase).toBe('WINDOW_CLOSED');
+      });
+
+      it('gives no timeline, and no failure, for an unknown season or without a seasons service', async () => {
+        seasons.byId.mockRejectedValue(new Error('not found'));
+        expect(await withSeasons().timelineFor('NOPE')).toBeNull();
+        expect(await service.timelineFor(undefined)).toBeNull();
+      });
+
+      it('returns the season and, per product, whether its window has passed', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-11-08T09:00:00Z'));
+        try {
+          farmersRepo.findOne.mockResolvedValue({ id: 'F1', regionId: 'REG-AMHARA', deleted: false } as Farmer);
+          farmsRepo.find.mockResolvedValue([{ id: 'P1', farmerId: 'F1', sizeHa: 2, active: true, landCertStatus: 'VERIFIED', crops: ['Maize'], irrigation: false }] as unknown as Farm[]);
+          const r = await withSeasons().calculateForFarmer('F1');
+          expect(r.season).toMatchObject({ seasonId: 'MEHER-2026', phase: 'WINDOW_CLOSED', dayOfSeason: 160 });
+          expect(r.recommendations.every(x => x.timing === 'WINDOW_PASSED')).toBe(true);
+          const forIrrigation = await withSeasons().calculateForFarmer('F1', { seasonId: 'IRRIGATION-2026' });
+          expect(forIrrigation.season?.phase).toBe('BASAL_WINDOW');
+          expect(forIrrigation.recommendations.find(x => x.fertilizerType === 'NPS_B')?.timing).toBe('APPLY_AT_PLANTING');
+          expect(forIrrigation.recommendations.find(x => x.fertilizerType === 'UREA')?.timing).toBe('TOP_DRESS');
+        } finally {
+          jest.useRealTimers();
+        }
+      });
     });
   });
 });

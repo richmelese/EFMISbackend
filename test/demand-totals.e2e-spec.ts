@@ -171,7 +171,7 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
     };
     const national = await ms(`/aggregation/drilldown?level=NATIONAL&seasonId=${SEASON}`, 'MOA');
     expect(national).toMatchObject({ level: 'NATIONAL', unit: { id: 'ET' }, breadcrumb: [{ level: 'NATIONAL', id: 'ET' }], childLevel: 'UNIT' });
-    expect(national.children.length).toBe(7);
+    expect(national.children.length).toBe(14); // 6 demo regions + the 8 regions added with their outlines
     expect(national.totals.quintals).toBe((await stored('ET')).qtl);
     expect(national.children.reduce((s: number, c: any) => s + c.quintals, 0)).toBeCloseTo(national.totals.quintals, 2);
     expect(national.children.find((c: any) => c.id === 'REG-OROMIA')).toMatchObject({ stage: 'ZONE_APPROVED', hasChildren: true });

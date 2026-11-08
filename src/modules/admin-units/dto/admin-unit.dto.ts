@@ -85,3 +85,14 @@ export class ImportResultDto {
 export class DeactivateAdminUnitDto {
   @ApiProperty({ example: 'Merged into Adama Union' }) @IsString() @MinLength(3) @MaxLength(1000) reason: string;
 }
+
+export class UnitBoundaryDto {
+  @ApiProperty({ example: 'REG-OROMIA', description: 'The unit the outline belongs to (the closest one at or above the user unit)' }) unitId: string;
+  @ApiProperty({ example: 'Oromia Region' }) unitName: string;
+  @ApiProperty({ type: [Number], example: [34.1, 3.5, 42.9, 10.4], description: '[minLng, minLat, maxLng, maxLat]' }) bbox: [number, number, number, number];
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'GeoJSON Polygon or MultiPolygon, coordinates [lng, lat]' }) geometry: Record<string, unknown>;
+}
+
+export class MyBoundaryDto {
+  @ApiProperty({ type: () => UnitBoundaryDto, nullable: true, description: 'null for national roles and units with no outline' }) boundary: UnitBoundaryDto | null;
+}

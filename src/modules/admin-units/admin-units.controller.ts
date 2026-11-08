@@ -14,6 +14,7 @@ import {
   ImportAdminUnitsDto,
   ImportResultDto,
   MoveAdminUnitDto,
+  MyBoundaryDto,
   UpdateAdminUnitDto
 } from './dto/admin-unit.dto';
 import { AdminUnitsService } from './admin-units.service';
@@ -36,6 +37,14 @@ export class AdminUnitsController {
   @ApiOkResponse({ type: AdminUnitTreeDto, isArray: true })
   tree(@CurrentUser() user: AuthUser): Promise<AdminUnitTreeDto[]> {
     return this.units.tree(user);
+  }
+
+  @Version('1')
+  @Get('boundary/mine')
+  @ApiOperation({ summary: "The outline the user's maps are limited to (their region; none for national roles)" })
+  @ApiOkResponse({ type: MyBoundaryDto })
+  myBoundary(@CurrentUser() user: AuthUser): Promise<MyBoundaryDto> {
+    return this.units.myBoundary(user);
   }
 
   @Version('1')

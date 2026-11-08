@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdminUnit } from './entities/admin-unit.entity';
+import { AdminUnitBoundary } from './entities/admin-unit-boundary.entity';
 import { Region } from './entities/region.entity';
 import { Zone } from './entities/zone.entity';
 import { Woreda } from './entities/woreda.entity';
@@ -14,7 +15,7 @@ import { UnitManagementService } from './unit-management.service';
 
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([AdminUnit, Region, Zone, Woreda, Kebele, FertilizerType, NsisSoilProfile])],
+  imports: [TypeOrmModule.forFeature([AdminUnit, AdminUnitBoundary, Region, Zone, Woreda, Kebele, FertilizerType, NsisSoilProfile])],
   controllers: [AdminUnitsController],
   providers: [AdminUnitsService, HierarchyService, UnitManagementService],
   exports: [AdminUnitsService, HierarchyService, TypeOrmModule]

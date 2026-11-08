@@ -1,4 +1,4 @@
-import { WeatherAdapter } from './weather.adapter';
+import { COORD_CACHE_TTL_MS, WeatherAdapter } from './weather.adapter';
 
 const UNITS: Record<string, { id: string; type: string; parentId: string | null }> = {
   'REG-X': { id: 'REG-X', type: 'REGION', parentId: null },
@@ -42,5 +42,38 @@ describe('WeatherAdapter (simulated source, cache with fallback)', () => {
     expect(b.rainfallAnomalyPct).toBe(a.rainfallAnomalyPct);
     expect((await adapter.getRisk('ZONE-X1')).source).toBe('WEATHER_CACHE');
     expect((await adapter.cached('ZONE-X1'))?.source).toBe('WEATHER_CACHE');
+  });
+  describe('live forecast for a coordinate', () => {
+    const realFetch = globalThis.fetch;
+    const forecast = (mmPerDay: number) => jest.fn(async () => ({ ok: true, json: async () => ({ daily: { precipitation_sum: Array(7).fill(mmPerDay) } }) })) as unknown as typeof fetch;
+    afterEach(() => { globalThis.fetch = realFetch; });
+
+    it('keeps the unit drought risk when the coming week is dry (a dry week is not a drought season)', async () => {
+      globalThis.fetch = forecast(0); // 0 mm: -100% against the weekly baseline
+      const { adapter } = setup();
+      const unit = await adapter.getRisk('ZONE-X1');
+      const live = await adapter.getRiskByCoords(12.6, 37.4, 'ZONE-X1');
+      expect(live.source).toBe('WEATHER_API');
+      expect(live.rainfallAnomalyPct).toBe(-100);
+      expect(live.droughtRisk).toBe(unit.droughtRisk);
+      expect(live.droughtRisk).not.toBe('SEVERE');
+    });
+
+    it('serves a stored forecast only for a few hours, then asks the source again', async () => {
+      const { adapter, store } = setup();
+      globalThis.fetch = forecast(30);
+      await adapter.getRiskByCoords(12.6, 37.4, 'ZONE-X1');
+      const fetchMock = forecast(60);
+      globalThis.fetch = fetchMock;
+      expect((await adapter.getRiskByCoords(12.6, 37.4, 'ZONE-X1')).source).toBe('WEATHER_CACHE');
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const row = store.get('WEATHER_12.6000_37.4000');
+      row.fetchedAt = new Date(Date.now() - COORD_CACHE_TTL_MS - 1000);
+      const fresh = await adapter.getRiskByCoords(12.6, 37.4, 'ZONE-X1');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fresh.source).toBe('WEATHER_API');
+      expect(fresh.rainfallAnomalyPct).toBe(1300); // 7 x 60 mm = 420 mm against the 30 mm weekly baseline
+    });
   });
 });

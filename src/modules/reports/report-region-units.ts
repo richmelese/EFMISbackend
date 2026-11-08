@@ -5,11 +5,12 @@ export const REPORT_REGION_UNITS: Record<string, string> = {
   tigray: 'REG-TIGRAY',
   somali: 'REG-SOMALI',
   southEthiopia: 'REG-SOUTH',
-  centralEthiopia: 'REG-SOUTH',
-  benishangul: 'REG-OTHER',
-  afar: 'REG-OTHER',
-  gambella: 'REG-OTHER',
-  harari: 'REG-OTHER'
+  centralEthiopia: 'REG-CENTRAL',
+  benishangul: 'REG-BENISHANGUL',
+  afar: 'REG-AFAR',
+  gambella: 'REG-GAMBELA',
+  harari: 'REG-HARARI',
+  southWestEthiopia: 'REG-SOUTHWEST'
 };
 
 interface Runner {

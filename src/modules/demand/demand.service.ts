@@ -128,14 +128,14 @@ export class DemandService implements OnModuleInit {
     return this.toResponse(sub);
   }
 
-  async getRecommendation(user: AuthUser, farmerId: string): Promise<AgronomicRecommendationDto> {
+  async getRecommendation(user: AuthUser, farmerId: string, seasonId?: string): Promise<AgronomicRecommendationDto> {
     const farmer = await this.farmersRepo.findOne({ where: { id: farmerId, deleted: false } });
     if (!farmer) throw Errors.notFound('Farmer');
 
     const unitRef = await this.adminUnits.unitRef(farmer.adminUnitId);
     if (unitRef) assertInScope(user, unitRef, 'farmer recommendation');
 
-    return this.recommendations.calculateForFarmer(farmerId);
+    return this.recommendations.calculateForFarmer(farmerId, { seasonId });
   }
 
   async createOrUpdate(user: AuthUser, dto: CreateDemandSubmissionDto): Promise<DemandSubmissionResponseDto> {
@@ -157,7 +157,7 @@ export class DemandService implements OnModuleInit {
     }
 
     const farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });
-    const recommendation = await this.recommendations.calculateForFarmer(farmer.id);
+    const recommendation = await this.recommendations.calculateForFarmer(farmer.id, { seasonId: season.id });
     const recMap = new Map<string, number>(
       recommendation.recommendations.map(r => [r.fertilizerType, r.recommendedQtl])
     );
@@ -261,7 +261,7 @@ export class DemandService implements OnModuleInit {
 
       if (dto.lines) {
         const farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });
-        const recommendation = await this.recommendations.calculateForFarmer(farmer.id);
+        const recommendation = await this.recommendations.calculateForFarmer(farmer.id, { seasonId: sub.seasonId });
         const recMap = new Map<string, number>(
           recommendation.recommendations.map(r => [r.fertilizerType, r.recommendedQtl])
         );

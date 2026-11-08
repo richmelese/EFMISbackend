@@ -187,4 +187,31 @@ describe('Admin units & users at every level (e2e)', () => {
       expect((await csv('type,name\nUNION,No parent\n', true)).status).toBe(422);
     });
   });
+  describe('Region boundaries', () => {
+    const mine = async (email: string) => (await t.call('get', '/v1/admin-units/boundary/mine', await t.loginAsUser(email))).body.boundary;
+
+    it('registers the 2023 regions and gives every region an outline', async () => {
+      const regions = await ds.query(`SELECT id FROM admin_units WHERE type = 'REGION'`);
+      const ids = regions.map((r: { id: string }) => r.id);
+      expect(ids).toEqual(expect.arrayContaining(['REG-AFAR', 'REG-ADDIS', 'REG-DIREDAWA', 'REG-HARARI', 'REG-CENTRAL', 'REG-SOUTH', 'REG-SOUTHWEST']));
+      const withOutline = await ds.query(`SELECT unit_id FROM admin_unit_boundaries`);
+      expect(withOutline.map((r: { unit_id: string }) => r.unit_id).sort()).toEqual([...ids].sort());
+    });
+
+    it('limits every level under Oromia to the Oromia outline', async () => {
+      for (const email of [SEED_USERS.OROMIA_REGION, SEED_USERS.EAST_SHEWA_ZONE, SEED_USERS.ADAMA_WOREDA, SEED_USERS.WONJI_KEBELE, SEED_USERS.DA_WONJI]) {
+        const b = await mine(email);
+        expect(b).toMatchObject({ unitId: 'REG-OROMIA', unitName: expect.stringMatching(/Oromia/) });
+        expect(b.geometry.type).toBe('MultiPolygon');
+        const [minLng, minLat, maxLng, maxLat] = b.bbox;
+        expect(minLng).toBeLessThan(maxLng);
+        expect(minLat).toBeLessThan(maxLat);
+      }
+    });
+
+    it('gives Amhara users the Amhara outline and national roles none', async () => {
+      expect((await mine(SEED_USERS.AMHARA_EXPERT)).unitId).toBe('REG-AMHARA');
+      expect(await mine(SEED_USERS.MOA)).toBeNull();
+    });
+  });
 });

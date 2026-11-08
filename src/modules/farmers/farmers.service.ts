@@ -325,14 +325,14 @@ export class FarmersService {
     return this.manyToFrontend(await qb.getMany());
   }
 
-  async recommendation(farmSizeHa: unknown, kebeleId?: string, crop?: string, lat?: string | number, lon?: string | number) {
+  async recommendation(farmSizeHa: unknown, kebeleId?: string, crop?: string, lat?: string | number, lon?: string | number, seasonId?: string) {
     const ha = Number(farmSizeHa) || 0;
     const coords =
       lat !== undefined && lon !== undefined && !isNaN(Number(lat)) && !isNaN(Number(lon))
         ? { lat: Number(lat), lon: Number(lon) }
         : undefined;
 
-    const res = await this.recommendations.previewRecommendation(ha, kebeleId, crop, coords);
+    const res = await this.recommendations.previewRecommendation(ha, kebeleId, crop, coords, seasonId);
     return {
       ...res,
       anomalyThresholdPct: await this.anomalyThreshold()

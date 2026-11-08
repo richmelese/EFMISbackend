@@ -5,7 +5,7 @@ import { AuthUser } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { assertInScope, assertUnitVisible, isNational, UnitRef } from '../../common/utils/scope';
 import { AdminUnit } from './entities/admin-unit.entity';
-import { AdminUnitDetailDto, AdminUnitDto, AdminUnitTreeDto } from './dto/admin-unit.dto';
+import { AdminUnitDetailDto, AdminUnitDto, AdminUnitTreeDto, MyBoundaryDto } from './dto/admin-unit.dto';
 import { COUNTRY_UNIT_ID } from './admin-unit-backfill';
 
 const CHAIN_KEY: Partial<Record<AdminUnit['type'], keyof UnitRef>> = { REGION: 'regionId', ZONE: 'zoneId', WOREDA: 'woredaId', KEBELE: 'kebeleId' };
@@ -95,6 +95,20 @@ export class AdminUnitsService {
       (parent ? parent.children : roots).push(node);
     }
     return roots;
+  }
+
+  /** The outline the user's maps are limited to: the closest unit at or above theirs that has one. National roles are not limited. */
+  async myBoundary(user: AuthUser): Promise<MyBoundaryDto> {
+    if (isNational(user) || !user.adminUnitId) return { boundary: null };
+    const [row] = (await this.repo.manager.query(
+      `SELECT b.unit_id, a.name, b.geometry, b.min_lng, b.min_lat, b.max_lng, b.max_lat
+       FROM admin_unit_boundaries b JOIN admin_units a ON a.id = b.unit_id
+       WHERE a.path @> (SELECT path FROM admin_units WHERE id = $1)
+       ORDER BY nlevel(a.path) DESC LIMIT 1`,
+      [user.adminUnitId]
+    )) as Array<{ unit_id: string; name: string; geometry: Record<string, unknown>; min_lng: number; min_lat: number; max_lng: number; max_lat: number }>;
+    if (!row) return { boundary: null };
+    return { boundary: { unitId: row.unit_id, unitName: row.name, bbox: [row.min_lng, row.min_lat, row.max_lng, row.max_lat], geometry: row.geometry } };
   }
 
   async detail(user: AuthUser, id: string): Promise<AdminUnitDetailDto> {

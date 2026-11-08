@@ -1,3 +1,5 @@
+/** Geographic helpers for logistics (routes, geofences, tracking). Points are [lat, lng] in WGS84. */
+
 export type LatLng = [number, number];
 
 const R = 6371;

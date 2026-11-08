@@ -9,6 +9,25 @@ export class FertilizerRecommendationItemDto {
 
   @ApiProperty({ example: 3.0, description: 'Calculated recommended quantity in quintals based on farm holding size' })
   recommendedQtl: number;
+
+  @ApiPropertyOptional({
+    enum: ['APPLY_AT_PLANTING', 'TOP_DRESS', 'WINDOW_PASSED'],
+    description: 'Where this product stands on the season timeline today'
+  })
+  timing?: 'APPLY_AT_PLANTING' | 'TOP_DRESS' | 'WINDOW_PASSED';
+}
+
+export class SeasonTimelineDto {
+  @ApiProperty({ example: 'MEHER-2026' }) seasonId: string;
+  @ApiProperty({ example: 'Meher 2026' }) seasonName: string;
+  @ApiProperty({ enum: ['MEHER', 'BELG', 'IRRIGATION'] }) type: string;
+  @ApiProperty({ example: '2026-06-01' }) startsOn: string;
+  @ApiProperty({ example: '2026-12-31' }) endsOn: string;
+  @ApiProperty({ enum: ['UPCOMING', 'BASAL_WINDOW', 'TOP_DRESS_WINDOW', 'WINDOW_CLOSED', 'ENDED'] }) phase: string;
+  @ApiProperty({ example: 160, description: 'Days since the season started (negative before it starts)' }) dayOfSeason: number;
+  @ApiProperty({ example: 53 }) daysToEnd: number;
+  @ApiProperty({ example: '2026-07-16', description: 'Last day for basal fertilizer (NPSB, DAP, NPS, NPK-Zn)' }) basalClosesOn: string;
+  @ApiProperty({ example: '2026-08-20', description: 'Last day for urea top-dressing' }) topDressClosesOn: string;
 }
 
 export class AgronomicRecommendationDto {
@@ -44,6 +63,9 @@ export class AgronomicRecommendationDto {
 
   @ApiPropertyOptional({ example: 'Teff', description: 'Target seasonal crop used for calibration' })
   crop?: string;
+
+  @ApiPropertyOptional({ type: () => SeasonTimelineDto, description: 'The season this recommendation is for and where today falls in it' })
+  season?: SeasonTimelineDto;
 
   @ApiPropertyOptional({ example: 'MODERATE', description: 'Seasonal meteorological drought risk' })
   droughtRisk?: string;

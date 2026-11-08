@@ -16,6 +16,7 @@ import {
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -68,8 +69,9 @@ export class DemandController {
   @RequirePermissions('farmers:read')
   @ApiOperation({ summary: 'Calculate agronomic fertilizer recommendation and holding size for a farmer' })
   @ApiOkResponse({ type: AgronomicRecommendationDto })
-  async getRecommendation(@Param('farmerId') farmerId: string, @CurrentUser() user: AuthUser) {
-    return this.demand.getRecommendation(user, farmerId);
+  @ApiQuery({ name: 'seasonId', required: false, description: 'Season id or name; defaults to the current season' })
+  async getRecommendation(@Param('farmerId') farmerId: string, @CurrentUser() user: AuthUser, @Query('seasonId') seasonId?: string) {
+    return this.demand.getRecommendation(user, farmerId, seasonId);
   }
 
   @Get('farmers/:farmerId/history')

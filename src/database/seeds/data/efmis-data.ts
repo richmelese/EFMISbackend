@@ -123,7 +123,7 @@ export const EFMIS_DATA: any = {
     },
     {
       id: "REG-SOUTH",
-      name: "Central & South Ethiopia",
+      name: "South Ethiopia Region",
       code: "SE",
       sharePercent: 8.5,
       grossDemandMT: 199750,
@@ -181,18 +181,6 @@ export const EFMIS_DATA: any = {
         }
       ]
     },
-    {
-      id: "REG-OTHER",
-      name: "Afar, Benishangul, Gambella & Harari",
-      code: "OT",
-      sharePercent: 1.3,
-      grossDemandMT: 30550,
-      quotaAllocationMT: 29800,
-      registeredFarmers: 160000,
-      approvalStatus: "Submitted to MoA",
-      soilDeficiency: "Diverse / High Acidic in Benishangul",
-      zones: []
-    }
   ],
 
   farmerRegistry: [

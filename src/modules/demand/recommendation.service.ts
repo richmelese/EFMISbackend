@@ -10,8 +10,11 @@ import { NsisAdapter, SoilProfileDto } from '../external/nsis/nsis.adapter';
 import { WeatherAdapter, WeatherRiskDto } from '../external/weather/weather.adapter';
 import {
   AgronomicRecommendationDto,
-  FertilizerRecommendationItemDto
+  FertilizerRecommendationItemDto,
+  SeasonTimelineDto
 } from './dto/recommendation-response.dto';
+import { SeasonsService } from '../seasons/seasons.service';
+import { seasonTimeline, SeasonTimeline, timelineAdvisories, timingFor } from './season-timeline';
 
 export const DEFAULT_FERTILIZER_RATES_QTL_HA: Record<string, number> = {
   NPS_B: 1.0,
@@ -39,6 +42,27 @@ export const CROP_BASELINES: Record<string, CropBaseline> = {
   LENTIL: { npsbRateQtl: 1.0, ureaRateQtl: 0.2, maxUreaQtl: 0.3, isLegume: true }
 };
 
+/**
+ * The registration form offers crop names that are not baseline keys ("Pulses / Chickpeas"). Names are matched
+ * case-insensitively; pulses use the legume baseline so they are not given cereal-level urea.
+ */
+const CROP_ALIASES: Record<string, string> = {
+  'PULSES / CHICKPEAS': 'CHICKPEA',
+  PULSES: 'CHICKPEA',
+  CHICKPEAS: 'CHICKPEA',
+  'CHICK PEA': 'CHICKPEA',
+  LENTILS: 'LENTIL',
+  FABA: 'FABA BEAN',
+  'FABA BEANS': 'FABA BEAN',
+  'BROAD BEAN': 'FABA BEAN'
+};
+
+export function resolveCropKey(cropName?: string | null): { key: string; baseline: CropBaseline | null } {
+  const raw = (cropName || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const key = CROP_ALIASES[raw] ?? raw;
+  return { key, baseline: CROP_BASELINES[key] ?? null };
+}
+
 @Injectable()
 export class RecommendationService {
   constructor(
@@ -46,8 +70,20 @@ export class RecommendationService {
     @InjectRepository(Farm) private readonly farmsRepo: Repository<Farm>,
     @InjectRepository(NsisSoilProfile) private readonly soilRepo: Repository<NsisSoilProfile>,
     @Optional() private readonly nsisAdapter?: NsisAdapter,
-    @Optional() private readonly weatherAdapter?: WeatherAdapter
+    @Optional() private readonly weatherAdapter?: WeatherAdapter,
+    @Optional() private readonly seasons?: SeasonsService
   ) {}
+
+  /** The season a recommendation is for: the one asked for (id or name), else the current one. */
+  async timelineFor(seasonRef?: string | null, today: Date = new Date()): Promise<SeasonTimeline | null> {
+    if (!this.seasons) return null;
+    try {
+      const season = seasonRef ? ((await this.seasons.byName(seasonRef)) ?? (await this.seasons.byId(seasonRef))) : await this.seasons.current();
+      return season ? seasonTimeline(season, today) : null;
+    } catch {
+      return null; // unknown season: fall back to a recommendation without timing
+    }
+  }
 
   /**
    * Resolves baseline fertilizer rates per hectare, preserving backward compatibility
@@ -74,10 +110,11 @@ export class RecommendationService {
   tailorRates(
     soil: SoilProfileDto | null,
     cropName?: string | null,
-    weather?: WeatherRiskDto | null
+    weather?: WeatherRiskDto | null,
+    context?: { timeline?: SeasonTimeline | null; irrigated?: boolean }
   ): { rates: Record<string, number>; advisories: string[] } {
-    const cropKey = (cropName || '').toUpperCase().trim();
-    const cropBase = CROP_BASELINES[cropKey] || {
+    const { key: cropKey, baseline } = resolveCropKey(cropName);
+    const cropBase = baseline || {
       npsbRateQtl: soil?.recommendedRatesKgHa ? roundTo(soil.recommendedRatesKgHa.NPSB / 100, 2) : 1.0,
       ureaRateQtl: soil?.recommendedRatesKgHa ? roundTo(soil.recommendedRatesKgHa.UREA / 100, 2) : 1.2,
       maxUreaQtl: 1.8
@@ -102,14 +139,23 @@ export class RecommendationService {
     }
 
     // 2. Crop-specific advisory
+    if (!baseline && cropKey) {
+      advisories.push(`No crop-specific rates for ${cropName?.trim()}: quantities follow the soil profile defaults.`);
+    }
     if (cropKey === 'TEFF') {
       advisories.push('Teff crop: Urea capped to prevent lodging (stem falling) during Meher rains.');
     } else if (cropBase.isLegume) {
       advisories.push('Legume crop (nitrogen-fixing): minimal starter Urea recommended.');
     }
 
-    // 3. Meteorological seasonal risk adjustments (REQ-1.5-002)
-    if (weather) {
+    // 3. Season timeline: where today is in the season (apply-by dates)
+    advisories.push(...timelineAdvisories(context?.timeline ?? null));
+
+    // 4. Meteorological seasonal risk adjustments (REQ-1.5-002). Water on irrigated land does not depend on rain.
+    const irrigated = Boolean(context?.irrigated) || context?.timeline?.type === 'IRRIGATION';
+    if (irrigated) {
+      if (weather) advisories.push('Irrigated season/land: rainfall and drought risk are not used to adjust the rates.');
+    } else if (weather) {
       if (weather.droughtRisk === 'SEVERE') {
         npsb = roundTo(npsb * 0.7, 2);
         urea = roundTo(urea * 0.7, 2);
@@ -119,7 +165,7 @@ export class RecommendationService {
         urea = roundTo(urea * 0.85, 2);
         advisories.push('High drought risk: fertilizer dosage scaled by -15%; split top-dressing upon rainfall.');
       } else if (weather.rainfallAnomalyPct > 20) {
-        advisories.push('High seasonal rainfall forecasted: apply Urea in split doses to minimize leaching.');
+        advisories.push('Heavy rainfall forecast: apply Urea in split doses to minimize leaching.');
       }
     }
 
@@ -175,14 +221,17 @@ export class RecommendationService {
     farmSizeHa: number,
     kebeleId?: string | null,
     crop?: string | null,
-    coords?: { lat: number; lon: number }
+    coords?: { lat: number; lon: number },
+    seasonRef?: string | null
   ): Promise<{
     farmSizeHa: number;
     regionId: string | null;
     crop?: string;
     droughtRisk?: string;
+    season?: SeasonTimelineDto;
     advisories?: string[];
     recommendedQtl: Record<string, number>;
+    timing?: Record<string, string>;
   }> {
     const ha = Math.max(0, farmSizeHa);
     const unitId = kebeleId || 'REG-OROMIA';
@@ -210,13 +259,16 @@ export class RecommendationService {
       }
     }
 
-    const { rates, advisories } = this.tailorRates(soil, crop, weather);
+    const timeline = await this.timelineFor(seasonRef);
+    const { rates, advisories } = this.tailorRates(soil, crop, weather, { timeline });
 
     return {
       farmSizeHa: ha,
       regionId: soil?.unitId || (kebeleId ? kebeleId : null),
       crop: crop || undefined,
       droughtRisk: weather?.droughtRisk,
+      season: timeline ?? undefined,
+      timing: timeline ? Object.fromEntries(Object.keys(rates).map(t => [t === 'NPS_B' ? 'NPSB' : t, timingFor(timeline, t)!])) : undefined,
       advisories: advisories.length ? advisories : undefined,
       recommendedQtl: Object.fromEntries(
         Object.keys(rates).map(t => [t === 'NPS_B' ? 'NPSB' : t, this.recommendedQtl(rates, t, ha)])
@@ -248,9 +300,12 @@ export class RecommendationService {
     const hasUnverifiedLand = farms.some(f => f.landCertStatus !== 'VERIFIED');
 
     // Detect GPS coordinates from farmer's active plots
-    const plotWithGps = farms.find(f => (f as any).gps?.lat && (f as any).gps?.lng);
-    const lat = plotWithGps ? Number((plotWithGps as any).gps.lat) : null;
-    const lng = plotWithGps ? Number((plotWithGps as any).gps.lng) : null;
+    // Farms store gpsLat / gpsLng (numeric columns can come back as strings)
+    const hasGps = (f: Farm) =>
+      f.gpsLat != null && f.gpsLng != null && Number.isFinite(Number(f.gpsLat)) && Number.isFinite(Number(f.gpsLng)) && !(Number(f.gpsLat) === 0 && Number(f.gpsLng) === 0);
+    const plotWithGps = farms.find(hasGps);
+    const lat = plotWithGps ? Number(plotWithGps.gpsLat) : null;
+    const lng = plotWithGps ? Number(plotWithGps.gpsLng) : null;
     const fallbackUnit = farmer.kebeleId || farmer.woredaId || farmer.regionId || 'REG-OROMIA';
 
     let soil: SoilProfileDto | null = null;
@@ -282,15 +337,21 @@ export class RecommendationService {
     let rates: Record<string, number>;
     let advisories: string[] = [];
 
-    if (soil || weather || targetCrop) {
-      const tailored = this.tailorRates(soil, targetCrop, weather);
+    const timeline = await this.timelineFor(options?.seasonId);
+    const irrigated = farms.some(f => f.irrigation);
+
+    if (soil || weather || targetCrop || timeline) {
+      const tailored = this.tailorRates(soil, targetCrop, weather, { timeline, irrigated });
       rates = tailored.rates;
       advisories = tailored.advisories;
     } else {
       rates = await this.ratesForRegion(farmer.regionId);
     }
 
-    const recommendations = this.calculateForSize(totalFarmSizeHa, rates);
+    const recommendations = this.calculateForSize(totalFarmSizeHa, rates).map(r => ({
+      ...r,
+      timing: timingFor(timeline, r.fertilizerType)
+    }));
 
     return {
       farmerId: farmer.id,
@@ -303,6 +364,7 @@ export class RecommendationService {
       droughtRisk: weather?.droughtRisk,
       rainfallAnomalyPct: weather?.rainfallAnomalyPct,
       soilSource: soil?.source,
+      season: timeline ?? undefined,
       advisories: advisories.length ? advisories : undefined,
       rates,
       recommendations

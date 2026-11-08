@@ -18,6 +18,7 @@ const SCOPED =
   /^\/api\/(demand|audit|farmers|integrations\/(fayda|nrlais|nsis)|kebele|reviews|aggregation|regions|quota|meta|bootstrap|dashboard|copilot|v1\/admin-units|v1\/workflow|(v1\/)?alerts|national|integrations\/(procurement|quality|logistics|financials)|reports)(\/|$)/;
 
 const EXEMPT: Record<string, string> = {
+  'GET /api/v1/admin-units/boundary/mine': 'addresses no unit: returns only the outline of the caller\'s own region (covered in admin-units.e2e-spec)',
   'GET /api/farmers/recommendation': 'agronomic formula preview; no unit data',
   'POST /api/regions/{id}/submissions/{sid}/acknowledge': 'national:edit only (MoA acknowledges every region)',
   'GET /api/quota/weights': 'national quota formula weights (Phase 8 decides regional visibility of the model)',
@@ -601,7 +602,7 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
 
       const amhara = (await api('get', '/aggregation/drilldown?level=NATIONAL', 'AMHARA')).body;
       expect(amhara.unit.id).toBe('REG-AMHARA');
-      expect((await api('get', '/aggregation/drilldown?level=NATIONAL', 'MOA')).body.children).toHaveLength(7);
+      expect((await api('get', '/aggregation/drilldown?level=NATIONAL', 'MOA')).body.children).toHaveLength(14); // 6 demo regions + the 8 regions added with their outlines
     },
     'GET /api/aggregation/export': async () => {
       outOfScope(await api('get', '/aggregation/export?format=csv&level=WOREDA&id=WOR-OR-ADAMA', 'LUME'));
@@ -619,7 +620,7 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       const amhara = (await api('get', '/aggregation/national', 'AMHARA')).body;
       expect(amhara.regions.map((r: any) => r.id)).toEqual(['REG-AMHARA']);
       expect(amhara.regionsWithPartialData.every((r: any) => r.id === 'REG-AMHARA')).toBe(true);
-      expect((await api('get', '/aggregation/national', 'MOA')).body.regions).toHaveLength(7);
+      expect((await api('get', '/aggregation/national', 'MOA')).body.regions).toHaveLength(14);
     },
 
     'GET /api/regions': async () => {
@@ -916,7 +917,7 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       expect(s.national.regions.map((r: any) => r.id)).toEqual(['REG-AMHARA']);
       expect(s.national.grossNationalDemandMT).toBeGreaterThan(0);
       expect(s.demandDocument.content.regionalBreakdown.map((r: any) => r.id)).toEqual(['REG-AMHARA']);
-      expect((await api('get', '/national/summary', 'MOA')).body.national.regions).toHaveLength(7);
+      expect((await api('get', '/national/summary', 'MOA')).body.national.regions).toHaveLength(14);
     },
     'GET /api/national/gross-demand': async () => {
       expect((await api('get', '/national/gross-demand', 'AMHARA')).body.regions.map((r: any) => r.id)).toEqual(['REG-AMHARA']);
@@ -952,7 +953,7 @@ describe('Unified scope: wrong unit → 403 (e2e)', () => {
       expect((await api('get', '/integrations/financials', 'AMHARA')).body.creditArrearsByRegion.map((r: any) => r.regionId)).toEqual([
         'REG-AMHARA'
       ]);
-      expect((await api('get', '/integrations/financials', 'MOA')).body.creditArrearsByRegion).toHaveLength(7);
+      expect((await api('get', '/integrations/financials', 'MOA')).body.creditArrearsByRegion).toHaveLength(14);
     },
 
     'GET /api/reports/daily-summary/all': async () => {

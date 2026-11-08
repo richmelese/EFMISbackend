@@ -19,6 +19,9 @@ export interface WeatherRiskDto {
   source: "WEATHER_API" | "WEATHER_CACHE" | "WEATHER_SYNTHESIZED";
 }
 
+/** A coordinate forecast is only good for a short while: after this it is fetched again. */
+export const COORD_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
 @Injectable()
 export class WeatherAdapter {
   private readonly logger = new Logger("WeatherAdapter");
@@ -45,7 +48,7 @@ export class WeatherAdapter {
     const cached = await this.cacheRepo.findOne({
       where: { unitId: coordUnitId },
     });
-    if (cached) {
+    if (cached && Date.now() - new Date(cached.fetchedAt).getTime() < COORD_CACHE_TTL_MS) {
       return this.mapFromCache(cached, "WEATHER_CACHE");
     }
 
@@ -53,10 +56,13 @@ export class WeatherAdapter {
     try {
       const liveRisk = await this.fetchOpenMeteo(lat, lon);
       if (liveRisk) {
+        // One week of forecast rain says nothing about the season, so drought risk stays the unit's own
+        // (a dry week in the off-season must not cut fertilizer); the forecast feeds rainfall and flood only.
+        const unitRisk = fallbackUnitId ? await this.getRisk(fallbackUnitId) : null;
         const saved = await this.saveToCache({
           unitId: coordUnitId,
           unitType: "COORDINATE",
-          droughtRisk: liveRisk.droughtRisk,
+          droughtRisk: unitRisk?.droughtRisk ?? "MODERATE",
           floodRisk: liveRisk.floodRisk,
           rainfallAnomalyPct: liveRisk.rainfallAnomalyPct,
           seasonalForecast: liveRisk.seasonalForecast,
@@ -100,7 +106,6 @@ export class WeatherAdapter {
     lat: number,
     lon: number,
   ): Promise<{
-    droughtRisk: "LOW" | "MODERATE" | "HIGH" | "SEVERE";
     floodRisk: "LOW" | "MODERATE" | "HIGH";
     rainfallAnomalyPct: number;
     seasonalForecast: string;
@@ -118,11 +123,9 @@ export class WeatherAdapter {
     const anomaly = Math.round(
       ((totalRain7Days - baselineRain) / baselineRain) * 100,
     );
-    const drought = this.calcDroughtRisk("MODERATE", anomaly);
     const flood = anomaly > 25 ? "HIGH" : anomaly > 10 ? "MODERATE" : "LOW";
 
     return {
-      droughtRisk: drought,
       floodRisk: flood,
       rainfallAnomalyPct: anomaly,
       seasonalForecast:
