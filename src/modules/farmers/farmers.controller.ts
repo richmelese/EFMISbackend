@@ -101,12 +101,21 @@ export class FarmersController {
   @RequirePermissions("farmers:read")
   @ApiOperation({
     summary:
-      "Agronomic recommendation preview: quintals per fertilizer for a farm size at the NSIS soil-based rates of the kebele's region",
+      "Agronomic recommendation preview: quintals per fertilizer for a farm size, crop, and location using soil and seasonal meteorological data",
   })
   @ApiQuery({ name: "farmSizeHa", required: false, type: Number })
   @ApiQuery({ name: "kebeleId", required: false, type: String })
-  recommendation(@Query("farmSizeHa") farmSizeHa?: string, @Query("kebeleId") kebeleId?: string) {
-    return this.farmers.recommendation(farmSizeHa, kebeleId);
+  @ApiQuery({ name: "crop", required: false, type: String })
+  @ApiQuery({ name: "lat", required: false, type: Number })
+  @ApiQuery({ name: "lon", required: false, type: Number })
+  recommendation(
+    @Query("farmSizeHa") farmSizeHa?: string,
+    @Query("kebeleId") kebeleId?: string,
+    @Query("crop") crop?: string,
+    @Query("lat") lat?: string,
+    @Query("lon") lon?: string
+  ) {
+    return this.farmers.recommendation(farmSizeHa, kebeleId, crop, lat, lon);
   }
 
   @Post("lookup")

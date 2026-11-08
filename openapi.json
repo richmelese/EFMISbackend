@@ -3520,6 +3520,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "crop",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "lon",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -3532,7 +3556,7 @@
             "bearer": []
           }
         ],
-        "summary": "Agronomic recommendation preview: quintals per fertilizer for a farm size at the NSIS soil-based rates of the kebele's region",
+        "summary": "Agronomic recommendation preview: quintals per fertilizer for a farm size, crop, and location using soil and seasonal meteorological data",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -19495,6 +19519,36 @@
             "items": {
               "$ref": "#/components/schemas/FertilizerRecommendationItemDto"
             }
+          },
+          "crop": {
+            "type": "string",
+            "example": "Teff",
+            "description": "Target seasonal crop used for calibration"
+          },
+          "droughtRisk": {
+            "type": "string",
+            "example": "MODERATE",
+            "description": "Seasonal meteorological drought risk"
+          },
+          "rainfallAnomalyPct": {
+            "type": "number",
+            "example": -8,
+            "description": "Seasonal rainfall anomaly percentage"
+          },
+          "advisories": {
+            "example": [
+              "Acidic soil detected (pH 5.4): prioritize NPSB and agricultural lime."
+            ],
+            "description": "Agronomic and meteorological advisories for DA and farmer guidance",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "soilSource": {
+            "type": "string",
+            "example": "NSIS_CACHE",
+            "description": "Data source used for soil and weather resolution"
           }
         },
         "required": [
@@ -19687,6 +19741,37 @@
           "farmers"
         ]
       },
+      "UnitTotalsDto": {
+        "type": "object",
+        "properties": {
+          "quintals": {
+            "type": "number",
+            "example": 2100,
+            "description": "All fertilizer types (or the `type` asked for)"
+          },
+          "mt": {
+            "type": "number",
+            "example": 210
+          },
+          "farmers": {
+            "type": "number",
+            "example": 400,
+            "description": "Distinct farmers"
+          },
+          "byType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TypeTotalDto"
+            }
+          }
+        },
+        "required": [
+          "quintals",
+          "mt",
+          "farmers",
+          "byType"
+        ]
+      },
       "StageCardDto": {
         "type": "object",
         "properties": {
@@ -19701,11 +19786,11 @@
             "example": "WOREDA_APPROVED"
           },
           "role": {
-            "type": "string",
             "enum": [
               "OWN",
               "NEXT"
             ],
+            "type": "string",
             "example": "OWN",
             "description": "OWN: the approval of the unit’s own level; NEXT: what the level above made of it"
           },
@@ -19771,37 +19856,6 @@
           "state",
           "done",
           "total"
-        ]
-      },
-      "UnitTotalsDto": {
-        "type": "object",
-        "properties": {
-          "quintals": {
-            "type": "number",
-            "example": 2100,
-            "description": "All fertilizer types (or the `type` asked for)"
-          },
-          "mt": {
-            "type": "number",
-            "example": 210
-          },
-          "farmers": {
-            "type": "number",
-            "example": 400,
-            "description": "Distinct farmers"
-          },
-          "byType": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TypeTotalDto"
-            }
-          }
-        },
-        "required": [
-          "quintals",
-          "mt",
-          "farmers",
-          "byType"
         ]
       },
       "DrilldownChildDto": {
@@ -21935,8 +21989,8 @@
             "nullable": true,
             "enum": [
               "HIGH",
-              "LOW",
-              "MEDIUM"
+              "MEDIUM",
+              "LOW"
             ]
           },
           "hotspot": {

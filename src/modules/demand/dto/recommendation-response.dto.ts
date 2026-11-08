@@ -41,5 +41,23 @@ export class AgronomicRecommendationDto {
     description: 'Computed recommendation breakdown per fertilizer type'
   })
   recommendations: FertilizerRecommendationItemDto[];
+
+  @ApiPropertyOptional({ example: 'Teff', description: 'Target seasonal crop used for calibration' })
+  crop?: string;
+
+  @ApiPropertyOptional({ example: 'MODERATE', description: 'Seasonal meteorological drought risk' })
+  droughtRisk?: string;
+
+  @ApiPropertyOptional({ example: -8, description: 'Seasonal rainfall anomaly percentage' })
+  rainfallAnomalyPct?: number;
+
+  @ApiPropertyOptional({
+    example: ['Acidic soil detected (pH 5.4): prioritize NPSB and agricultural lime.'],
+    description: 'Agronomic and meteorological advisories for DA and farmer guidance'
+  })
+  advisories?: string[];
+
+  @ApiPropertyOptional({ example: 'NSIS_CACHE', description: 'Data source used for soil and weather resolution' })
+  soilSource?: string;
 }
 

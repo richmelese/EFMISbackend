@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { roundTo } from '../../common/utils/decimal';
@@ -6,6 +6,8 @@ import { Errors } from '../../common/utils/errors';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { Farm } from '../farmers/entities/farm.entity';
 import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
+import { NsisAdapter, SoilProfileDto } from '../external/nsis/nsis.adapter';
+import { WeatherAdapter, WeatherRiskDto } from '../external/weather/weather.adapter';
 import {
   AgronomicRecommendationDto,
   FertilizerRecommendationItemDto
@@ -19,14 +21,38 @@ export const DEFAULT_FERTILIZER_RATES_QTL_HA: Record<string, number> = {
   NPK_ZN: 1.0
 };
 
+export interface CropBaseline {
+  npsbRateQtl: number;
+  ureaRateQtl: number;
+  maxUreaQtl: number;
+  isLegume?: boolean;
+}
+
+export const CROP_BASELINES: Record<string, CropBaseline> = {
+  TEFF: { npsbRateQtl: 1.0, ureaRateQtl: 0.8, maxUreaQtl: 0.9 }, // avoid lodging
+  WHEAT: { npsbRateQtl: 1.0, ureaRateQtl: 1.0, maxUreaQtl: 1.4 },
+  MAIZE: { npsbRateQtl: 1.2, ureaRateQtl: 1.5, maxUreaQtl: 2.0 }, // heavy nitrogen feeder
+  BARLEY: { npsbRateQtl: 1.0, ureaRateQtl: 0.8, maxUreaQtl: 1.2 },
+  SORGHUM: { npsbRateQtl: 0.8, ureaRateQtl: 0.8, maxUreaQtl: 1.2 },
+  'FABA BEAN': { npsbRateQtl: 1.0, ureaRateQtl: 0.2, maxUreaQtl: 0.4, isLegume: true },
+  CHICKPEA: { npsbRateQtl: 1.0, ureaRateQtl: 0.2, maxUreaQtl: 0.3, isLegume: true },
+  LENTIL: { npsbRateQtl: 1.0, ureaRateQtl: 0.2, maxUreaQtl: 0.3, isLegume: true }
+};
+
 @Injectable()
 export class RecommendationService {
   constructor(
     @InjectRepository(Farmer) private readonly farmersRepo: Repository<Farmer>,
     @InjectRepository(Farm) private readonly farmsRepo: Repository<Farm>,
-    @InjectRepository(NsisSoilProfile) private readonly soilRepo: Repository<NsisSoilProfile>
+    @InjectRepository(NsisSoilProfile) private readonly soilRepo: Repository<NsisSoilProfile>,
+    @Optional() private readonly nsisAdapter?: NsisAdapter,
+    @Optional() private readonly weatherAdapter?: WeatherAdapter
   ) {}
 
+  /**
+   * Resolves baseline fertilizer rates per hectare, preserving backward compatibility
+   * with legacy regional soil profile tests.
+   */
   resolveRates(regionId?: string | null, soilProfile?: NsisSoilProfile | null): Record<string, number> {
     const rates: Record<string, number> = { ...DEFAULT_FERTILIZER_RATES_QTL_HA };
 
@@ -42,7 +68,87 @@ export class RecommendationService {
     return rates;
   }
 
+  /**
+   * Tailors application rates based on Soil profile, Target Crop, and Seasonal Meteorological Risk.
+   */
+  tailorRates(
+    soil: SoilProfileDto | null,
+    cropName?: string | null,
+    weather?: WeatherRiskDto | null
+  ): { rates: Record<string, number>; advisories: string[] } {
+    const cropKey = (cropName || '').toUpperCase().trim();
+    const cropBase = CROP_BASELINES[cropKey] || {
+      npsbRateQtl: soil?.recommendedRatesKgHa ? roundTo(soil.recommendedRatesKgHa.NPSB / 100, 2) : 1.0,
+      ureaRateQtl: soil?.recommendedRatesKgHa ? roundTo(soil.recommendedRatesKgHa.UREA / 100, 2) : 1.2,
+      maxUreaQtl: 1.8
+    };
+
+    let npsb = cropBase.npsbRateQtl;
+    let urea = cropBase.ureaRateQtl;
+    const advisories: string[] = [];
+
+    // 1. Soil nutrient adjustments
+    if (soil) {
+      if (soil.deficiencies.P >= 70) {
+        npsb = roundTo(npsb * 1.15, 2);
+        advisories.push(`High soil phosphorus deficiency (${soil.deficiencies.P}%): prioritized NPSB blend.`);
+      }
+      if (soil.acidity.averagePh < 5.5) {
+        advisories.push(`Acidic soil detected (pH ${soil.acidity.averagePh}): advise agricultural lime application.`);
+      }
+      if (!cropBase.isLegume && soil.deficiencies.N >= 75) {
+        urea = roundTo(Math.min(cropBase.maxUreaQtl, urea * 1.15), 2);
+      }
+    }
+
+    // 2. Crop-specific advisory
+    if (cropKey === 'TEFF') {
+      advisories.push('Teff crop: Urea capped to prevent lodging (stem falling) during Meher rains.');
+    } else if (cropBase.isLegume) {
+      advisories.push('Legume crop (nitrogen-fixing): minimal starter Urea recommended.');
+    }
+
+    // 3. Meteorological seasonal risk adjustments (REQ-1.5-002)
+    if (weather) {
+      if (weather.droughtRisk === 'SEVERE') {
+        npsb = roundTo(npsb * 0.7, 2);
+        urea = roundTo(urea * 0.7, 2);
+        advisories.push('Severe drought alert: chemical fertilizer rate reduced by 30% to prevent root burn.');
+      } else if (weather.droughtRisk === 'HIGH') {
+        npsb = roundTo(npsb * 0.85, 2);
+        urea = roundTo(urea * 0.85, 2);
+        advisories.push('High drought risk: fertilizer dosage scaled by -15%; split top-dressing upon rainfall.');
+      } else if (weather.rainfallAnomalyPct > 20) {
+        advisories.push('High seasonal rainfall forecasted: apply Urea in split doses to minimize leaching.');
+      }
+    }
+
+    const rates: Record<string, number> = {
+      NPS_B: npsb,
+      UREA: urea,
+      DAP: npsb,
+      NPS: npsb,
+      NPK_ZN: npsb
+    };
+
+    return { rates, advisories };
+  }
+
   async ratesForRegion(regionId?: string | null): Promise<Record<string, number>> {
+    if (regionId && this.nsisAdapter) {
+      try {
+        const profile = await this.nsisAdapter.getProfile(regionId);
+        return {
+          NPS_B: roundTo(profile.recommendedRatesKgHa.NPSB / 100, 2),
+          UREA: roundTo(profile.recommendedRatesKgHa.UREA / 100, 2),
+          DAP: roundTo(profile.recommendedRatesKgHa.NPSB / 100, 2),
+          NPS: roundTo(profile.recommendedRatesKgHa.NPSB / 100, 2),
+          NPK_ZN: roundTo(profile.recommendedRatesKgHa.NPSB / 100, 2)
+        };
+      } catch {
+        // Fall through to repository
+      }
+    }
     const soilProfile = regionId ? await this.soilRepo.findOne({ where: { regionId } }) : null;
     return this.resolveRates(regionId, soilProfile);
   }
@@ -61,7 +167,64 @@ export class RecommendationService {
     }));
   }
 
-  async calculateForFarmer(farmerId: string): Promise<AgronomicRecommendationDto> {
+  /**
+   * Preview recommendation for registration wizard (farm size, crop, and location)
+   * synthesizing soil and seasonal weather data.
+   */
+  async previewRecommendation(
+    farmSizeHa: number,
+    kebeleId?: string | null,
+    crop?: string | null,
+    coords?: { lat: number; lon: number }
+  ): Promise<{
+    farmSizeHa: number;
+    regionId: string | null;
+    crop?: string;
+    droughtRisk?: string;
+    advisories?: string[];
+    recommendedQtl: Record<string, number>;
+  }> {
+    const ha = Math.max(0, farmSizeHa);
+    const unitId = kebeleId || 'REG-OROMIA';
+
+    let soil: SoilProfileDto | null = null;
+    let weather: WeatherRiskDto | null = null;
+
+    if (this.nsisAdapter) {
+      try {
+        soil = coords
+          ? await this.nsisAdapter.getProfileByCoords(coords.lat, coords.lon, unitId)
+          : await this.nsisAdapter.getProfile(unitId);
+      } catch {
+        soil = null;
+      }
+    }
+
+    if (this.weatherAdapter) {
+      try {
+        weather = coords
+          ? await this.weatherAdapter.getRiskByCoords(coords.lat, coords.lon, unitId)
+          : await this.weatherAdapter.getRisk(unitId);
+      } catch {
+        weather = null;
+      }
+    }
+
+    const { rates, advisories } = this.tailorRates(soil, crop, weather);
+
+    return {
+      farmSizeHa: ha,
+      regionId: soil?.unitId || (kebeleId ? kebeleId : null),
+      crop: crop || undefined,
+      droughtRisk: weather?.droughtRisk,
+      advisories: advisories.length ? advisories : undefined,
+      recommendedQtl: Object.fromEntries(
+        Object.keys(rates).map(t => [t === 'NPS_B' ? 'NPSB' : t, this.recommendedQtl(rates, t, ha)])
+      )
+    };
+  }
+
+  async calculateForFarmer(farmerId: string, options?: { crop?: string; seasonId?: string }): Promise<AgronomicRecommendationDto> {
     const farmer = await this.farmersRepo.findOne({
       where: { id: farmerId, deleted: false }
     });
@@ -84,7 +247,49 @@ export class RecommendationService {
 
     const hasUnverifiedLand = farms.some(f => f.landCertStatus !== 'VERIFIED');
 
-    const rates = await this.ratesForRegion(farmer.regionId);
+    // Detect GPS coordinates from farmer's active plots
+    const plotWithGps = farms.find(f => (f as any).gps?.lat && (f as any).gps?.lng);
+    const lat = plotWithGps ? Number((plotWithGps as any).gps.lat) : null;
+    const lng = plotWithGps ? Number((plotWithGps as any).gps.lng) : null;
+    const fallbackUnit = farmer.kebeleId || farmer.woredaId || farmer.regionId || 'REG-OROMIA';
+
+    let soil: SoilProfileDto | null = null;
+    let weather: WeatherRiskDto | null = null;
+
+    if (this.nsisAdapter) {
+      try {
+        soil = lat && lng
+          ? await this.nsisAdapter.getProfileByCoords(lat, lng, fallbackUnit)
+          : await this.nsisAdapter.getProfile(fallbackUnit);
+      } catch {
+        soil = null;
+      }
+    }
+
+    if (this.weatherAdapter) {
+      try {
+        weather = lat && lng
+          ? await this.weatherAdapter.getRiskByCoords(lat, lng, fallbackUnit)
+          : await this.weatherAdapter.getRisk(fallbackUnit);
+      } catch {
+        weather = null;
+      }
+    }
+
+    // Resolve target crop: from explicit options, or farmer's primary plot crops, or legacy targetCrop
+    const targetCrop = options?.crop || (farmer as any).targetCrop || farms.flatMap(f => f.crops || [])[0] || undefined;
+
+    let rates: Record<string, number>;
+    let advisories: string[] = [];
+
+    if (soil || weather || targetCrop) {
+      const tailored = this.tailorRates(soil, targetCrop, weather);
+      rates = tailored.rates;
+      advisories = tailored.advisories;
+    } else {
+      rates = await this.ratesForRegion(farmer.regionId);
+    }
+
     const recommendations = this.calculateForSize(totalFarmSizeHa, rates);
 
     return {
@@ -94,9 +299,15 @@ export class RecommendationService {
       activeFarmPlotsCount: farms.length,
       hasUnverifiedLand,
       regionId: farmer.regionId || 'UNKNOWN',
+      crop: targetCrop,
+      droughtRisk: weather?.droughtRisk,
+      rainfallAnomalyPct: weather?.rainfallAnomalyPct,
+      soilSource: soil?.source,
+      advisories: advisories.length ? advisories : undefined,
       rates,
       recommendations
     };
   }
 }
+
 

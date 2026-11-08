@@ -133,4 +133,41 @@ describe('RecommendationService', () => {
       expect(service.recommendedQtl(rates, 'OTHER', 2)).toBe(2);
     });
   });
+
+  describe('tailorRates with Crop & Weather', () => {
+    it('tailors rates for Teff to prevent lodging by capping Urea', () => {
+      const { rates, advisories } = service.tailorRates(null, 'Teff', null);
+      expect(rates.UREA).toBe(0.8);
+      expect(rates.NPS_B).toBe(1.0);
+      expect(advisories.some(a => a.includes('lodging'))).toBe(true);
+    });
+
+    it('tailors rates for Legumes (Faba Bean) by drastically lowering Urea due to nitrogen-fixation', () => {
+      const { rates, advisories } = service.tailorRates(null, 'Faba Bean', null);
+      expect(rates.UREA).toBe(0.2);
+      expect(rates.NPS_B).toBe(1.0);
+      expect(advisories.some(a => a.includes('Legume'))).toBe(true);
+    });
+
+    it('scales down chemical fertilizer dosage during severe drought to prevent root burn', () => {
+      const weather = {
+        unitId: 'REG-OROMIA',
+        unitType: 'REGION',
+        droughtRisk: 'SEVERE',
+        floodRisk: 'LOW',
+        rainfallAnomalyPct: -30,
+        seasonalForecast: 'Severe drought',
+        confidence: 'HIGH',
+        dataVersion: '1.0',
+        lastUpdated: 'now',
+        source: 'WEATHER_SYNTHESIZED'
+      } as any;
+
+      const { rates, advisories } = service.tailorRates(null, 'Wheat', weather);
+      // Wheat base: NPSB 1.0, Urea 1.0 -> scaled by 0.7 = 0.7
+      expect(rates.NPS_B).toBe(0.7);
+      expect(rates.UREA).toBe(0.7);
+      expect(advisories.some(a => a.includes('Severe drought alert'))).toBe(true);
+    });
+  });
 });
