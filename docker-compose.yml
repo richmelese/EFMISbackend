@@ -39,7 +39,8 @@ services:
   # File storage (farmer documents, driver documents, delivery proofs). The API creates its buckets on start.
   # 59010/59011: 9000/9001 and 59000 are taken by other projects on this machine.
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # Community build of MinIO: upstream stopped publishing public images on quay.io / Docker Hub.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     container_name: efmis-minio
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]

@@ -56,6 +56,8 @@ async function bootstrap() {
 
   SwaggerModule.setup('api/docs', app, buildOpenApiDocument(app));
 
+  // Run onModuleInit hooks (e.g. StorageService creates the MinIO buckets) before seeding uploads files.
+  await app.init();
   if (config.get<boolean>('db.seedOnStart')) await app.get(SeedService).seedIfEmpty();
 
   const port = config.get<number>('port')!;
