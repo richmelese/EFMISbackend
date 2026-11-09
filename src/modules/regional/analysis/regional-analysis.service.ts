@@ -17,6 +17,9 @@ export const OVERLAY_LAYERS = ['N_DEFICIENCY', 'P_DEFICIENCY', 'S_DEFICIENCY', '
 export type OverlayLayer = (typeof OVERLAY_LAYERS)[number];
 
 export type Suggestion = 'INCREASE' | 'DECREASE' | 'MAINTAIN';
+export type DecisionStatus = 'READY_TO_APPROVE' | 'FLAGGED_FOR_ADJUSTMENT' | 'RETURN_FOR_VERIFICATION';
+export type NutrientBalance = 'BALANCED' | 'HIGH_UREA' | 'HIGH_BASAL';
+export type IntensityStatus = 'NORMAL' | 'EXCESSIVE' | 'DEFICIENT';
 
 /** Demand and soil sample coverage of one unit; `soilNeed*` is null when NSIS has no data for it. */
 export interface OverlayUnit {
@@ -40,6 +43,12 @@ export interface OverlayUnit {
   soilUpdated: string | null;
   dataVersion: string | null;
   byType: Record<'NPSB' | 'UREA', { demandQtl: number; needQtl: number | null }>;
+  ureaToBasalRatio?: number | null;
+  nutrientBalance?: NutrientBalance | null;
+  growthPct?: number | null;
+  intensityStatus?: IntensityStatus | null;
+  decisionStatus?: DecisionStatus;
+  riskFlags?: string[];
 }
 
 const LAYER_VALUE: Record<string, (p: SoilProfileDto, w: WeatherRiskDto | null) => number | null> = {
@@ -57,6 +66,28 @@ export const confidenceOf = (soilCores: number): 'HIGH' | 'MEDIUM' | 'LOW' => (s
 
 export const suggestionOf = (differencePct: number): Suggestion =>
   differencePct > RULES.anomalyThresholdPct ? 'DECREASE' : differencePct < -RULES.anomalyThresholdPct ? 'INCREASE' : 'MAINTAIN';
+
+export const intensityStatusOf = (kgPerHa: number | null): IntensityStatus | null => {
+  if (kgPerHa === null || kgPerHa <= 0) return null;
+  if (kgPerHa > 350) return 'EXCESSIVE';
+  if (kgPerHa < 50) return 'DEFICIENT';
+  return 'NORMAL';
+};
+
+export const nutrientBalanceOf = (urea: number, basal: number): { ratio: number | null; balance: NutrientBalance | null } => {
+  if (urea <= 0 && basal <= 0) return { ratio: null, balance: null };
+  const ratio = basal > 0 ? round(urea / basal, 2) : (urea > 0 ? 99.9 : null);
+  let balance: NutrientBalance = 'BALANCED';
+  if (ratio === null || ratio > 2.0) balance = 'HIGH_UREA';
+  else if (ratio < 0.5) balance = 'HIGH_BASAL';
+  return { ratio, balance };
+};
+
+export const decisionStatusOf = (intensity: IntensityStatus | null, growthPct: number | null, riskFlags: string[]): DecisionStatus => {
+  if (intensity === 'EXCESSIVE' || (growthPct !== null && growthPct > 70)) return 'RETURN_FOR_VERIFICATION';
+  if (riskFlags.length > 0) return 'FLAGGED_FOR_ADJUSTMENT';
+  return 'READY_TO_APPROVE';
+};
 
 /** Low-fertility soil: phosphorus-starved or strongly acidic. */
 const lowFertility = (p: SoilProfileDto) => p.deficiencies.P >= 70 || p.acidity.acidicAreaPct >= 40;
@@ -169,24 +200,94 @@ export class RegionalAnalysisService {
     const demandStage: TotalStage = hasRegionApproved ? 'REGION_APPROVED' : 'ZONE_APPROVED';
 
     const areas = await this.farmAreas((await this.adminUnits.activeChildren(region.id)).map(z => z.id), seasonId);
-    const qtl = (unitId: string, type: string) => Number(totals.find(t => t.unitId === unitId && t.fertilizerType === type)?.quintals ?? 0);
+    const isBasal = (t: string) => {
+      const norm = (t || '').replace(/[^A-Z0-9]/g, '').toUpperCase();
+      return norm === 'NPS' || norm === 'NPSB' || norm === 'DAP' || norm.startsWith('NPK');
+    };
+    const isUrea = (t: string) => (t || '').trim().toUpperCase() === 'UREA';
+    const qtl = (unitId: string, ...types: string[]) =>
+      totals
+        .filter(t => t.unitId === unitId && types.some(type => {
+          if (type === 'NPSB' || type === 'NPS_B') {
+            return t.fertilizerType === 'NPSB' || t.fertilizerType === 'NPS_B' || t.fertilizerType === 'NPS';
+          }
+          return t.fertilizerType === type;
+        }))
+        .reduce((sum, t) => sum + Number(t.quintals ?? 0), 0);
+
+    // Historical comparison: previous season total demand for growth spike detection
+    const allSeasons = await this.seasons.list();
+    const curSeasonIdx = allSeasons.findIndex(s => s.id === seasonId);
+    const prevSeason = curSeasonIdx >= 0 && curSeasonIdx < allSeasons.length - 1 ? allSeasons[curSeasonIdx + 1] : null;
+
+    const prevTotalsMap = new Map<string, number>();
+    if (prevSeason) {
+      const prevTotals = await this.ds.getRepository(DemandTotal).createQueryBuilder('t')
+        .where('t.seasonId = :prevSeasonId AND t.fertilizerType = :type AND t.unitId IN (:...ids)',
+          { prevSeasonId: prevSeason.id, type: ALL_TYPES, ids: ids.length ? ids : [''] })
+        .getMany();
+      for (const pt of prevTotals) {
+        prevTotalsMap.set(pt.unitId, Number(pt.quintals));
+      }
+    }
 
     const rows: OverlayUnit[] = [];
     const soils: Array<SoilProfileDto | null> = [];
     for (const u of units) {
       const [soil, wx] = await Promise.all([this.soilOf(u.id, region), this.weatherOf(u.id)]);
-      const demandQtl = qtl(u.id, ALL_TYPES);
+      const basalFromRows = totals.filter(t => t.unitId === u.id && isBasal(t.fertilizerType)).reduce((s, t) => s + Number(t.quintals ?? 0), 0);
+      const npsb = basalFromRows || qtl(u.id, 'NPSB', 'NPS_B', 'NPS', 'DAP', 'NPK_ZN');
+      const urea = totals.filter(t => t.unitId === u.id && isUrea(t.fertilizerType)).reduce((s, t) => s + Number(t.quintals ?? 0), 0) || qtl(u.id, 'UREA');
+      const nonAggregateSum = totals.filter(t => t.unitId === u.id && t.fertilizerType !== ALL_TYPES).reduce((s, t) => s + Number(t.quintals ?? 0), 0);
+      const demandQtl = qtl(u.id, ALL_TYPES) || round(nonAggregateSum, 2);
       const ha = areas.get(u.id) ?? 0;
-      const npsb = qtl(u.id, 'NPSB') + qtl(u.id, 'NPS') + qtl(u.id, 'DAP');
-      const urea = qtl(u.id, 'UREA');
       const need = (kgHa?: number) => (soil && kgHa !== undefined ? round((kgHa * ha) / 100, 2) : null);
       const needNpsb = need(soil?.recommendedRatesKgHa.NPSB);
       const needUrea = need(soil?.recommendedRatesKgHa.UREA);
       const soilNeedQtl = needNpsb !== null && needUrea !== null ? round(needNpsb + needUrea, 2) : null;
       const diff = soilNeedQtl ? round(((demandQtl - soilNeedQtl) / soilNeedQtl) * 100, 1) : null;
+
+      // Decision Scorecard: Application Intensity
+      const kgPerHa = ha ? round((demandQtl * 100) / ha, 1) : null;
+      const intensityStatus = intensityStatusOf(kgPerHa);
+
+      // Decision Scorecard: Nutrient Balance (Urea vs Basal NPSB/DAP)
+      const { ratio: ureaToBasalRatio, balance: nutrientBalance } = nutrientBalanceOf(urea, npsb);
+
+      // Decision Scorecard: Historical Growth Spike vs Prior Season
+      const prevQtl = prevTotalsMap.get(u.id);
+      const growthPct = prevQtl !== undefined && prevQtl > 0 ? round(((demandQtl - prevQtl) / prevQtl) * 100, 1) : null;
+
+      // Decision Scorecard: Risk Flags
+      const riskFlags: string[] = [];
+      if (diff !== null && Math.abs(diff) > RULES.anomalyThresholdPct) {
+        riskFlags.push('SOIL_MISMATCH');
+      }
+      if (intensityStatus === 'EXCESSIVE') {
+        riskFlags.push('EXCESSIVE_INTENSITY');
+      } else if (intensityStatus === 'DEFICIENT') {
+        riskFlags.push('DEFICIENT_INTENSITY');
+      }
+      if (growthPct !== null && growthPct > 30) {
+        riskFlags.push('DEMAND_SPIKE');
+      } else if (growthPct !== null && growthPct < -30) {
+        riskFlags.push('DEMAND_DROP');
+      }
+      if (nutrientBalance === 'HIGH_UREA') {
+        riskFlags.push('HIGH_UREA_BIAS');
+      } else if (nutrientBalance === 'HIGH_BASAL') {
+        riskFlags.push('HIGH_BASAL_BIAS');
+      }
+      if (wx?.droughtRisk === 'HIGH' && demandQtl > 0) {
+        riskFlags.push('DROUGHT_RISK');
+      }
+
+      // Decision Scorecard: Actionable Status for Regional Expert
+      const decisionStatus = decisionStatusOf(intensityStatus, growthPct, riskFlags);
+
       rows.push({
         unitId: u.id, name: u.name, parentId: u.parentId, demandQtl: round(demandQtl, 2), farmAreaHa: round(ha, 2),
-        demandKgPerHa: ha ? round((demandQtl * 100) / ha, 1) : null,
+        demandKgPerHa: kgPerHa,
         soilNeedQtl, soilNeedKgPerHa: soil ? soil.recommendedRatesKgHa.NPSB + soil.recommendedRatesKgHa.UREA : null,
         differencePct: diff, flagged: diff !== null && Math.abs(diff) > RULES.anomalyThresholdPct,
         suggestion: diff === null ? null : suggestionOf(diff),
@@ -198,7 +299,13 @@ export class RegionalAnalysisService {
         layerValue: layer === 'DEMAND_VS_SOIL' ? diff : soil ? LAYER_VALUE[layer](soil, wx) : null,
         droughtRisk: wx?.droughtRisk ?? null,
         soilSource: soil?.source ?? null, soilUpdated: soil?.lastUpdated ?? null, dataVersion: soil?.dataVersion ?? null,
-        byType: { NPSB: { demandQtl: round(npsb, 2), needQtl: needNpsb }, UREA: { demandQtl: round(urea, 2), needQtl: needUrea } }
+        byType: { NPSB: { demandQtl: round(npsb, 2), needQtl: needNpsb }, UREA: { demandQtl: round(urea, 2), needQtl: needUrea } },
+        ureaToBasalRatio,
+        nutrientBalance,
+        growthPct,
+        intensityStatus,
+        decisionStatus,
+        riskFlags
       });
       soils.push(soil);
     }
@@ -209,6 +316,18 @@ export class RegionalAnalysisService {
       r.hotspot = !!soil && (r.differencePct ?? 0) > 0 && lowFertility(soil);
     });
 
+    const totalDemandQtl = rows.reduce((s, r) => s + r.demandQtl, 0);
+    const totalAreaHa = rows.reduce((s, r) => s + r.farmAreaHa, 0);
+    const flaggedCount = rows.filter(r => r.decisionStatus !== 'READY_TO_APPROVE').length;
+    const kpiSummary = {
+      totalDemandMT: round(totalDemandQtl / 10, 2),
+      totalAreaHa: round(totalAreaHa, 2),
+      avgIntensityKgHa: totalAreaHa > 0 ? round((totalDemandQtl * 100) / totalAreaHa, 1) : 0,
+      totalUnitsCount: rows.length,
+      flaggedUnitsCount: flaggedCount,
+      readyUnitsCount: rows.length - flaggedCount
+    };
+
     const stale = rows.filter(r => r.soilSource && r.soilSource !== 'NSIS_API');
     const missing = rows.filter(r => r.differencePct === null).map(r => r.unitId);
     const demandNotice = demandStage === 'ZONE_APPROVED'
@@ -218,6 +337,7 @@ export class RegionalAnalysisService {
       region: { id: region.id, name: region.name },
       seasonId, layer, level,
       demandStage,
+      kpiSummary,
       units: rows,
       ranking: [...rows].sort((a, b) => Math.abs(b.differencePct ?? 0) - Math.abs(a.differencePct ?? 0)).map(r => r.unitId),
       missingSoilUnits: missing,
@@ -233,33 +353,40 @@ export class RegionalAnalysisService {
 
   /** Demand per season for the region and its zones, from `demand_totals` (decision P1). */
   async trends(region: AdminUnit, type: string | undefined) {
-    const fertilizerType = (type || ALL_TYPES).toUpperCase();
+    const rawType = (type || ALL_TYPES).toUpperCase();
+    const fertilizerTypes = (rawType === 'NPSB' || rawType === 'NPS_B')
+      ? ['NPSB', 'NPS_B', 'NPS']
+      : rawType === 'ALL'
+        ? [ALL_TYPES]
+        : [rawType];
     const zones = await this.adminUnits.activeChildren(region.id);
     const ids = [region.id, ...zones.map(z => z.id)];
     // For the current season, also include ZONE_APPROVED so trends appear before region approval.
     const [seasons, totals] = await Promise.all([
       this.seasons.list(),
       this.ds.getRepository(DemandTotal).createQueryBuilder('t')
-        .where('t.stage IN (:...stages) AND t.fertilizerType = :fertilizerType AND t.unitId IN (:...ids)',
-          { stages: ['REGION_APPROVED', 'ZONE_APPROVED'], fertilizerType, ids })
+        .where('t.stage IN (:...stages) AND t.fertilizerType IN (:...fertilizerTypes) AND t.unitId IN (:...ids)',
+          { stages: ['REGION_APPROVED', 'ZONE_APPROVED'], fertilizerTypes, ids })
         .getMany()
     ]);
-    // Per (unitId, seasonId) prefer REGION_APPROVED over ZONE_APPROVED.
+    // Per (unitId, seasonId, fertilizerType) prefer REGION_APPROVED over ZONE_APPROVED.
     const bestTotals = new Map<string, DemandTotal>();
     for (const t of totals) {
-      const key = `${t.unitId}::${t.seasonId}`;
+      const key = `${t.unitId}::${t.seasonId}::${t.fertilizerType}`;
       const existing = bestTotals.get(key);
       if (!existing || (t.stage === 'REGION_APPROVED' && existing.stage !== 'REGION_APPROVED')) bestTotals.set(key, t);
     }
     const resolvedTotals = [...bestTotals.values()];
     const bySeason = [...seasons].filter(s => resolvedTotals.some(t => t.seasonId === s.id)).reverse();
     const series = (unitId: string) => bySeason.map(s => {
-      const q = Number(resolvedTotals.find(t => t.seasonId === s.id && t.unitId === unitId)?.quintals ?? 0);
+      const q = resolvedTotals
+        .filter(t => t.seasonId === s.id && t.unitId === unitId)
+        .reduce((sum, t) => sum + Number(t.quintals ?? 0), 0);
       return { seasonId: s.id, season: s.name, demandMT: round(q / 10, 2) };
     });
     return {
       region: { id: region.id, name: region.name },
-      fertilizerType,
+      fertilizerType: rawType === 'ALL' ? ALL_TYPES : rawType,
       seasons: bySeason.map(s => ({ id: s.id, name: s.name })),
       regionSeries: series(region.id),
       zones: zones.map(z => ({ zoneId: z.id, zone: z.name, series: series(z.id) })),

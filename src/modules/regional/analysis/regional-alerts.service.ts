@@ -143,7 +143,14 @@ export class RegionalAlertsService {
         stage: 'REGION_APPROVED', ids: [season.id, ...past.map(s => s.id)], units: zones.map(z => z.id)
       }).getMany();
     const qtl = (seasonId: string, unitId: string, type: string) =>
-      Number(rows.find(r => r.seasonId === seasonId && r.unitId === unitId && r.fertilizerType === type)?.quintals ?? 0);
+      rows
+        .filter(
+          r =>
+            r.seasonId === seasonId &&
+            r.unitId === unitId &&
+            (r.fertilizerType === type || (type === 'NPSB' && (r.fertilizerType === 'NPS_B' || r.fertilizerType === 'NPS')))
+        )
+        .reduce((sum, r) => sum + Number(r.quintals ?? 0), 0);
     const types = [ALL_TYPES, ...RULES.fertilizerTypes];
     const out: Finding[] = [];
 

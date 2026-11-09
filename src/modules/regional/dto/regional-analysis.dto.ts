@@ -35,6 +35,21 @@ export class OverlayUnitDto {
   soilUpdated: string | null;
   dataVersion: string | null;
   byType: { NPSB: OverlayTypeDto; UREA: OverlayTypeDto };
+  ureaToBasalRatio?: number | null;
+  nutrientBalance?: 'BALANCED' | 'HIGH_UREA' | 'HIGH_BASAL' | null;
+  growthPct?: number | null;
+  intensityStatus?: 'NORMAL' | 'EXCESSIVE' | 'DEFICIENT' | null;
+  decisionStatus?: 'READY_TO_APPROVE' | 'FLAGGED_FOR_ADJUSTMENT' | 'RETURN_FOR_VERIFICATION';
+  riskFlags?: string[];
+}
+
+export class ScorecardKpiSummaryDto {
+  totalDemandMT: number;
+  totalAreaHa: number;
+  avgIntensityKgHa: number;
+  totalUnitsCount: number;
+  flaggedUnitsCount: number;
+  readyUnitsCount: number;
 }
 
 export class SoilOverlayDto {
@@ -42,6 +57,7 @@ export class SoilOverlayDto {
   seasonId: string;
   layer: string;
   level: 'zone' | 'woreda';
+  kpiSummary?: ScorecardKpiSummaryDto;
   units: OverlayUnitDto[];
   /** Unit ids, largest absolute difference first (the table shown instead of the map) */
   ranking: string[];
