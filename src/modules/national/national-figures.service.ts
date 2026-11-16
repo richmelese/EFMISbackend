@@ -1,11 +1,14 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
-import { CarryOverFacility, CarryOverStock } from './entities/carry-over.entities';
-import { AuthUser } from '../../common/types/auth-user';
-import { Errors } from '../../common/utils/errors';
-import { round, stamp } from '../../common/utils/helpers';
-import { AggregationService } from '../aggregation/aggregation.service';
+import { Injectable } from "@nestjs/common";
+import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
+import { DataSource, EntityManager, Repository } from "typeorm";
+import {
+  CarryOverFacility,
+  CarryOverStock,
+} from "./entities/carry-over.entities";
+import { AuthUser } from "../../common/types/auth-user";
+import { Errors } from "../../common/utils/errors";
+import { round, stamp } from "../../common/utils/helpers";
+import { AggregationService } from "../aggregation/aggregation.service";
 
 export interface CarryOverUpdate {
   stockMT?: number;
@@ -15,68 +18,312 @@ export interface CarryOverUpdate {
   justification?: string;
 }
 
+export interface WarehouseTierSummary {
+  tier: "CENTRAL" | "REGIONAL_DEPOT" | "UNION_PC";
+  label: string;
+  usableMT: number;
+  expiredMT: number;
+  warehouseCount: number;
+}
+
 @Injectable()
 export class NationalFiguresService {
   constructor(
-    @InjectRepository(CarryOverFacility) private readonly facilities: Repository<CarryOverFacility>,
-    @InjectRepository(CarryOverStock) private readonly stocks: Repository<CarryOverStock>,
-    private readonly aggregation: AggregationService
+    @InjectDataSource() private readonly ds: DataSource,
+    @InjectRepository(CarryOverFacility)
+    private readonly facilities: Repository<CarryOverFacility>,
+    @InjectRepository(CarryOverStock)
+    private readonly stocks: Repository<CarryOverStock>,
+    private readonly aggregation: AggregationService,
   ) {}
 
+  private async queryWarehouseTiers(): Promise<{
+    central: WarehouseTierSummary;
+    regionalDepot: WarehouseTierSummary;
+    unionPc: WarehouseTierSummary;
+  }> {
+    try {
+      const rows: Array<{
+        id: string;
+        code: string;
+        name: string;
+        kind: string;
+        sku: string;
+        qc_status: string;
+        expiry_date: string | null;
+        qty: string;
+      }> = await this.ds.query(`
+        SELECT 
+          w.id,
+          w.code,
+          w.name,
+          w.kind,
+          p.sku,
+          il.qc_status,
+          il.expiry_date,
+          il.on_hand_quantity::numeric as qty
+        FROM inventory_lots il
+        JOIN warehouses w ON w.id = il.warehouse_id
+        JOIN products p ON p.id = il.product_id
+        WHERE w.status = 'ACTIVE'
+      `);
+
+      const today = new Date().toISOString().slice(0, 10);
+      const tiers = {
+        CENTRAL: { usable: 0, expired: 0, whs: new Set<string>() },
+        REGIONAL_DEPOT: { usable: 0, expired: 0, whs: new Set<string>() },
+        UNION_PC: { usable: 0, expired: 0, whs: new Set<string>() },
+      };
+
+      for (const r of rows) {
+        const tier: "CENTRAL" | "REGIONAL_DEPOT" | "UNION_PC" =
+          r.kind === "CENTRAL_HUB" || r.kind === "PORT"
+            ? "CENTRAL"
+            : r.kind === "REGIONAL_DEPOT"
+              ? "REGIONAL_DEPOT"
+              : "UNION_PC";
+
+        const isExpired =
+          r.expiry_date && String(r.expiry_date).slice(0, 10) < today;
+        const isPassed =
+          r.qc_status === "PASSED" ||
+          r.qc_status === "PASS" ||
+          r.qc_status?.startsWith("PASS");
+        const qty = Number(r.qty) || 0;
+
+        tiers[tier].whs.add(r.id);
+        if (isPassed && !isExpired) {
+          tiers[tier].usable += qty;
+        } else {
+          tiers[tier].expired += qty;
+        }
+      }
+
+      return {
+        central: {
+          tier: "CENTRAL",
+          label: "Central Strategic Warehouses & Hubs",
+          usableMT: round(tiers.CENTRAL.usable, 2),
+          expiredMT: round(tiers.CENTRAL.expired, 2),
+          warehouseCount: tiers.CENTRAL.whs.size,
+        },
+        regionalDepot: {
+          tier: "REGIONAL_DEPOT",
+          label: "Regional Buffer Depots",
+          usableMT: round(tiers.REGIONAL_DEPOT.usable, 2),
+          expiredMT: round(tiers.REGIONAL_DEPOT.expired, 2),
+          warehouseCount: tiers.REGIONAL_DEPOT.whs.size,
+        },
+        unionPc: {
+          tier: "UNION_PC",
+          label: "Cooperative Union & PC Stores",
+          usableMT: round(tiers.UNION_PC.usable, 2),
+          expiredMT: round(tiers.UNION_PC.expired, 2),
+          warehouseCount: tiers.UNION_PC.whs.size,
+        },
+      };
+    } catch {
+      return {
+        central: {
+          tier: "CENTRAL",
+          label: "Central Strategic Warehouses & Hubs",
+          usableMT: 0,
+          expiredMT: 0,
+          warehouseCount: 0,
+        },
+        regionalDepot: {
+          tier: "REGIONAL_DEPOT",
+          label: "Regional Buffer Depots",
+          usableMT: 0,
+          expiredMT: 0,
+          warehouseCount: 0,
+        },
+        unionPc: {
+          tier: "UNION_PC",
+          label: "Cooperative Union & PC Stores",
+          usableMT: 0,
+          expiredMT: 0,
+          warehouseCount: 0,
+        },
+      };
+    }
+  }
+
   async carryOver() {
-    const facilities = await this.facilities.find({ order: { sort: 'ASC' } });
-    const fert = await this.stocks.find({ order: { sort: 'ASC' } });
+    const facilities = await this.facilities.find({ order: { sort: "ASC" } });
+    const fert = await this.stocks.find({ order: { sort: "ASC" } });
+    const warehouseTiers = await this.queryWarehouseTiers();
+
     return {
-      totalUsableMT: fert.reduce((s, f) => s + f.usableMt, 0),
-      totalExpiredSubstandardMT: fert.reduce((s, f) => s + f.expiredMt, 0),
-      byFacilityType: facilities.map(f => ({ id: f.id, facility: f.facility, usableMT: f.usableMt, unverifiedMT: f.unverifiedMt, qcPassPercent: f.qcPassPercent })),
-      byFertilizer: fert.map(f => ({ type: f.type, stockMT: f.stockMt, usableMT: f.usableMt, expiredMT: f.expiredMt, qcStatus: f.qcStatus, updatedAt: stamp(f.updatedAt) }))
+      totalUsableMT: round(
+        fert.reduce((s, f) => s + f.usableMt, 0),
+        2,
+      ),
+      totalExpiredSubstandardMT: round(
+        fert.reduce((s, f) => s + f.expiredMt, 0),
+        2,
+      ),
+      byFacilityType: facilities.map((f) => ({
+        id: f.id,
+        facility: f.facility,
+        usableMT: f.usableMt,
+        unverifiedMT: f.unverifiedMt,
+        qcPassPercent: f.qcPassPercent,
+      })),
+      byFertilizer: fert.map((f) => ({
+        type: f.type,
+        stockMT: f.stockMt,
+        usableMT: f.usableMt,
+        expiredMT: f.expiredMt,
+        qcStatus: f.qcStatus,
+        updatedAt: stamp(f.updatedAt),
+      })),
+      warehouseTiers,
+      warehouseBreakdown: [
+        warehouseTiers.central,
+        warehouseTiers.regionalDepot,
+        warehouseTiers.unionPc,
+      ],
     };
   }
 
-  async netImport() {
-    const summary = await this.aggregation.nationalSummary();
+  async netImport(seasonId?: string) {
+    const summary = await this.aggregation.nationalSummary(seasonId);
     const co = await this.carryOver();
     const gross = summary.grossNationalDemandMT;
-    const usable = Object.fromEntries(co.byFertilizer.map(f => [f.type, f.usableMT])) as Record<string, number>;
+    const usable = Object.fromEntries(
+      co.byFertilizer.map((f) => [f.type.toUpperCase(), f.usableMT]),
+    ) as Record<string, number>;
+
     const usableNpsb = (usable.NPSB || 0) + (usable.NPS || 0);
     const usableUrea = usable.UREA || 0;
-    const usableOther = co.totalUsableMT - usableNpsb - usableUrea;
-    const net = Math.max(gross - co.totalUsableMT, 0);
+    const usableOther = Math.max(
+      0,
+      round(co.totalUsableMT - usableNpsb - usableUrea, 2),
+    );
+    const net = Math.max(0, round(gross - co.totalUsableMT, 2));
     const g = summary.byFertilizer;
+
     return {
       season: summary.season,
-      formula: 'Net Import Requirement = Gross National Demand - Usable Carry-Over Stock',
+      seasonCode: summary.seasonCode,
+      formula:
+        "Net Import Requirement = max(0, Gross National Demand - Usable Carry-Over Stock)",
       grossNationalDemandMT: gross,
       usableCarryOverMT: co.totalUsableMT,
       excludedExpiredSubstandardMT: co.totalExpiredSubstandardMT,
       netImportRequirementMT: net,
       byFertilizer: {
-        NPSB: { grossMT: g.NPSB, usableCarryOverMT: usableNpsb, netImportMT: Math.max(g.NPSB - usableNpsb, 0) },
-        UREA: { grossMT: g.UREA, usableCarryOverMT: usableUrea, netImportMT: Math.max(g.UREA - usableUrea, 0) },
-        OTHER: { grossMT: g.OTHER, usableCarryOverMT: usableOther, netImportMT: Math.max(g.OTHER - usableOther, 0) }
+        NPSB: {
+          grossMT: g.NPSB,
+          usableCarryOverMT: usableNpsb,
+          netImportMT: Math.max(0, round(g.NPSB - usableNpsb, 2)),
+        },
+        UREA: {
+          grossMT: g.UREA,
+          usableCarryOverMT: usableUrea,
+          netImportMT: Math.max(0, round(g.UREA - usableUrea, 2)),
+        },
+        OTHER: {
+          grossMT: g.OTHER,
+          usableCarryOverMT: usableOther,
+          netImportMT: Math.max(0, round(g.OTHER - usableOther, 2)),
+        },
       },
       suggestedProcurementSchedule: [
-        { window: 'Month 1 (urgent, Meher top-dressing)', sharePct: 40, mt: Math.round(net * 0.4) },
-        { window: 'Month 2', sharePct: 35, mt: Math.round(net * 0.35) },
-        { window: 'Month 3', sharePct: 25, mt: Math.round(net * 0.25) }
+        {
+          window: "Window 1 (Urgent / Meher Basal & Top-Dressing)",
+          sharePct: 40,
+          mt: Math.round(net * 0.4),
+        },
+        {
+          window: "Window 2 (Main Season Distribution)",
+          sharePct: 35,
+          mt: Math.round(net * 0.35),
+        },
+        {
+          window: "Window 3 (Late Top-Dressing & Buffer Stock)",
+          sharePct: 25,
+          mt: Math.round(net * 0.25),
+        },
       ],
-      reconciliation: summary.reconciliation
+      procurementPhasing: [
+        {
+          window: "Window 1 (Urgent / Meher Basal & Top-Dressing)",
+          sharePct: 40,
+          mt: Math.round(net * 0.4),
+        },
+        {
+          window: "Window 2 (Main Season Distribution)",
+          sharePct: 35,
+          mt: Math.round(net * 0.35),
+        },
+        {
+          window: "Window 3 (Late Top-Dressing & Buffer Stock)",
+          sharePct: 25,
+          mt: Math.round(net * 0.25),
+        },
+      ],
+      reconciliation: summary.reconciliation,
+      dataCompleteness: summary.dataCompleteness,
     };
   }
 
-  async updateCarryOver(user: AuthUser, type: string, changes: CarryOverUpdate, manager?: EntityManager) {
+  async updateCarryOver(
+    user: AuthUser,
+    type: string,
+    changes: CarryOverUpdate,
+    manager?: EntityManager,
+  ) {
     const repo = manager ? manager.getRepository(CarryOverStock) : this.stocks;
-    const before = await repo.findOneBy({ type });
-    if (!before) throw Errors.notFound('Carry-over fertilizer line');
+    const normalizedType = type.trim().toUpperCase();
+    const before = await repo.findOne({
+      where: [{ type: normalizedType }, { type: type.trim() }],
+    });
+    if (!before) throw Errors.notFound("Carry-over fertilizer line");
+
     const next = {
-      stockMt: changes.stockMT ?? before.stockMt, usableMt: changes.usableMT ?? before.usableMt,
-      expiredMt: changes.expiredMT ?? before.expiredMt, qcStatus: changes.qcStatus ?? before.qcStatus
+      stockMt: changes.stockMT !== undefined ? changes.stockMT : before.stockMt,
+      usableMt:
+        changes.usableMT !== undefined ? changes.usableMT : before.usableMt,
+      expiredMt:
+        changes.expiredMT !== undefined ? changes.expiredMT : before.expiredMt,
+      qcStatus:
+        changes.qcStatus !== undefined ? changes.qcStatus : before.qcStatus,
     };
-    if (next.usableMt + next.expiredMt > next.stockMt + 0.001) throw Errors.unprocessable('usableMT + expiredMT cannot exceed stockMT');
-    const changePct = before.usableMt ? (Math.abs(next.usableMt - before.usableMt) / before.usableMt) * 100 : 100;
-    if (changePct > 10 && !changes.justification) throw Errors.unprocessable('Justification is required for significant carry-over adjustments (>10%)');
-    await repo.update({ type }, { ...next, updatedBy: user.name });
-    return { before: { stockMT: before.stockMt, usableMT: before.usableMt, expiredMT: before.expiredMt, qcStatus: before.qcStatus }, after: { stockMT: next.stockMt, usableMT: next.usableMt, expiredMT: next.expiredMt, qcStatus: next.qcStatus }, changePct: round(changePct, 1) };
+
+    if (next.usableMt + next.expiredMt > next.stockMt + 0.001) {
+      throw Errors.unprocessable("usableMT + expiredMT cannot exceed stockMT");
+    }
+
+    const changePct = before.usableMt
+      ? (Math.abs(next.usableMt - before.usableMt) / before.usableMt) * 100
+      : next.usableMt > 0
+        ? 100
+        : 0;
+
+    if (changePct > 10.0 && (!changes.justification || !changes.justification.trim())) {
+      throw Errors.unprocessable(
+        "Justification is required for significant carry-over adjustments (>10%)",
+      );
+    }
+
+    await repo.update({ type: before.type }, { ...next, updatedBy: user.name });
+
+    return {
+      before: {
+        stockMT: before.stockMt,
+        usableMT: before.usableMt,
+        expiredMT: before.expiredMt,
+        qcStatus: before.qcStatus,
+      },
+      after: {
+        stockMT: next.stockMt,
+        usableMT: next.usableMt,
+        expiredMT: next.expiredMt,
+        qcStatus: next.qcStatus,
+      },
+      changePct: round(changePct, 1),
+    };
   }
 }
