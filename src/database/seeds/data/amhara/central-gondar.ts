@@ -1,23 +1,18 @@
-import { EFMIS_DATA } from './efmis-data';
+import { kebeleSummary, SeedFarmer, SeedUser, ZoneSeed } from '../region-seed';
 
 /**
- * Central Gondar demo area (Amhara): zone, Alefa woreda, Kebele 01 and Kebele 02 with their officers, DAs and 20 registered
- * farmers whose demand waits for kebele review. Captured from the development database on 6 November 2026: ids, emails,
- * phones, farmers and demand quantities unchanged; the zone name "Centerl Gondar" is corrected and the stray PC unit left out.
- * Every account below signs in with GONDAR_PASSWORD and the demo e-signature PIN.
+ * Central Gondar (Amhara): zone, Alefa woreda, Kebele 01 and Kebele 02 with their officers and DAs, and 20 registered
+ * farmers whose demand (NPSB + Urea) waits for kebele review. Captured from the development database on 6 November 2026.
  */
-export const GONDAR_PASSWORD = 'Password123!';
-
-const REGION = { id: 'REG-AMHARA', name: 'Amhara Region' };
+const REGION_NAME = 'Amhara Region';
 const ZONE = { id: 'ZONE-ZN-CG', name: 'Central Gondar' };
 const WOREDA = { id: 'WOR-WD-ALEFA', name: 'Alefa' };
-export const GONDAR_KEBELES = [
+const KEBELES = [
   { id: 'KEB-KB-01', name: 'Kebele 01', da: 'Abebe Koyew', crops: ['Teff', 'Wheat'], submissionDate: '2026-11-05' },
   { id: 'KEB-AM-ZN-WD-ALEFA-KB-02', name: 'Kebele 02', da: 'Esubalew Teshager', crops: [] as string[], submissionDate: '2026-11-06' }
 ];
 
-/** id, full name, email, phone, role, scope */
-export const GONDAR_USERS: Array<[string, string, string, string, string, { zone?: string; woreda?: string; kebele?: string }]> = [
+const USERS: SeedUser[] = [
   ['U-DA-MW3M3EXPBBDC', 'Abebe Koyew', 'abebe.koyew.da@gmail.com', '0918112122', 'DA', {'kebele': 'KEB-KB-01'}],
   ['U-DA-MW3MBMPQEF1C', 'Esubalew Teshager', 'esuba.teshager.da@gmail.com', '0939121155', 'DA', {'kebele': 'KEB-AM-ZN-WD-ALEFA-KB-02'}],
   ['U-KEBELE-MW3M554U24B7', 'Abebe Koyew', 'abebe.koyew.kb@gmail.com', '0943448822', 'KEBELE', {'kebele': 'KEB-KB-01'}],
@@ -51,14 +46,12 @@ const FARMERS: FarmerRow[] = [
   ['FARM-2026-04844', 'Meseret Girma Desta', 'FAN-7410-2020-1010', 'NID-ET-33586148', '0911200110', 'Female', null, 'KEB-AM-ZN-WD-ALEFA-KB-02', 'NRLAIS-AM-AL-202010-2026', 3.3, '0911200110', [3.63, 3.63, 4.29, 4.29]]
 ];
 
-const round = (n: number) => Number(n.toFixed(2));
-
-/** The registry entries in the shape of EFMIS_DATA.farmerRegistry: every request is pending at the kebele. */
-export const GONDAR_FARMERS = FARMERS.map(([id, name, faydaId, nationalIdNumber, phone, gender, ageGroup, kebeleId, landCertNumber, farmSizeHa, telebirrPhone, [np, npRec, ur, urRec]]) => {
-  const k = GONDAR_KEBELES.find(x => x.id === kebeleId)!;
+/** Every request is pending at the kebele. */
+const farmers: SeedFarmer[] = FARMERS.map(([id, name, faydaId, nationalIdNumber, phone, gender, ageGroup, kebeleId, landCertNumber, farmSizeHa, telebirrPhone, [np, npRec, ur, urRec]]) => {
+  const k = KEBELES.find(x => x.id === kebeleId)!;
   return {
     id, name, faydaId, faydaStatus: 'VERIFIED_ACTIVE', nationalIdNumber, phone, gender, ageGroup, householdSize: null, educationLevel: null, primaryOccupation: null,
-    region: REGION.name, zone: ZONE.name, woreda: WOREDA.name, kebele: k.name, kebeleId, cooperative: null,
+    region: REGION_NAME, zone: ZONE.name, woreda: WOREDA.name, kebele: k.name, kebeleId, cooperative: null,
     submissionDate: k.submissionDate, daName: k.da, creditScore: null, creditArrearsETB: 0, telebirrPhone, cbeAccount: null, photoUrl: null,
     approvalLevel: 'Pending Kebele Review', notes: null, landCertNumber, farmSizeHa, landTenure: 'Owner', irrigationAccess: 'No', crops: k.crops,
     demands: [
@@ -68,18 +61,8 @@ export const GONDAR_FARMERS = FARMERS.map(([id, name, faydaId, nationalIdNumber,
   };
 });
 
-/** The zone in the shape of EFMIS_DATA.regions[].zones[] (the legacy hierarchy the seed turns into admin units). */
-export const GONDAR_ZONE = {
-  ...ZONE,
-  woredas: [{
-    ...WOREDA,
-    kebeles: GONDAR_KEBELES.map(k => {
-      const mine = GONDAR_FARMERS.filter(f => f.kebeleId === k.id);
-      return { id: k.id, name: k.name, da: k.da, farmers: mine.length, demandMT: round(mine.reduce((s, f) => s + f.demands.reduce((t, d) => t + d.requestedQtl, 0), 0) / 10) };
-    })
-  }]
+export const CENTRAL_GONDAR: ZoneSeed = {
+  zone: { ...ZONE, woredas: [{ ...WOREDA, kebeles: KEBELES.map(k => kebeleSummary(k, farmers)) }] },
+  users: USERS,
+  farmers
 };
-
-/** EFMIS_DATA.regions with the Central Gondar zone added to Amhara. */
-export const regionsWithGondar = (regions: typeof EFMIS_DATA.regions): any[] =>
-  (regions as any[]).map(r => (r.id === REGION.id ? { ...r, zones: [...r.zones, GONDAR_ZONE] } : r));

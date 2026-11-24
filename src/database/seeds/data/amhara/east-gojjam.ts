@@ -1,25 +1,21 @@
-import { GONDAR_PASSWORD } from './gondar-data';
+import { kebeleSummary, round2, SeedFarmer, SeedUser, ZoneSeed } from '../region-seed';
 
 /**
- * East Gojjam demo area (Amhara): zone, Debre Markos Zuria woreda, Kebele 01 and Kebele 02, each with a DA and a kebele
- * officer, plus a woreda and a zone officer, and 15 registered farmers per kebele whose demand waits for kebele review.
- * Every account signs in with the same demo password as the Central Gondar accounts (GONDAR_PASSWORD).
+ * East Gojjam (Amhara): zone, Debre Markos Zuria woreda, Kebele 01 and Kebele 02, each with a DA and a kebele officer,
+ * plus a woreda and a zone officer, and 15 registered farmers per kebele whose demand waits for kebele review.
  */
-export const EAST_GOJJAM_PASSWORD = GONDAR_PASSWORD;
-
-const REGION = { id: 'REG-AMHARA', name: 'Amhara Region' };
+const REGION = { name: 'Amhara Region' };
 const ZONE = { id: 'ZONE-AM-EGOJJAM', name: 'East Gojjam Zone' };
 const WOREDA = { id: 'WOR-AM-DEBREM', name: 'Debre Markos Zuria' };
 const FARMERS_PER_KEBELE = 15;
 
-export const EAST_GOJJAM_KEBELES = [
+const KEBELES = [
   { id: 'KEB-EG-01', name: 'Kebele 01', da: 'Samuel Tiruneh', n: 1, submissionDate: '2026-11-07' },
   { id: 'KEB-EG-02', name: 'Kebele 02', da: 'Salh Seid', n: 2, submissionDate: '2026-11-07' }
 ];
 
-type Scope = { zone?: string; woreda?: string; kebele?: string };
 /** id, full name, email, phone, role, scope */
-export const EAST_GOJJAM_USERS: Array<[string, string, string, string, string, Scope]> = [
+const USERS: SeedUser[] = [
   ['U-DA-EG-01', 'Samuel Tiruneh', 'samuel.tiruneh.da@gmail.com', '0961000001', 'DA', { kebele: 'KEB-EG-01' }],
   ['U-DA-EG-02', 'Salh Seid', 'salh.seid.da@gmail.com', '0961000002', 'DA', { kebele: 'KEB-EG-02' }],
   ['U-KEBELE-EG-01', 'Samuel Tiruneh', 'samuel.tiruneh.kb@gmail.com', '0961000003', 'KEBELE', { kebele: 'KEB-EG-01' }],
@@ -31,10 +27,10 @@ export const EAST_GOJJAM_USERS: Array<[string, string, string, string, string, S
 const FIRST = ['Abebe', 'Almaz', 'Aster', 'Belay', 'Birhanu', 'Chaltu', 'Dawit', 'Endale', 'Fantu', 'Getachew', 'Hirut', 'Lemma', 'Meseret', 'Tsehay', 'Yohannes'];
 const FATHER = ['Kebede', 'Tadesse', 'Alemu', 'Wolde', 'Haile', 'Desta', 'Girma', 'Bekele', 'Mengesha', 'Ayana'];
 const GRAND = ['Tadesse', 'Wolde', 'Desta', 'Roba', 'Alemu'];
-const round = (n: number) => Number(n.toFixed(2));
+const round = round2;
 
 /** Deterministic farmers: 15 per kebele, sizes 0.5-3.3 ha, NPSB 110 kg/ha and Urea 130 kg/ha requested. */
-export const EAST_GOJJAM_FARMERS = EAST_GOJJAM_KEBELES.flatMap(k =>
+const farmers: SeedFarmer[] = KEBELES.flatMap(k =>
   Array.from({ length: FARMERS_PER_KEBELE }, (_, i) => {
     const seq = (k.n - 1) * FARMERS_PER_KEBELE + i;
     const num = String(i + 1).padStart(2, '0');
@@ -61,17 +57,8 @@ export const EAST_GOJJAM_FARMERS = EAST_GOJJAM_KEBELES.flatMap(k =>
   })
 );
 
-export const EAST_GOJJAM_ZONE = {
-  ...ZONE,
-  woredas: [{
-    ...WOREDA,
-    kebeles: EAST_GOJJAM_KEBELES.map(k => {
-      const mine = EAST_GOJJAM_FARMERS.filter(f => f.kebeleId === k.id);
-      return { id: k.id, name: k.name, da: k.da, farmers: mine.length, demandMT: round(mine.reduce((s, f) => s + f.demands.reduce((t, d) => t + d.requestedQtl, 0), 0) / 10) };
-    })
-  }]
+export const EAST_GOJJAM: ZoneSeed = {
+  zone: { ...ZONE, woredas: [{ ...WOREDA, kebeles: KEBELES.map(k => kebeleSummary(k, farmers)) }] },
+  users: USERS,
+  farmers
 };
-
-/** EFMIS_DATA.regions with the East Gojjam zone added to Amhara. */
-export const regionsWithEastGojjam = (regions: any[]): any[] =>
-  regions.map(r => (r.id === REGION.id ? { ...r, zones: [...r.zones, EAST_GOJJAM_ZONE] } : r));

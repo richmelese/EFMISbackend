@@ -1,5 +1,7 @@
 import { DataSource } from 'typeorm';
-import { GONDAR_PASSWORD, GONDAR_USERS } from '../src/database/seeds/data/gondar-data';
+import { REGION_SEED_PASSWORD as GONDAR_PASSWORD } from '../src/database/seeds/data/region-seed';
+import { CENTRAL_GONDAR } from '../src/database/seeds/data/amhara/central-gondar';
+const GONDAR_USERS = CENTRAL_GONDAR.users;
 import { startTestApi, TestApi } from './helpers/e2e';
 
 describe('Central Gondar seed data (e2e)', () => {
@@ -70,6 +72,6 @@ describe('Central Gondar seed data (e2e)', () => {
       firstName: 'Seed', lastName: 'Check', phone: '0911000099', landCertNumber: 'NRLAIS-AM-CG-99001-2026', farmSizeHa: 1, landTenure: 'Owner', reqNpsb: 1, reqUrea: 1, consent: true
     });
     expect(r.status).toBe(201);
-    expect(r.body.id).toBe('FARM-2026-04845');
+    expect(r.body.id).toBe('FARM-2026-05031');
   });
 });

@@ -24,7 +24,7 @@ describe('Carry-Over Stocks & Net Import Requirement (Stage B e2e - REQ-1.3-004)
     // Reset carry-over stock for UREA to original seed value
     await ds.getRepository(CarryOverStock).update(
       { type: 'UREA' },
-      { stockMt: 92000, usableMt: 88200, expiredMt: 3800, qcStatus: 'PASSED (ECAE Batch #ET-25-UR-31)', updatedBy: 'seed' }
+      { stockMt: 2.2, usableMt: 2, expiredMt: 0.2, qcStatus: 'PASSED (ECAE Batch #ET-25-UR-31)', updatedBy: 'seed' }
     );
     await t.close();
   });
@@ -113,22 +113,22 @@ describe('Carry-Over Stocks & Net Import Requirement (Stage B e2e - REQ-1.3-004)
   });
 
   it('PATCH /api/national/carry-over/UREA: succeeds without justification for adjustments <= 10%', async () => {
-    // Current UREA usable is 88200; adjust to 87000 (1.36% change <= 10%)
+    // Current UREA usable is 2; adjust to 1.9 (5% change <= 10%)
     const res = await api('patch', '/national/carry-over/UREA', 'MOA')
-      .send({ usableMT: 87000 })
+      .send({ usableMT: 1.9 })
       .expect(200);
 
     const ureaLine = res.body.byFertilizer.find((f: any) => f.type === 'UREA');
-    expect(ureaLine.usableMT).toBe(87000);
+    expect(ureaLine.usableMT).toBe(1.9);
 
     // Check recalculated net import
-    expect(res.body.netImport.byFertilizer.UREA.usableCarryOverMT).toBe(87000);
+    expect(res.body.netImport.byFertilizer.UREA.usableCarryOverMT).toBe(1.9);
   });
 
   it('PATCH /api/national/carry-over/UREA: rejects with 422 when adjustment > 10% lacks justification', async () => {
-    // Current is 87000; adjust to 70000 (19.5% change > 10%) without justification
+    // Current is 1.9; adjust to 1.5 (21% change > 10%) without justification
     const res = await api('patch', '/national/carry-over/UREA', 'MOA')
-      .send({ usableMT: 70000 })
+      .send({ usableMT: 1.5 })
       .expect(422);
 
     expect(res.body.error.message).toContain('Justification is required for significant carry-over adjustments (>10%)');
@@ -138,13 +138,13 @@ describe('Carry-Over Stocks & Net Import Requirement (Stage B e2e - REQ-1.3-004)
     const reason = 'Physical stock count reconciliation after warehouse moisture re-inspection';
     const res = await api('patch', '/national/carry-over/UREA', 'MOA')
       .send({
-        usableMT: 70000,
+        usableMT: 1.5,
         justification: reason
       })
       .expect(200);
 
     const ureaLine = res.body.byFertilizer.find((f: any) => f.type === 'UREA');
-    expect(ureaLine.usableMT).toBe(70000);
+    expect(ureaLine.usableMT).toBe(1.5);
 
     // Verify audit record was created with new values and justification details
     const auditRepo = ds.getRepository(AuditLog);
@@ -157,16 +157,16 @@ describe('Carry-Over Stocks & Net Import Requirement (Stage B e2e - REQ-1.3-004)
     const details = typeof audit?.details === 'string' ? JSON.parse(audit.details) : audit?.details;
     const newValues = typeof audit?.newValues === 'string' ? JSON.parse(audit.newValues) : audit?.newValues;
 
-    expect(newValues).toMatchObject({ usableMT: 70000 });
+    expect(newValues).toMatchObject({ usableMT: 1.5 });
     expect(details).toMatchObject({ reason });
   });
 
   it('PATCH /api/national/carry-over/UREA: rejects when usableMT + expiredMT exceeds stockMT', async () => {
-    // stockMT is 92000, usableMT 90000 + expiredMT 5000 = 95000 > 92000
+    // stockMT is 2.2, usableMT 2.1 + expiredMT 0.5 = 2.6 > 2.2
     const res = await api('patch', '/national/carry-over/UREA', 'MOA')
       .send({
-        usableMT: 90000,
-        expiredMT: 5000,
+        usableMT: 2.1,
+        expiredMT: 0.5,
         justification: 'Attempting invalid stock balance'
       })
       .expect(422);

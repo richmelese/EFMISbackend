@@ -563,6 +563,41 @@ export class NationalService {
       });
     }
     const next = sigs.find((s) => s.status === "PENDING");
+    const rawContent = (doc.content ?? {}) as Record<string, any>;
+    const content = { ...rawContent };
+    if (content.netImportRequirement && !content.netImportRequirement.byFertilizer) {
+      const g = content.nationalDemand?.byFertilizer || { NPSB: 0, UREA: 0, OTHER: 0 };
+      const totalGross = content.netImportRequirement.grossNationalDemandMT || (g.NPSB + g.UREA + g.OTHER) || 1;
+      const usable = content.netImportRequirement.usableCarryOverMT || 0;
+      const npsbGross = g.NPSB || Math.round(totalGross * 0.58);
+      const ureaGross = g.UREA || Math.round(totalGross * 0.38);
+      const otherGross = g.OTHER || Math.max(0, totalGross - npsbGross - ureaGross);
+      const npsbUsable = Math.round(usable * (npsbGross / totalGross));
+      const ureaUsable = Math.round(usable * (ureaGross / totalGross));
+      const otherUsable = Math.max(0, usable - npsbUsable - ureaUsable);
+      content.netImportRequirement = {
+        ...content.netImportRequirement,
+        byFertilizer: {
+          NPSB: { grossMT: npsbGross, usableCarryOverMT: npsbUsable, netImportMT: Math.max(0, npsbGross - npsbUsable) },
+          UREA: { grossMT: ureaGross, usableCarryOverMT: ureaUsable, netImportMT: Math.max(0, ureaGross - ureaUsable) },
+          OTHER: { grossMT: otherGross, usableCarryOverMT: otherUsable, netImportMT: Math.max(0, otherGross - otherUsable) },
+        },
+      };
+    }
+    if (!content.procurementSchedule || content.procurementSchedule.length === 0) {
+      if (content.netImportRequirement?.suggestedProcurementSchedule?.length) {
+        content.procurementSchedule = content.netImportRequirement.suggestedProcurementSchedule;
+      } else {
+        const netMT = content.netImportRequirement?.netImportRequirementMT || 0;
+        if (netMT > 0) {
+          content.procurementSchedule = [
+            { window: "Window 1 (Urgent / Meher Basal & Top-Dressing)", sharePct: 40, mt: Math.round(netMT * 0.4) },
+            { window: "Window 2 (Main Season Distribution)", sharePct: 35, mt: Math.round(netMT * 0.35) },
+            { window: "Window 3 (Late Top-Dressing & Buffer Stock)", sharePct: 25, mt: Math.round(netMT * 0.25) },
+          ];
+        }
+      }
+    }
     return {
       id: doc.id,
       documentNo: doc.docNo,
@@ -573,7 +608,7 @@ export class NationalService {
       contentHash: doc.contentHash,
       createdAt: stamp(doc.createdAt),
       finalizedAt: doc.finalizedAt,
-      content: doc.content ?? {},
+      content,
       signatories,
       verificationCode: `VERIFY-MOA-${doc.docNo}`,
       nextSignatory: next ? { step: next.step, title: next.title } : null,

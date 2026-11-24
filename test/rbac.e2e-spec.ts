@@ -25,7 +25,7 @@ describe('RBAC: users, roles and permissions (e2e)', () => {
     const seeder = app.get(SeedService);
     await app.get(StorageService).emptyTestBuckets();
     await seeder.reset();
-    await seeder.seed();
+    await seeder.seed({ includeLegacyDemoFarmers: true });
     t.ADMIN = (await api('post', '/auth/demo-login').send({ role: 'ADMIN' })).body.token;
     t.DISPATCHER = (await api('post', '/auth/demo-login').send({ role: 'DISPATCHER' })).body.token;
   });

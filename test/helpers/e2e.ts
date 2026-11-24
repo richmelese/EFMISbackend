@@ -46,7 +46,7 @@ export async function startTestApi({ listen = false, seed = true }: { listen?: b
     const seeder = app.get(SeedService);
     await app.get(StorageService).emptyTestBuckets();
     await seeder.reset();
-    await seeder.seed();
+    await seeder.seed({ includeLegacyDemoFarmers: true });
   }
   const call = (method: Method, url: string, token?: string) => {
     const r = request(http)[method](`/api${url}`);

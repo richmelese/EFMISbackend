@@ -58,7 +58,8 @@ export class QuotaRunsService {
   }
 
   private async nationalTotal(): Promise<number> {
-    return (await this.aggregation.nationalSummary()).grossNationalDemandMT;
+    const s = await this.aggregation.nationalSummary();
+    return s.nationalTargetMT ?? s.grossNationalDemandMT;
   }
 
   async provisional(q: Record<string, unknown>) {

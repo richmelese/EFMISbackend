@@ -32,8 +32,11 @@ describe('Gross National Demand & Regional Reconciliation (Stage A e2e - REQ-1.3
     expect(body).toHaveProperty('season');
     expect(body).toHaveProperty('grossNationalDemandMT');
     expect(body).toHaveProperty('sumOfRegionalApprovalsMT');
-    expect(body.grossNationalDemandMT).toBeGreaterThan(0);
-    expect(body.sumOfRegionalApprovalsMT).toBeGreaterThan(0);
+    // a fresh seed has no approved regional demand, so nothing is counted (no seeded placeholder figures)
+    expect(body.grossNationalDemandMT).toBe(0);
+    expect(body.sumOfRegionalApprovalsMT).toBe(0);
+    for (const r of body.regions) expect(r).toMatchObject({ demandMT: 0, approvalStatus: 'Not submitted', isRealTotal: false });
+    expect(body.dataCompleteness.submittedRegions).toBe(0);
 
     // 14 regions
     expect(body.regions).toHaveLength(14);

@@ -5,8 +5,9 @@ import { DataSource, EntityManager } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { EFMIS_DATA } from './data/efmis-data';
 import * as daily from './data/daily-reports-data';
-import { EAST_GOJJAM_FARMERS, EAST_GOJJAM_PASSWORD, EAST_GOJJAM_USERS, regionsWithEastGojjam } from './data/east-gojjam-data';
-import { GONDAR_FARMERS, GONDAR_PASSWORD, GONDAR_USERS, regionsWithGondar } from './data/gondar-data';
+import { REGION_SEEDS } from './data/regions';
+import { REGION_SEED_PASSWORD } from './data/region-seed';
+import { LEGACY_DEMO_FARMERS } from './data/test-fixtures/legacy-demo-farmers';
 import { RULES } from '../../common/constants/rules';
 import { nowStamp, parseStamp, sha256 } from '../../common/utils/helpers';
 import { AuditService } from '../../modules/audit/audit.service';
@@ -125,7 +126,8 @@ export class SeedService {
     await this.ds.runMigrations();
   }
 
-  async seed(): Promise<void> {
+  /** includeLegacyDemoFarmers: the 3 Oromia/Sidama fixture farmers the e2e suites rely on (never used by the normal seed). */
+  async seed(opts: { includeLegacyDemoFarmers?: boolean } = {}): Promise<void> {
     this.logger.log('Seeding EFMIS master data...');
     await this.rbac.syncCatalog();
     await this.ds.transaction(async m => {
@@ -135,7 +137,7 @@ export class SeedService {
       await applyRegionBoundaries(m);
       await this.seedUsers(m, units);
       await backfillUserUnits(m);
-      await this.seedFarmers(m, units);
+      await this.seedFarmers(m, units, !!opts.includeLegacyDemoFarmers);
       await this.seedNational(m);
       await this.seedIntegrations(m);
       await this.seedReviews(m);
@@ -195,7 +197,12 @@ export class SeedService {
   private async seedHierarchy(m: EntityManager) {
     const units = { kebele: {} as Record<string, { regionId: string; zoneId: string; woredaId: string }>, woreda: {} as Record<string, { regionId: string; zoneId: string }>, zone: {} as Record<string, { regionId: string }>, kebeleByName: {} as Record<string, string>, regionByName: {} as Record<string, string> };
     let zs = 0, ws = 0, ks = 0;
-    for (const [i, r] of regionsWithEastGojjam(regionsWithGondar(EFMIS_DATA.regions)).entries()) {
+    const withRegionSeeds = (EFMIS_DATA.regions as any[]).map(r => {
+      const rs = REGION_SEEDS.find(x => x.regionId === r.id);
+      // a region with its own seed module: its units come from the module and its registered-farmer count from its real farmers
+      return rs ? { ...r, zones: [...r.zones, ...rs.zones], registeredFarmers: rs.farmers.length } : r;
+    });
+    for (const [i, r] of withRegionSeeds.entries()) {
       const f = REGION_FACTORS[r.id] || { hist: r.grossDemandMT * 0.95, soil: 1, arrears: 0 };
       await m.getRepository(Region).insert({
         id: r.id, name: r.name, code: r.code, sharePercent: r.sharePercent, grossDemandMt: r.grossDemandMT, quotaAllocationMt: r.quotaAllocationMT,
@@ -231,12 +238,10 @@ export class SeedService {
   private async seedUsers(m: EntityManager, units: Awaited<ReturnType<SeedService['seedHierarchy']>>) {
     const passwordHash = bcrypt.hashSync(DEMO_PASSWORD, 10);
     const pinHash = bcrypt.hashSync(DEMO_PIN, 10);
-    const gondarHash = bcrypt.hashSync(GONDAR_PASSWORD, 10);
-    const eastGojjamHash = bcrypt.hashSync(EAST_GOJJAM_PASSWORD, 10);
+    const regionHash = bcrypt.hashSync(REGION_SEED_PASSWORD, 10);
     const everyone = [
       ...USERS.map(u => ({ u, hash: passwordHash })),
-      ...GONDAR_USERS.map(([id, fullName, email, phone, role, scope]) => ({ u: [id, fullName, email, phone, null, role, '', scope] as (typeof USERS)[number], hash: gondarHash })),
-      ...EAST_GOJJAM_USERS.map(([id, fullName, email, phone, role, scope]) => ({ u: [id, fullName, email, phone, null, role, '', scope] as (typeof USERS)[number], hash: eastGojjamHash }))
+      ...REGION_SEEDS.flatMap(rs => rs.users).map(([id, fullName, email, phone, role, scope]) => ({ u: [id, fullName, email, phone, null, role, '', scope] as (typeof USERS)[number], hash: regionHash }))
     ];
     for (const { u: [id, fullName, email, phone, faydaId, role, title, scope], hash } of everyone) {
       let regionId = scope.region || null, zoneId = scope.zone || null, woredaId = scope.woreda || null;
@@ -251,10 +256,10 @@ export class SeedService {
     }
   }
 
-  private async seedFarmers(m: EntityManager, units: Awaited<ReturnType<SeedService['seedHierarchy']>>) {
+  private async seedFarmers(m: EntityManager, units: Awaited<ReturnType<SeedService['seedHierarchy']>>, includeLegacy: boolean) {
     const seasonName = EFMIS_DATA.systemMetadata.currentSeason;
     const seasonId = seasonFromName(seasonName)?.id || 'MEHER-2026';
-    for (const f of [...(EFMIS_DATA.farmerRegistry as any[]), ...GONDAR_FARMERS, ...EAST_GOJJAM_FARMERS]) {
+    for (const f of [...(includeLegacy ? LEGACY_DEMO_FARMERS : []), ...REGION_SEEDS.flatMap(rs => rs.farmers)] as any[]) {
       const kebeleId = f.kebeleId ?? units.kebeleByName[f.kebele];
       const chain = units.kebele[kebeleId];
       const [first, middle, ...rest] = String(f.name).split(' ');
@@ -427,12 +432,35 @@ export class SeedService {
     const meta = EFMIS_DATA.systemMetadata;
     const gross = meta.nationalTargetMT;
     const usable = EFMIS_DATA.carryOverStocks.totalUsableMT;
+    const npsbGross = Math.round(gross * 0.58);
+    const ureaGross = Math.round(gross * 0.38);
+    const otherGross = Math.round(gross * 0.04);
+    const npsbUsable = Math.round(usable * (npsbGross / gross));
+    const ureaUsable = Math.round(usable * (ureaGross / gross));
+    const otherUsable = Math.max(0, usable - npsbUsable - ureaUsable);
+    const net = Math.max(0, gross - usable);
+    const schedule = [
+      { window: 'Window 1 (Urgent / Meher Basal & Top-Dressing)', sharePct: 40, mt: Math.round(net * 0.4) },
+      { window: 'Window 2 (Main Season Distribution)', sharePct: 35, mt: Math.round(net * 0.35) },
+      { window: 'Window 3 (Late Top-Dressing & Buffer Stock)', sharePct: 25, mt: Math.round(net * 0.25) }
+    ];
     const content = {
       title: `Formal National Fertilizer Demand Approval - ${meta.currentSeason}`,
       letterhead: 'Federal Democratic Republic of Ethiopia - Ministry of Agriculture',
-      nationalDemand: { grossMT: gross, byFertilizer: { NPSB: Math.round(gross * 0.58), UREA: Math.round(gross * 0.38), OTHER: Math.round(gross * 0.04) } },
+      nationalDemand: { grossMT: gross, byFertilizer: { NPSB: npsbGross, UREA: ureaGross, OTHER: otherGross } },
       regionalBreakdown: (EFMIS_DATA.regions as any[]).map(r => ({ id: r.id, name: r.name, demandMT: r.grossDemandMT, approvalStatus: r.approvalStatus })),
-      netImportRequirement: { grossNationalDemandMT: gross, usableCarryOverMT: usable, netImportRequirementMT: gross - usable },
+      netImportRequirement: {
+        grossNationalDemandMT: gross,
+        usableCarryOverMT: usable,
+        netImportRequirementMT: net,
+        byFertilizer: {
+          NPSB: { grossMT: npsbGross, usableCarryOverMT: npsbUsable, netImportMT: Math.max(0, npsbGross - npsbUsable) },
+          UREA: { grossMT: ureaGross, usableCarryOverMT: ureaUsable, netImportMT: Math.max(0, ureaGross - ureaUsable) },
+          OTHER: { grossMT: otherGross, usableCarryOverMT: otherUsable, netImportMT: Math.max(0, otherGross - otherUsable) }
+        },
+        suggestedProcurementSchedule: schedule
+      },
+      procurementSchedule: schedule,
       supportingEvidence: ['NSIS soil overlay analysis', '5-year uptake trend analysis', 'FTWG consensus session minutes'],
       proclamation: meta.proclamationRef
     };

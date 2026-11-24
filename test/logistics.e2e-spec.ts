@@ -37,7 +37,7 @@ describe('Logistics & Driver Management (e2e)', () => {
     const seeder = app.get(SeedService);
     await app.get(StorageService).emptyTestBuckets();
     await seeder.reset();
-    await seeder.seed();
+    await seeder.seed({ includeLegacyDemoFarmers: true });
     t.MANAGER = await login('logistics.manager@eslse.gov.et');
     t.DISPATCHER = await login('dispatch@eslse.gov.et');
     t.FLEET = await login('fleet@eslse.gov.et');

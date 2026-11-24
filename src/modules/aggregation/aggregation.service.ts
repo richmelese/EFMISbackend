@@ -322,13 +322,10 @@ export class AggregationService {
       const allRow = regTotals.find((t) => t.fertilizerType === ALL_TYPES);
       const realDemandMT = allRow ? round(Number(allRow.quintals) / 10, 2) : 0;
 
-      // Real REGION_APPROVED total takes precedence. Fall back to seeded grossDemandMt if not yet approved.
-      const demandMT = realDemandMT > 0 ? realDemandMT : r.grossDemandMt;
-
-      let approvalStatus = r.approvalStatus;
-      if (realDemandMT > 0) {
-        approvalStatus = "Submitted to MoA";
-      }
+      // Only real REGION_APPROVED demand counts: a region with no approved demand is 0 MT and "Not submitted"
+      // (the seeded regions.gross_demand_mt and approval_status are placeholders and no longer shown here).
+      const demandMT = realDemandMT;
+      const approvalStatus = realDemandMT > 0 ? "Submitted to MoA" : "Not submitted";
 
       // Collect specific fertilizer breakdowns if available in demand_totals
       const ureaRow = regTotals.find((t) => t.fertilizerType === "UREA");
@@ -361,7 +358,8 @@ export class AggregationService {
       regionRows.reduce((s, r) => s + r.demandMT, 0),
       2,
     );
-    const gross: number = meta.nationalTargetMT || sumRegions;
+    // Gross national demand is exactly what the regions have approved (no seeded national target to reconcile against).
+    const gross: number = sumRegions;
     const diffPct = gross
       ? round((Math.abs(gross - sumRegions) / gross) * 100, 2)
       : 0;
@@ -410,6 +408,8 @@ export class AggregationService {
       season: seasonName,
       seasonCode,
       grossNationalDemandMT: gross,
+      // planning target set by MoA (settings); the quota engine splits this until quota runs read real approved demand (Phase 8)
+      nationalTargetMT: (meta.nationalTargetMT as number) || null,
       sumOfRegionalApprovalsMT: sumRegions,
       reconciliation: {
         differencePct: diffPct,

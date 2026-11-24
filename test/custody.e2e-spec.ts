@@ -27,7 +27,7 @@ describe('Lots, QC, custody chain and security incidents (e2e)', () => {
     const seeder = app.get(SeedService);
     await app.get(StorageService).emptyTestBuckets();
     await seeder.reset();
-    await seeder.seed();
+    await seeder.seed({ includeLegacyDemoFarmers: true });
     for (const role of ['LOGISTICS_MANAGER', 'DISPATCHER', 'WAREHOUSE_OPERATOR', 'ECAE', 'DRIVER']) {
       t[role] = (await api('post', '/auth/demo-login').send({ role })).body.token;
     }

@@ -31,7 +31,7 @@ describe('EFMIS API (e2e)', () => {
     const seeder = app.get(SeedService);
     await app.get(StorageService).emptyTestBuckets();
     await seeder.reset();
-    await seeder.seed();
+    await seeder.seed({ includeLegacyDemoFarmers: true });
     for (const role of ROLES) {
       const r = await api('post', '/auth/demo-login').send({ role });
       expect(r.status).toBe(200);
@@ -70,7 +70,7 @@ describe('EFMIS API (e2e)', () => {
     expect(r.body.regions[0].zones[0].woredas[0].kebeles[0].name).toBe('Wonji Gefersa');
     expect(r.body.farmerRegistry).toHaveLength(4);
     expect(r.body.farmerRegistry[0].demands[0]).toHaveProperty('requestedQtl');
-    expect(r.body.carryOverStocks.totalUsableMT).toBe(285400);
+    expect(r.body.carryOverStocks.totalUsableMT).toBe(5);
   });
 
   it('DA registers a farmer: validation, anomaly flagging and duplicate checks', async () => {
@@ -168,9 +168,10 @@ describe('EFMIS API (e2e)', () => {
 
   it('national validation: net import, signed document, FTWG vote', async () => {
     const s = await api('get', '/national/summary', t.MOA);
-    expect(s.body.netImport.grossNationalDemandMT).toBe(2350000);
-    expect(s.body.netImport.usableCarryOverMT).toBe(285400);
-    expect(s.body.netImport.netImportRequirementMT).toBe(2064600);
+    // gross demand is the real approved regional demand: none on a fresh seed
+    expect(s.body.netImport.grossNationalDemandMT).toBe(0);
+    expect(s.body.netImport.usableCarryOverMT).toBe(5);
+    expect(s.body.netImport.netImportRequirementMT).toBe(0);
     expect(s.body.demandDocument.status).toBe('FINAL');
     expect(s.body.demandDocument.signatories.map((x: any) => x.signed)).toEqual([true, true, true]);
     expect(s.body.ftwg.inFavor).toBe(9);
@@ -240,7 +241,7 @@ describe('EFMIS API (e2e)', () => {
     expect(print.text).toMatch(/Quota Allocation for Meher 2026 Planting Season/);
     const po = await api('post', '/quota/procurement-requests', t.MOA).send({ priority: 'URGENT', pin: PIN });
     expect(po.status).toBe(201);
-    expect(po.body.payload.netImportRequirement.totalMT).toBe(2064600);
+    expect(po.body.payload.netImportRequirement.totalMT).toBe(0);
     expect((await api('post', `/quota/procurement-requests/${po.body.id}/status`, t.EABC).send({ status: 'ACKNOWLEDGED' })).body.status).toBe('ACKNOWLEDGED');
   });
 
@@ -288,7 +289,7 @@ describe('EFMIS API (e2e)', () => {
   it('copilot answers from live data', async () => {
     const r = await api('post', '/copilot/ask', t.MOA).send({ message: 'What is the net import requirement?' });
     expect(r.status).toBe(200);
-    expect(r.body.reply).toContain('2,064,600');
+    expect(r.body.reply).toContain('Net Import Requirement: 0 MT');
   });
 
   it('RBAC and data segmentation', async () => {
