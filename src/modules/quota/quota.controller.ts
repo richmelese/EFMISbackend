@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
@@ -10,7 +10,7 @@ import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
 import {
   AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
-  CreateLettersDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, UpdateQuotaWeightsDto
+  CreateLettersDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
 @ApiTags('Quota Allocation (REQ-1.4)')
@@ -195,6 +195,27 @@ export class QuotaController {
   @ApiOperation({ summary: 'Conclude virtual quota allocation meeting with agreed adjustments and minutes' })
   concludeMeeting(@Param('id') id: string, @Body() dto: ConcludeQuotaMeetingDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.runs.concludeMeeting(user, id, dto, ctx);
+  }
+
+  @Patch('meetings/:id')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Reschedule or update virtual quota allocation meeting' })
+  updateMeeting(@Param('id') id: string, @Body() dto: UpdateQuotaMeetingDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.runs.updateMeeting(user, id, dto, ctx);
+  }
+
+  @Delete('meetings/:id')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Cancel/delete a scheduled virtual quota allocation meeting' })
+  deleteMeeting(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.runs.deleteMeeting(user, id, ctx);
+  }
+
+  @Patch('meetings/:id/attendees')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Manually toggle participant attendance (present/absent)' })
+  toggleAttendee(@Param('id') id: string, @Body() dto: ToggleAttendeeAttendanceDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.runs.toggleAttendee(user, id, dto, ctx);
   }
 
   @Get('allocations')

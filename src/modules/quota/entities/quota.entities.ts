@@ -128,6 +128,7 @@ export class QuotaMeeting {
   @Column({ type: 'jsonb', default: () => `'[]'` }) attendees: Array<{ userId?: string; name: string; role: string; regionId?: string; joinedAt?: string }>;
   @Column({ type: 'jsonb', default: () => `'[]'` }) agreedAdjustments: Array<{ requestId?: string; regionId: string; agreedMT: number; note: string }>;
   @Column({ type: 'text', nullable: true }) minutes: string | null;
+  @Column({ type: 'text', nullable: true }) meetingUrl: string | null;
   @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }

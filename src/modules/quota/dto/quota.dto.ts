@@ -62,7 +62,28 @@ export class CreateQuotaMeetingDto {
   @MinLength(5)
   agenda: string;
   @ApiPropertyOptional({ example: '2026-08-15T09:00:00.000Z' }) @IsOptional() @IsString() scheduledAt?: string;
+  @ApiPropertyOptional({ example: 'https://teams.microsoft.com/l/meetup-join/...' }) @IsOptional() @IsString() meetingUrl?: string;
   @ApiPropertyOptional() @IsOptional() targetAttendees?: any;
+}
+
+export class UpdateQuotaMeetingDto {
+  @ApiPropertyOptional({ example: 'Meher 2026' }) @IsOptional() @IsString() season?: string;
+  @ApiPropertyOptional({ example: 'Updated title' }) @IsOptional() @IsString() @MinLength(5) title?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => Array.isArray(value) ? value.join('\n') : (value ? String(value) : undefined))
+  @IsString()
+  agenda?: string;
+  @ApiPropertyOptional({ example: '2026-08-15T09:00:00.000Z' }) @IsOptional() @IsString() scheduledAt?: string;
+  @ApiPropertyOptional({ example: 'https://teams.microsoft.com/l/meetup-join/...' }) @IsOptional() @IsString() meetingUrl?: string;
+  @ApiPropertyOptional() @IsOptional() targetAttendees?: any;
+}
+
+export class ToggleAttendeeAttendanceDto {
+  @ApiProperty() @IsString() name: string;
+  @ApiProperty() @IsString() role: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() regionId?: string;
+  @ApiProperty() @IsBoolean() present: boolean;
 }
 
 export class AgreedAdjustmentItemDto {

@@ -16,6 +16,7 @@ export class QuotaMeetings1793400002000 implements MigrationInterface {
         "attendees" jsonb NOT NULL DEFAULT '[]',
         "agreed_adjustments" jsonb NOT NULL DEFAULT '[]',
         "minutes" text,
+        "meeting_url" text,
         "created_by" character varying(160),
         "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
         CONSTRAINT "PK_quota_meetings_id" PRIMARY KEY ("id")

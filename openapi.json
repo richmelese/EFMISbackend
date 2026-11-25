@@ -8585,6 +8585,77 @@
         "tags": [
           "Quota Allocation (REQ-1.4)"
         ]
+      },
+      "patch": {
+        "operationId": "QuotaController_updateMeeting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuotaMeetingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaMeeting"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reschedule or update virtual quota allocation meeting",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      },
+      "delete": {
+        "operationId": "QuotaController_deleteMeeting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel/delete a scheduled virtual quota allocation meeting",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
       }
     },
     "/api/quota/meetings/{id}/join": {
@@ -8693,6 +8764,52 @@
           }
         ],
         "summary": "Conclude virtual quota allocation meeting with agreed adjustments and minutes",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/meetings/{id}/attendees": {
+      "patch": {
+        "operationId": "QuotaController_toggleAttendee",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleAttendeeAttendanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaMeeting"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Manually toggle participant attendance (present/absent)",
         "tags": [
           "Quota Allocation (REQ-1.4)"
         ]
@@ -23982,12 +24099,19 @@
           },
           "agenda": {
             "type": "string",
-            "minLength": 10,
+            "minLength": 5,
             "example": "Review regional provisional quotas, evaluate adjustment requests, and finalize regional shares."
           },
           "scheduledAt": {
             "type": "string",
             "example": "2026-08-15T09:00:00.000Z"
+          },
+          "meetingUrl": {
+            "type": "string",
+            "example": "https://teams.microsoft.com/l/meetup-join/..."
+          },
+          "targetAttendees": {
+            "type": "object"
           }
         },
         "required": [
@@ -24015,15 +24139,21 @@
             "type": "number",
             "example": 12000
           },
+          "deltaMT": {
+            "type": "number",
+            "example": 12000
+          },
           "note": {
+            "type": "string",
+            "example": "Agreed based on new irrigation project in Kobo"
+          },
+          "notes": {
             "type": "string",
             "example": "Agreed based on new irrigation project in Kobo"
           }
         },
         "required": [
-          "regionId",
-          "agreedMT",
-          "note"
+          "regionId"
         ]
       },
       "ConcludeQuotaMeetingDto": {
@@ -24037,8 +24167,64 @@
           },
           "minutes": {
             "type": "string"
+          },
+          "summaryNotes": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "object"
           }
         }
+      },
+      "UpdateQuotaMeetingDto": {
+        "type": "object",
+        "properties": {
+          "season": {
+            "type": "string",
+            "example": "Meher 2026"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 5,
+            "example": "Updated title"
+          },
+          "agenda": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "example": "2026-08-15T09:00:00.000Z"
+          },
+          "meetingUrl": {
+            "type": "string",
+            "example": "https://teams.microsoft.com/l/meetup-join/..."
+          },
+          "targetAttendees": {
+            "type": "object"
+          }
+        }
+      },
+      "ToggleAttendeeAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "regionId": {
+            "type": "string"
+          },
+          "present": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "present"
+        ]
       },
       "CreateChildAllocationDto": {
         "type": "object",
@@ -24294,13 +24480,29 @@
           "status": {
             "type": "string",
             "enum": [
+              "TRANSMITTED",
+              "SENT",
               "RECEIVED",
               "ACKNOWLEDGED",
               "PROCESSING",
-              "CLARIFICATION_REQUESTED"
+              "CLARIFICATION_REQUESTED",
+              "TENDER_INITIATED",
+              "VESSEL_ALLOCATED"
             ]
           },
           "note": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "tenderReference": {
+            "type": "string"
+          },
+          "vesselName": {
+            "type": "string"
+          },
+          "etaMojo": {
             "type": "string"
           }
         },

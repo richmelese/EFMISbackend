@@ -1,39 +1,75 @@
-import { Injectable } from '@nestjs/common';
-import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
-import { QuotaAdjustmentRequest, QuotaAllocation, QuotaLetter, QuotaMeeting, QuotaRun } from './entities/quota.entities';
-import { DemandDocument } from '../national/entities/demand-document.entities';
-import { DemandTotal } from '../aggregation/entities/demand-total.entity';
-import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
-import { Region } from '../admin-units/entities/region.entity';
-import { RULES } from '../../common/constants/rules';
-import { AuthUser, RequestContext } from '../../common/types/auth-user';
-import { Errors } from '../../common/utils/errors';
-import { fmtMT, nowStamp, round, shortId, stamp } from '../../common/utils/helpers';
-import { assertInScope, assertUnitVisible, isNational, unitVisible } from '../../common/utils/scope';
-import { AuditService } from '../audit/audit.service';
-import { SignaturesService } from '../signatures/signatures.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { SettingsService } from '../settings/settings.service';
-import { HierarchyService } from '../admin-units/hierarchy.service';
-import { AggregationService } from '../aggregation/aggregation.service';
-import { CommentsService } from '../comments/comments.service';
-import { QuotaEngineService, QuotaRegionInput, QuotaWeights } from './quota-engine.service';
-import { AdjustmentDecisionDto, AppealDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, UpdateQuotaWeightsDto } from './dto/quota.dto';
+import { Injectable } from "@nestjs/common";
+import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
+import { DataSource, Repository } from "typeorm";
+import {
+  QuotaAdjustmentRequest,
+  QuotaAllocation,
+  QuotaLetter,
+  QuotaMeeting,
+  QuotaRun,
+} from "./entities/quota.entities";
+import { DemandDocument } from "../national/entities/demand-document.entities";
+import { DemandTotal } from "../aggregation/entities/demand-total.entity";
+import { NsisSoilProfile } from "../admin-units/entities/nsis-soil-profile.entity";
+import { Region } from "../admin-units/entities/region.entity";
+import { RULES } from "../../common/constants/rules";
+import { AuthUser, RequestContext } from "../../common/types/auth-user";
+import { Errors } from "../../common/utils/errors";
+import {
+  fmtMT,
+  nowStamp,
+  round,
+  shortId,
+  stamp,
+} from "../../common/utils/helpers";
+import {
+  assertInScope,
+  assertUnitVisible,
+  isNational,
+  unitVisible,
+} from "../../common/utils/scope";
+import { AuditService } from "../audit/audit.service";
+import { SignaturesService } from "../signatures/signatures.service";
+import { NotificationsService } from "../notifications/notifications.service";
+import { SettingsService } from "../settings/settings.service";
+import { HierarchyService } from "../admin-units/hierarchy.service";
+import { AggregationService } from "../aggregation/aggregation.service";
+import { CommentsService } from "../comments/comments.service";
+import {
+  QuotaEngineService,
+  QuotaRegionInput,
+  QuotaWeights,
+} from "./quota-engine.service";
+import {
+  AdjustmentDecisionDto,
+  AppealDto,
+  ConcludeQuotaMeetingDto,
+  CreateAdjustmentRequestDto,
+  CreateQuotaMeetingDto,
+  CreateQuotaRunDto,
+  ToggleAttendeeAttendanceDto,
+  UpdateQuotaMeetingDto,
+  UpdateQuotaWeightsDto,
+} from "./dto/quota.dto";
 
-const PENDING_REQUEST = ['SUBMITTED', 'UNDER_REVIEW', 'APPEALED'];
+const PENDING_REQUEST = ["SUBMITTED", "UNDER_REVIEW", "APPEALED"];
 
 @Injectable()
 export class QuotaRunsService {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     @InjectRepository(QuotaRun) private readonly runs: Repository<QuotaRun>,
-    @InjectRepository(QuotaAdjustmentRequest) private readonly requests: Repository<QuotaAdjustmentRequest>,
+    @InjectRepository(QuotaAdjustmentRequest)
+    private readonly requests: Repository<QuotaAdjustmentRequest>,
     @InjectRepository(Region) private readonly regions: Repository<Region>,
-    @InjectRepository(DemandTotal) private readonly demandTotals: Repository<DemandTotal>,
-    @InjectRepository(NsisSoilProfile) private readonly soilProfiles: Repository<NsisSoilProfile>,
-    @InjectRepository(DemandDocument) private readonly demandDocs: Repository<DemandDocument>,
-    @InjectRepository(QuotaMeeting) private readonly meetings: Repository<QuotaMeeting>,
+    @InjectRepository(DemandTotal)
+    private readonly demandTotals: Repository<DemandTotal>,
+    @InjectRepository(NsisSoilProfile)
+    private readonly soilProfiles: Repository<NsisSoilProfile>,
+    @InjectRepository(DemandDocument)
+    private readonly demandDocs: Repository<DemandDocument>,
+    @InjectRepository(QuotaMeeting)
+    private readonly meetings: Repository<QuotaMeeting>,
     private readonly engine: QuotaEngineService,
     private readonly audit: AuditService,
     private readonly signatures: SignaturesService,
@@ -41,46 +77,75 @@ export class QuotaRunsService {
     private readonly settings: SettingsService,
     private readonly hierarchy: HierarchyService,
     private readonly aggregation: AggregationService,
-    private readonly comments: CommentsService
+    private readonly comments: CommentsService,
   ) {}
 
   getWeights(): Promise<QuotaWeights> {
-    return this.settings.get<QuotaWeights>('quotaWeights', RULES.defaultQuotaWeights);
+    return this.settings.get<QuotaWeights>(
+      "quotaWeights",
+      RULES.defaultQuotaWeights,
+    );
   }
 
-  async updateWeights(user: AuthUser, dto: UpdateQuotaWeightsDto, ctx: RequestContext) {
-    const w: QuotaWeights = { historical: dto.historical, soilIndex: dto.soilIndex, arrearsPenalty: dto.arrearsPenalty };
+  async updateWeights(
+    user: AuthUser,
+    dto: UpdateQuotaWeightsDto,
+    ctx: RequestContext,
+  ) {
+    const w: QuotaWeights = {
+      historical: dto.historical,
+      soilIndex: dto.soilIndex,
+      arrearsPenalty: dto.arrearsPenalty,
+    };
     this.engine.validateWeights(w);
-    return this.ds.transaction(async m => {
-      const old = await this.settings.get('quotaWeights', null, m);
-      await this.settings.set('quotaWeights', w, user.name, m);
-      await this.audit.record(user, 'QUOTA_ALGORITHM_PARAMETERS_CHANGED', this.engine.algorithmVersion, { old, new: w, reason: dto.justification }, ctx, m);
+    return this.ds.transaction(async (m) => {
+      const old = await this.settings.get("quotaWeights", null, m);
+      await this.settings.set("quotaWeights", w, user.name, m);
+      await this.audit.record(
+        user,
+        "QUOTA_ALGORITHM_PARAMETERS_CHANGED",
+        this.engine.algorithmVersion,
+        { old, new: w, reason: dto.justification },
+        ctx,
+        m,
+      );
       return w;
     });
   }
 
   async buildRegionInputs(seasonCode?: string): Promise<QuotaRegionInput[]> {
     const season = seasonCode || (await this.settings.currentSeason());
-    const regs = await this.regions.find({ order: { sort: 'ASC' } });
+    const regs = await this.regions.find({ order: { sort: "ASC" } });
     const totals = await this.demandTotals.find({
-      where: { seasonId: season, stage: 'REGION_APPROVED' }
+      where: { seasonId: season, stage: "REGION_APPROVED" },
     });
     const soils = await this.soilProfiles.find();
-    const soilMap = new Map<string, NsisSoilProfile>(soils.map(s => [s.regionId, s]));
+    const soilMap = new Map<string, NsisSoilProfile>(
+      soils.map((s) => [s.regionId, s]),
+    );
 
-    return regs.map(r => {
-      const regTotals = totals.filter(t => t.unitId === r.id);
-      const allRow = regTotals.find(t => t.fertilizerType === 'ALL');
+    return regs.map((r) => {
+      const regTotals = totals.filter((t) => t.unitId === r.id);
+      const allRow = regTotals.find((t) => t.fertilizerType === "ALL");
       const realDemandMT = allRow ? round(Number(allRow.quintals) / 10, 2) : 0;
       const isLiveDemand = realDemandMT > 0;
-      const historicalUptakeMt = isLiveDemand ? realDemandMT : (Number(r.historicalUptakeMt) || 50000);
+      const historicalUptakeMt = isLiveDemand
+        ? realDemandMT
+        : Number(r.historicalUptakeMt) || 50000;
       const fallbackHistorical = !isLiveDemand;
 
       let soilNeedIndex = Number(r.soilNeedIndex) || 1.0;
       const prof = soilMap.get(r.id);
       if (prof) {
-        const score = (Number(prof.nDeficiencyPct || 0) + Number(prof.pDeficiencyPct || 0) + Number(prof.acidicAreaPct || 0)) / 300;
-        soilNeedIndex = round(Math.min(1.3, Math.max(0.8, 1.0 + score * 0.4 - 0.2)), 2);
+        const score =
+          (Number(prof.nDeficiencyPct || 0) +
+            Number(prof.pDeficiencyPct || 0) +
+            Number(prof.acidicAreaPct || 0)) /
+          300;
+        soilNeedIndex = round(
+          Math.min(1.3, Math.max(0.8, 1.0 + score * 0.4 - 0.2)),
+          2,
+        );
       }
 
       return {
@@ -92,7 +157,7 @@ export class QuotaRunsService {
         creditArrearsEtb: Number(r.creditArrearsEtb) || 0,
         quotaAllocationMt: Number(r.quotaAllocationMt) || 0,
         isLiveDemand,
-        fallbackHistorical
+        fallbackHistorical,
       };
     });
   }
@@ -106,7 +171,7 @@ export class QuotaRunsService {
     const season = seasonCode || (await this.settings.currentSeason());
     const doc = await this.demandDocs.findOne({
       where: { season },
-      order: { version: 'DESC' }
+      order: { version: "DESC" },
     });
     if (doc?.content?.netImportRequirement?.totalNetImportMT) {
       return Number(doc.content.netImportRequirement.totalNetImportMT);
@@ -122,19 +187,33 @@ export class QuotaRunsService {
     const saved = await this.getWeights();
     const pick = (key: keyof QuotaWeights) => {
       const raw = q[key];
-      const v = raw === undefined || raw === null || raw === '' ? Number(saved[key]) : Number(raw);
+      const v =
+        raw === undefined || raw === null || raw === ""
+          ? Number(saved[key])
+          : Number(raw);
       if (!Number.isFinite(v) || v < 0 || v > 100) {
-        throw Errors.unprocessable('Request validation failed', [{ field: key, message: `${key} must be a number between 0 and 100` }]);
+        throw Errors.unprocessable("Request validation failed", [
+          { field: key, message: `${key} must be a number between 0 and 100` },
+        ]);
       }
       return v;
     };
-    const w: QuotaWeights = { historical: pick('historical'), soilIndex: pick('soilIndex'), arrearsPenalty: pick('arrearsPenalty') };
-    const season = (typeof q.season === 'string' && q.season) ? q.season : (await this.settings.currentSeason());
+    const w: QuotaWeights = {
+      historical: pick("historical"),
+      soilIndex: pick("soilIndex"),
+      arrearsPenalty: pick("arrearsPenalty"),
+    };
+    const season =
+      typeof q.season === "string" && q.season
+        ? q.season
+        : await this.settings.currentSeason();
     const total = Number(q.totalMT) || (await this.nationalTotal(season));
     const result = await this.compute(w, total, season);
 
     if (user && !isNational(user)) {
-      const scoped = result.regions.filter(r => unitVisible(user, { regionId: r.regionId }));
+      const scoped = result.regions.filter((r) =>
+        unitVisible(user, { regionId: r.regionId }),
+      );
       return { ...result, regions: scoped };
     }
     return result;
@@ -142,7 +221,11 @@ export class QuotaRunsService {
 
   async simulateRun(dto: CreateQuotaRunDto, user: AuthUser) {
     const w: QuotaWeights = dto.weights
-      ? { historical: dto.weights.historical, soilIndex: dto.weights.soilIndex, arrearsPenalty: dto.weights.arrearsPenalty }
+      ? {
+          historical: dto.weights.historical,
+          soilIndex: dto.weights.soilIndex,
+          arrearsPenalty: dto.weights.arrearsPenalty,
+        }
       : await this.getWeights();
     this.engine.validateWeights(w);
     const season = dto.season || (await this.settings.currentSeason());
@@ -150,12 +233,12 @@ export class QuotaRunsService {
     const result = await this.compute(w, total, season);
 
     const baseline = await this.runs.findOne({
-      where: { season, status: 'PUBLISHED' },
-      order: { createdAt: 'DESC' }
+      where: { season, status: "PUBLISHED" },
+      order: { createdAt: "DESC" },
     });
 
     const baselineRegions = (baseline?.results?.regions as any[]) || [];
-    const varianceVsBaseline = result.regions.map(r => {
+    const varianceVsBaseline = result.regions.map((r) => {
       const b = baselineRegions.find((x: any) => x.regionId === r.regionId);
       const baseMT = b ? Number(b.provisionalQuotaMT) : 0;
       const deltaMT = r.provisionalQuotaMT - baseMT;
@@ -166,83 +249,132 @@ export class QuotaRunsService {
         simulatedMT: r.provisionalQuotaMT,
         baselineMT: baseMT,
         deltaMT,
-        deltaPct
+        deltaPct,
       };
     });
 
     return {
       simulated: true,
-      label: dto.label || 'Scenario Simulation',
+      label: dto.label || "Scenario Simulation",
       season,
       baselineRunId: baseline?.id || null,
       varianceVsBaseline,
-      ...result
+      ...result,
     };
   }
 
   async regionTable(user: AuthUser) {
-    const rows = (await this.regions.find({ order: { sort: 'ASC' } })).filter(r => unitVisible(user, { regionId: r.id }));
-    const counts = await this.requests.createQueryBuilder('r').select('r.regionId', 'regionId').addSelect('COUNT(*)', 'c')
-      .where('r.status IN (:...s)', { s: PENDING_REQUEST }).groupBy('r.regionId').getRawMany();
-    const byRegion = Object.fromEntries(counts.map(c => [c.regionId, Number(c.c)]));
-    return rows.map(r => ({
+    const rows = (await this.regions.find({ order: { sort: "ASC" } })).filter(
+      (r) => unitVisible(user, { regionId: r.id }),
+    );
+    const counts = await this.requests
+      .createQueryBuilder("r")
+      .select("r.regionId", "regionId")
+      .addSelect("COUNT(*)", "c")
+      .where("r.status IN (:...s)", { s: PENDING_REQUEST })
+      .groupBy("r.regionId")
+      .getRawMany();
+    const byRegion = Object.fromEntries(
+      counts.map((c) => [c.regionId, Number(c.c)]),
+    );
+    return rows.map((r) => ({
       ...this.hierarchy.regionToFrontend(r),
       npsbMT: Math.round(r.quotaAllocationMt * RULES.productSplit.NPSB),
       ureaMT: Math.round(r.quotaAllocationMt * RULES.productSplit.UREA),
-      pendingAdjustmentRequests: byRegion[r.id] || 0
+      pendingAdjustmentRequests: byRegion[r.id] || 0,
     }));
   }
 
   runToFrontend(r: QuotaRun) {
     return {
-      id: r.id, season: r.season, algorithmVersion: r.algorithmVersion, weights: r.weights, nationalTotalMT: r.nationalTotalMt,
-      status: r.status, label: r.label, createdBy: r.createdBy, createdAt: stamp(r.createdAt), results: r.results
+      id: r.id,
+      season: r.season,
+      algorithmVersion: r.algorithmVersion,
+      weights: r.weights,
+      nationalTotalMT: r.nationalTotalMt,
+      status: r.status,
+      label: r.label,
+      createdBy: r.createdBy,
+      createdAt: stamp(r.createdAt),
+      results: r.results,
     };
   }
 
   async createRun(user: AuthUser, dto: CreateQuotaRunDto, ctx: RequestContext) {
     const w: QuotaWeights = dto.weights
-      ? { historical: dto.weights.historical, soilIndex: dto.weights.soilIndex, arrearsPenalty: dto.weights.arrearsPenalty }
+      ? {
+          historical: dto.weights.historical,
+          soilIndex: dto.weights.soilIndex,
+          arrearsPenalty: dto.weights.arrearsPenalty,
+        }
       : await this.getWeights();
     const season = dto.season || (await this.settings.currentSeason());
     const total = dto.totalMT || (await this.nationalTotal(season));
     const result = await this.compute(w, total, season);
     const scenario = dto.scenario ?? false;
-    const id = shortId('QRUN');
-    const run = await this.ds.transaction(async m => {
-      const saved = await m.getRepository(QuotaRun).save(m.getRepository(QuotaRun).create({
-        id, season, algorithmVersion: this.engine.algorithmVersion, weights: w, nationalTotalMt: total, results: result,
-        status: scenario ? 'SCENARIO' : 'PROVISIONAL', label: dto.label || null, createdBy: user.name
-      }));
-      await this.audit.record(user, 'PROVISIONAL_QUOTA_GENERATED', id, { weights: w, totalMT: total, scenario }, ctx, m);
+    const id = shortId("QRUN");
+    const run = await this.ds.transaction(async (m) => {
+      const saved = await m.getRepository(QuotaRun).save(
+        m.getRepository(QuotaRun).create({
+          id,
+          season,
+          algorithmVersion: this.engine.algorithmVersion,
+          weights: w,
+          nationalTotalMt: total,
+          results: result,
+          status: scenario ? "SCENARIO" : "PROVISIONAL",
+          label: dto.label || null,
+          createdBy: user.name,
+        }),
+      );
+      await this.audit.record(
+        user,
+        "PROVISIONAL_QUOTA_GENERATED",
+        id,
+        { weights: w, totalMT: total, scenario },
+        ctx,
+        m,
+      );
       return saved;
     });
-    return { ...this.runToFrontend(run), message: 'Provisional quotas recalculated across all regions!' };
+    return {
+      ...this.runToFrontend(run),
+      message: "Provisional quotas recalculated across all regions!",
+    };
   }
 
   async listRuns() {
-    const rows = await this.runs.find({ order: { createdAt: 'DESC' } });
-    return rows.map(r => this.runToFrontend(r));
+    const rows = await this.runs.find({ order: { createdAt: "DESC" } });
+    return rows.map((r) => this.runToFrontend(r));
   }
 
   async getRun(id: string) {
     const r = await this.runs.findOneBy({ id });
-    if (!r) throw Errors.notFound('Quota run');
+    if (!r) throw Errors.notFound("Quota run");
     return this.runToFrontend(r);
   }
 
-  async compareRuns(query: { ids?: string; runA?: string; runB?: string } | string | undefined) {
+  async compareRuns(
+    query: { ids?: string; runA?: string; runB?: string } | string | undefined,
+  ) {
     let ids: string[] = [];
-    if (typeof query === 'string') {
-      ids = query.split(',').map(s => s.trim()).filter(Boolean);
+    if (typeof query === "string") {
+      ids = query
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
     } else if (query?.runA && query?.runB) {
       ids = [query.runA, query.runB];
     } else if (query?.ids) {
-      ids = String(query.ids).split(',').map(s => s.trim()).filter(Boolean);
+      ids = String(query.ids)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
-    if (ids.length < 2) throw Errors.badRequest('Provide ?ids=RUN1,RUN2 or ?runA=RUN1&runB=RUN2');
+    if (ids.length < 2)
+      throw Errors.badRequest("Provide ?ids=RUN1,RUN2 or ?runA=RUN1&runB=RUN2");
 
-    const runs: ReturnType<QuotaRunsService['runToFrontend']>[] = [];
+    const runs: ReturnType<QuotaRunsService["runToFrontend"]>[] = [];
     for (const id of ids) {
       const r = await this.runs.findOneBy({ id });
       if (!r) throw Errors.notFound(`Quota run ${id}`);
@@ -250,16 +382,18 @@ export class QuotaRunsService {
     }
 
     const firstRunRegions = (runs[0].results?.regions as any[]) || [];
-    const deltaMatrix = firstRunRegions.map(r => {
-      const quotas = runs.map(run => {
-        const match = (run.results?.regions as any[])?.find((x: any) => x.regionId === r.regionId);
+    const deltaMatrix = firstRunRegions.map((r) => {
+      const quotas = runs.map((run) => {
+        const match = (run.results?.regions as any[])?.find(
+          (x: any) => x.regionId === r.regionId,
+        );
         return {
           runId: run.id,
           label: run.label || run.id,
           quotaMT: match?.provisionalQuotaMT ?? 0,
           npsbMT: match?.npsbMT ?? 0,
           ureaMT: match?.ureaMT ?? 0,
-          sharePercent: match?.sharePercent ?? 0
+          sharePercent: match?.sharePercent ?? 0,
         };
       });
       const qA = quotas[0]?.quotaMT ?? 0;
@@ -272,66 +406,157 @@ export class QuotaRunsService {
         regionName: r.regionName,
         quotas,
         deltaMT,
-        deltaPct
+        deltaPct,
       };
     });
 
     return {
-      runs: runs.map(r => ({ id: r.id, label: r.label, season: r.season, weights: r.weights, status: r.status, nationalTotalMT: r.nationalTotalMT })),
+      runs: runs.map((r) => ({
+        id: r.id,
+        label: r.label,
+        season: r.season,
+        weights: r.weights,
+        status: r.status,
+        nationalTotalMT: r.nationalTotalMT,
+      })),
       deltaMatrix,
-      regions: deltaMatrix
+      regions: deltaMatrix,
     };
   }
 
-  async publishRun(user: AuthUser, id: string, cred: { pin?: string; password?: string }, ctx: RequestContext) {
-    return this.ds.transaction(async m => {
+  async publishRun(
+    user: AuthUser,
+    id: string,
+    cred: { pin?: string; password?: string },
+    ctx: RequestContext,
+  ) {
+    return this.ds.transaction(async (m) => {
       const runRepo = m.getRepository(QuotaRun);
       const run = await runRepo.findOneBy({ id });
-      if (!run) throw Errors.notFound('Quota run');
-      if (run.status !== 'PROVISIONAL') throw Errors.conflict(`Only PROVISIONAL runs can be published (this one is ${run.status})`);
+      if (!run) throw Errors.notFound("Quota run");
+      if (run.status !== "PROVISIONAL")
+        throw Errors.conflict(
+          `Only PROVISIONAL runs can be published (this one is ${run.status})`,
+        );
       const results = run.results;
-      const signature = await this.signatures.sign(user, cred, 'QUOTA_RUN', run.id, (results.regions as any[]).map(r => [r.regionId, r.provisionalQuotaMT]), m);
-      await runRepo.update({ status: 'PUBLISHED', season: run.season }, { status: 'SUPERSEDED' });
-      await runRepo.update({ id: run.id }, { status: 'PUBLISHED' });
+      const signature = await this.signatures.sign(
+        user,
+        cred,
+        "QUOTA_RUN",
+        run.id,
+        (results.regions as any[]).map((r) => [
+          r.regionId,
+          r.provisionalQuotaMT,
+        ]),
+        m,
+      );
+      await runRepo.update(
+        { status: "PUBLISHED", season: run.season },
+        { status: "SUPERSEDED" },
+      );
+      await runRepo.update({ id: run.id }, { status: "PUBLISHED" });
       for (const r of results.regions as any[]) {
         const q: number = r.provisionalQuotaMT;
-        const npsb = Math.round(q * RULES.productSplit.NPSB), urea = Math.round(q * RULES.productSplit.UREA);
-        await m.getRepository(Region).update({ id: r.regionId }, { quotaAllocationMt: q });
-        const lines = await m.getRepository(QuotaAllocation).findBy({ level: 'REGION', regionId: r.regionId, season: run.season });
+        const npsb = Math.round(q * RULES.productSplit.NPSB),
+          urea = Math.round(q * RULES.productSplit.UREA);
+        await m
+          .getRepository(Region)
+          .update({ id: r.regionId }, { quotaAllocationMt: q });
+        const lines = await m.getRepository(QuotaAllocation).findBy({
+          level: "REGION",
+          regionId: r.regionId,
+          season: run.season,
+        });
         for (const l of lines) {
-          await m.getRepository(QuotaAllocation).update({ id: l.id }, { npsbMt: npsb, ureaMt: urea, otherMt: q - npsb - urea, version: l.version + 1 });
+          await m.getRepository(QuotaAllocation).update(
+            { id: l.id },
+            {
+              npsbMt: npsb,
+              ureaMt: urea,
+              otherMt: q - npsb - urea,
+              version: l.version + 1,
+            },
+          );
         }
-        await this.notifications.notify({
-          role: 'REGION', unitId: r.regionId, title: 'Provisional quota issued',
-          message: `${r.regionName}: ${fmtMT(q)} (${r.sharePercent}% of national). Review and request adjustments if needed.`, channels: ['IN_APP', 'EMAIL', 'SMS']
-        }, m);
+        await this.notifications.notify(
+          {
+            role: "REGION",
+            unitId: r.regionId,
+            title: "Provisional quota issued",
+            message: `${r.regionName}: ${fmtMT(q)} (${r.sharePercent}% of national). Review and request adjustments if needed.`,
+            channels: ["IN_APP", "EMAIL", "SMS"],
+          },
+          m,
+        );
       }
-      await this.audit.record(user, 'PROVISIONAL_QUOTA_PUBLISHED', run.id, { signatureId: signature.id }, ctx, m);
-      return { ...this.runToFrontend((await runRepo.findOneBy({ id }))!), signature };
+      await this.audit.record(
+        user,
+        "PROVISIONAL_QUOTA_PUBLISHED",
+        run.id,
+        { signatureId: signature.id },
+        ctx,
+        m,
+      );
+      return {
+        ...this.runToFrontend((await runRepo.findOneBy({ id }))!),
+        signature,
+      };
     });
   }
 
-  async requestToFrontend(r: QuotaAdjustmentRequest, regionNames?: Record<string, string>, preloadedComments?: Awaited<ReturnType<CommentsService['list']>>) {
-    const regionName = regionNames ? regionNames[r.regionId] : (await this.regions.findOneBy({ id: r.regionId }))?.name;
-    const comments = preloadedComments ?? (await this.comments.list('QUOTA_REQUEST', r.id));
+  async requestToFrontend(
+    r: QuotaAdjustmentRequest,
+    regionNames?: Record<string, string>,
+    preloadedComments?: Awaited<ReturnType<CommentsService["list"]>>,
+  ) {
+    const regionName = regionNames
+      ? regionNames[r.regionId]
+      : (await this.regions.findOneBy({ id: r.regionId }))?.name;
+    const comments =
+      preloadedComments ?? (await this.comments.list("QUOTA_REQUEST", r.id));
     return {
-      id: r.id, regionId: r.regionId, regionName,
-      direction: r.direction, amountMT: r.amountMt, justificationType: r.justificationType, justification: r.justification,
-      evidence: r.evidence || [], status: r.status, decisionMT: r.decisionMt, decisionComments: r.decisionComments, decidedBy: r.decidedBy,
-      appealReason: r.appealReason, createdBy: r.createdBy, createdAt: stamp(r.createdAt), updatedAt: stamp(r.updatedAt),
-      comments: comments.map(c => ({ author: c.author, text: c.text, at: c.createdAt }))
+      id: r.id,
+      regionId: r.regionId,
+      regionName,
+      direction: r.direction,
+      amountMT: r.amountMt,
+      justificationType: r.justificationType,
+      justification: r.justification,
+      evidence: r.evidence || [],
+      status: r.status,
+      decisionMT: r.decisionMt,
+      decisionComments: r.decisionComments,
+      decidedBy: r.decidedBy,
+      appealReason: r.appealReason,
+      createdBy: r.createdBy,
+      createdAt: stamp(r.createdAt),
+      updatedAt: stamp(r.updatedAt),
+      comments: comments.map((c) => ({
+        author: c.author,
+        text: c.text,
+        at: c.createdAt,
+      })),
     };
   }
 
   private async regionNames(): Promise<Record<string, string>> {
-    return Object.fromEntries((await this.regions.find()).map(r => [r.id, r.name]));
+    return Object.fromEntries(
+      (await this.regions.find()).map((r) => [r.id, r.name]),
+    );
   }
 
-  private async getRequest(id: string, user: AuthUser, repo: Repository<QuotaAdjustmentRequest> = this.requests, act = false) {
+  private async getRequest(
+    id: string,
+    user: AuthUser,
+    repo: Repository<QuotaAdjustmentRequest> = this.requests,
+    act = false,
+  ) {
     const r = await repo.findOneBy({ id });
-    if (!r) throw Errors.notFound('Adjustment request');
-    if (act) assertInScope(user, { regionId: r.regionId }, 'adjustment request');
-    else assertUnitVisible(user, { regionId: r.regionId }, 'adjustment request');
+    if (!r) throw Errors.notFound("Adjustment request");
+    if (act)
+      assertInScope(user, { regionId: r.regionId }, "adjustment request");
+    else
+      assertUnitVisible(user, { regionId: r.regionId }, "adjustment request");
     return r;
   }
 
@@ -340,182 +565,432 @@ export class QuotaRunsService {
   }
 
   async listRequests(user: AuthUser) {
-    const rows = (await this.requests.find({ order: { createdAt: 'DESC' } })).filter(r => unitVisible(user, { regionId: r.regionId }));
+    const rows = (
+      await this.requests.find({ order: { createdAt: "DESC" } })
+    ).filter((r) => unitVisible(user, { regionId: r.regionId }));
     const names = await this.regionNames();
-    const commentsByRequest = await this.comments.listByScopes('QUOTA_REQUEST', rows.map(r => r.id));
-    return Promise.all(rows.map(r => this.requestToFrontend(r, names, commentsByRequest.get(r.id) ?? [])));
+    const commentsByRequest = await this.comments.listByScopes(
+      "QUOTA_REQUEST",
+      rows.map((r) => r.id),
+    );
+    return Promise.all(
+      rows.map((r) =>
+        this.requestToFrontend(r, names, commentsByRequest.get(r.id) ?? []),
+      ),
+    );
   }
 
   async requestStats(user: AuthUser) {
-    const rows = (await this.requests.find({ order: { createdAt: 'ASC' } })).filter(r => unitVisible(user, { regionId: r.regionId }));
-    const quotas = Object.fromEntries((await this.regions.find()).map(r => [r.id, r.quotaAllocationMt]));
-    const byRegion: Record<string, { regionId: string; approved: number; rejected: number; pending: number; adjustmentPcts: number[] }> = {};
+    const rows = (
+      await this.requests.find({ order: { createdAt: "ASC" } })
+    ).filter((r) => unitVisible(user, { regionId: r.regionId }));
+    const quotas = Object.fromEntries(
+      (await this.regions.find()).map((r) => [r.id, r.quotaAllocationMt]),
+    );
+    const byRegion: Record<
+      string,
+      {
+        regionId: string;
+        approved: number;
+        rejected: number;
+        pending: number;
+        adjustmentPcts: number[];
+      }
+    > = {};
     for (const r of rows) {
-      const s = (byRegion[r.regionId] ||= { regionId: r.regionId, approved: 0, rejected: 0, pending: 0, adjustmentPcts: [] });
-      if (/APPROVED/.test(r.status)) s.approved++; else if (/REJECTED/.test(r.status)) s.rejected++; else s.pending++;
-      if (r.decisionMt) s.adjustmentPcts.push((r.decisionMt / quotas[r.regionId]) * 100 * (r.direction === 'DECREASE' ? -1 : 1));
+      const s = (byRegion[r.regionId] ||= {
+        regionId: r.regionId,
+        approved: 0,
+        rejected: 0,
+        pending: 0,
+        adjustmentPcts: [],
+      });
+      if (/APPROVED/.test(r.status)) s.approved++;
+      else if (/REJECTED/.test(r.status)) s.rejected++;
+      else s.pending++;
+      if (r.decisionMt)
+        s.adjustmentPcts.push(
+          (r.decisionMt / quotas[r.regionId]) *
+            100 *
+            (r.direction === "DECREASE" ? -1 : 1),
+        );
     }
     const types: Record<string, number> = {};
-    for (const r of rows) types[r.justificationType] = (types[r.justificationType] || 0) + 1;
+    for (const r of rows)
+      types[r.justificationType] = (types[r.justificationType] || 0) + 1;
     return {
-      pendingCount: rows.filter(r => PENDING_REQUEST.includes(r.status)).length,
+      pendingCount: rows.filter((r) => PENDING_REQUEST.includes(r.status))
+        .length,
       byRegion: Object.values(byRegion).map(({ adjustmentPcts, ...s }) => ({
-        ...s, avgAdjustmentPct: adjustmentPcts.length ? round(adjustmentPcts.reduce((a, b) => a + b, 0) / adjustmentPcts.length, 2) : 0
+        ...s,
+        avgAdjustmentPct: adjustmentPcts.length
+          ? round(
+              adjustmentPcts.reduce((a, b) => a + b, 0) / adjustmentPcts.length,
+              2,
+            )
+          : 0,
       })),
-      commonJustificationTypes: Object.entries(types).sort((a, b) => b[1] - a[1]).map(([type, count]) => ({ type, count }))
+      commonJustificationTypes: Object.entries(types)
+        .sort((a, b) => b[1] - a[1])
+        .map(([type, count]) => ({ type, count })),
     };
   }
 
-  async createRequest(user: AuthUser, dto: CreateAdjustmentRequestDto, ctx: RequestContext) {
-    const deadline = await this.settings.get<string | null>('quotaRequestDeadline', null);
-    if (deadline && nowStamp() > deadline) throw Errors.conflict(`The adjustment request window closed on ${deadline}`);
-    if (!user.regionId) throw Errors.badRequest('Your account is not attached to a region');
-    const id = shortId('QAR');
+  async createRequest(
+    user: AuthUser,
+    dto: CreateAdjustmentRequestDto,
+    ctx: RequestContext,
+  ) {
+    const deadline = await this.settings.get<string | null>(
+      "quotaRequestDeadline",
+      null,
+    );
+    if (deadline && nowStamp() > deadline)
+      throw Errors.conflict(
+        `The adjustment request window closed on ${deadline}`,
+      );
+    if (!user.regionId)
+      throw Errors.badRequest("Your account is not attached to a region");
+    const id = shortId("QAR");
     const body = {
-      direction: dto.direction, amountMT: dto.amountMT, justificationType: dto.justificationType, justification: dto.justification,
-      evidence: (dto.evidence || []).map(e => ({ name: e.name, ...(e.url ? { url: e.url } : {}), ...(e.documentId ? { documentId: e.documentId } : {}) }))
+      direction: dto.direction,
+      amountMT: dto.amountMT,
+      justificationType: dto.justificationType,
+      justification: dto.justification,
+      evidence: (dto.evidence || []).map((e) => ({
+        name: e.name,
+        ...(e.url ? { url: e.url } : {}),
+        ...(e.documentId ? { documentId: e.documentId } : {}),
+      })),
     };
-    await this.ds.transaction(async m => {
+    await this.ds.transaction(async (m) => {
       await m.getRepository(QuotaAdjustmentRequest).insert({
-        id, regionId: user.regionId!, direction: body.direction, amountMt: body.amountMT, justificationType: body.justificationType,
-        justification: body.justification, evidence: body.evidence, createdBy: user.name
+        id,
+        regionId: user.regionId!,
+        direction: body.direction,
+        amountMt: body.amountMT,
+        justificationType: body.justificationType,
+        justification: body.justification,
+        evidence: body.evidence,
+        createdBy: user.name,
       });
-      await this.audit.record(user, 'QUOTA_ADJUSTMENT_REQUESTED', id, body, ctx, m);
-      await this.notifications.notify({
-        role: 'MOA', title: 'Quota adjustment request',
-        message: `${user.name}: ${body.direction} ${fmtMT(body.amountMT)} (${body.justificationType})`, channels: ['IN_APP', 'EMAIL']
-      }, m);
+      await this.audit.record(
+        user,
+        "QUOTA_ADJUSTMENT_REQUESTED",
+        id,
+        body,
+        ctx,
+        m,
+      );
+      await this.notifications.notify(
+        {
+          role: "MOA",
+          title: "Quota adjustment request",
+          message: `${user.name}: ${body.direction} ${fmtMT(body.amountMT)} (${body.justificationType})`,
+          channels: ["IN_APP", "EMAIL"],
+        },
+        m,
+      );
     });
     return this.reload(id);
   }
 
   async reviewRequest(user: AuthUser, id: string) {
     const r = await this.getRequest(id, user);
-    if (r.status !== 'SUBMITTED') throw Errors.conflict(`Request is ${r.status}`);
-    await this.requests.update({ id: r.id }, { status: 'UNDER_REVIEW' });
+    if (r.status !== "SUBMITTED")
+      throw Errors.conflict(`Request is ${r.status}`);
+    await this.requests.update({ id: r.id }, { status: "UNDER_REVIEW" });
     return this.reload(r.id);
   }
 
-  async decideRequest(user: AuthUser, id: string, dto: AdjustmentDecisionDto, ctx: RequestContext) {
+  async decideRequest(
+    user: AuthUser,
+    id: string,
+    dto: AdjustmentDecisionDto,
+    ctx: RequestContext,
+  ) {
     const r = await this.getRequest(id, user);
-    if (!['SUBMITTED', 'UNDER_REVIEW'].includes(r.status)) throw Errors.conflict(`Request is ${r.status}`);
-    if (dto.decision === 'REJECTED' && !dto.comments) throw Errors.badRequest('Comments are required when rejecting');
+    if (!["SUBMITTED", "UNDER_REVIEW"].includes(r.status))
+      throw Errors.conflict(`Request is ${r.status}`);
+    if (dto.decision === "REJECTED" && !dto.comments)
+      throw Errors.badRequest("Comments are required when rejecting");
     return this.applyDecision(user, r, dto, ctx, false);
   }
 
-  async appeal(user: AuthUser, id: string, dto: AppealDto, ctx: RequestContext) {
+  async appeal(
+    user: AuthUser,
+    id: string,
+    dto: AppealDto,
+    ctx: RequestContext,
+  ) {
     const r = await this.getRequest(id, user, this.requests, true);
-    if (!['REJECTED', 'PARTIALLY_APPROVED'].includes(r.status)) throw Errors.conflict('Only rejected or partially approved requests can be appealed');
-    await this.ds.transaction(async m => {
-      await m.getRepository(QuotaAdjustmentRequest).update({ id: r.id }, { status: 'APPEALED', appealReason: dto.reason });
-      await this.audit.record(user, 'QUOTA_DECISION_APPEALED', r.id, { reason: dto.reason }, ctx, m);
-      await this.notifications.notify({ role: 'MOA', title: 'Quota decision appealed', message: `${r.id}: ${dto.reason}`, channels: ['IN_APP', 'EMAIL'] }, m);
+    if (!["REJECTED", "PARTIALLY_APPROVED"].includes(r.status))
+      throw Errors.conflict(
+        "Only rejected or partially approved requests can be appealed",
+      );
+    await this.ds.transaction(async (m) => {
+      await m
+        .getRepository(QuotaAdjustmentRequest)
+        .update({ id: r.id }, { status: "APPEALED", appealReason: dto.reason });
+      await this.audit.record(
+        user,
+        "QUOTA_DECISION_APPEALED",
+        r.id,
+        { reason: dto.reason },
+        ctx,
+        m,
+      );
+      await this.notifications.notify(
+        {
+          role: "MOA",
+          title: "Quota decision appealed",
+          message: `${r.id}: ${dto.reason}`,
+          channels: ["IN_APP", "EMAIL"],
+        },
+        m,
+      );
     });
     return this.reload(r.id);
   }
 
-  async appealDecision(user: AuthUser, id: string, dto: AdjustmentDecisionDto, ctx: RequestContext) {
+  async appealDecision(
+    user: AuthUser,
+    id: string,
+    dto: AdjustmentDecisionDto,
+    ctx: RequestContext,
+  ) {
     const r = await this.getRequest(id, user);
-    if (r.status !== 'APPEALED') throw Errors.conflict('Request is not under appeal');
+    if (r.status !== "APPEALED")
+      throw Errors.conflict("Request is not under appeal");
     return this.applyDecision(user, r, dto, ctx, true);
   }
 
-  private async applyDecision(user: AuthUser, r: QuotaAdjustmentRequest, dto: AdjustmentDecisionDto, ctx: RequestContext, appeal: boolean) {
+  private async applyDecision(
+    user: AuthUser,
+    r: QuotaAdjustmentRequest,
+    dto: AdjustmentDecisionDto,
+    ctx: RequestContext,
+    appeal: boolean,
+  ) {
     const { decision, decisionMT, comments } = dto;
-    await this.ds.transaction(async m => {
-      const signature = await this.signatures.sign(user, dto, 'QUOTA_ADJUSTMENT', r.id, { decision, decisionMT }, m);
-      const approvedMT = decision === 'REJECTED' ? 0 : decision === 'APPROVED' ? r.amountMt : (decisionMT as number);
-      if (decision === 'PARTIALLY_APPROVED' && !(decisionMT !== undefined && decisionMT > 0 && decisionMT < r.amountMt)) {
-        throw Errors.badRequest('Partial approval needs decisionMT between 0 and the requested amount');
+    await this.ds.transaction(async (m) => {
+      const signature = await this.signatures.sign(
+        user,
+        dto,
+        "QUOTA_ADJUSTMENT",
+        r.id,
+        { decision, decisionMT },
+        m,
+      );
+      const approvedMT =
+        decision === "REJECTED"
+          ? 0
+          : decision === "APPROVED"
+            ? r.amountMt
+            : (decisionMT as number);
+      if (
+        decision === "PARTIALLY_APPROVED" &&
+        !(decisionMT !== undefined && decisionMT > 0 && decisionMT < r.amountMt)
+      ) {
+        throw Errors.badRequest(
+          "Partial approval needs decisionMT between 0 and the requested amount",
+        );
       }
-      const status = appeal ? (decision === 'REJECTED' ? 'APPEAL_REJECTED' : 'APPEAL_APPROVED') : decision;
-      await m.getRepository(QuotaAdjustmentRequest).update({ id: r.id }, { status, decisionMt: approvedMT, decisionComments: comments || null, decidedBy: user.name });
+      const status = appeal
+        ? decision === "REJECTED"
+          ? "APPEAL_REJECTED"
+          : "APPEAL_APPROVED"
+        : decision;
+      await m.getRepository(QuotaAdjustmentRequest).update(
+        { id: r.id },
+        {
+          status,
+          decisionMt: approvedMT,
+          decisionComments: comments || null,
+          decidedBy: user.name,
+        },
+      );
       if (approvedMT > 0) {
-        const delta = r.direction === 'INCREASE' ? approvedMT : -approvedMT;
-        const region = await m.getRepository(Region).findOneBy({ id: r.regionId });
-        if (region) await m.getRepository(Region).update({ id: region.id }, { quotaAllocationMt: region.quotaAllocationMt + delta });
-        const dN = Math.round(delta * RULES.productSplit.NPSB), dU = Math.round(delta * RULES.productSplit.UREA);
-        const lines = await m.getRepository(QuotaAllocation).findBy({ level: 'REGION', regionId: r.regionId });
+        const delta = r.direction === "INCREASE" ? approvedMT : -approvedMT;
+        const region = await m
+          .getRepository(Region)
+          .findOneBy({ id: r.regionId });
+        if (region)
+          await m
+            .getRepository(Region)
+            .update(
+              { id: region.id },
+              { quotaAllocationMt: region.quotaAllocationMt + delta },
+            );
+        const dN = Math.round(delta * RULES.productSplit.NPSB),
+          dU = Math.round(delta * RULES.productSplit.UREA);
+        const lines = await m
+          .getRepository(QuotaAllocation)
+          .findBy({ level: "REGION", regionId: r.regionId });
         for (const l of lines) {
-          await m.getRepository(QuotaAllocation).update({ id: l.id }, {
-            npsbMt: l.npsbMt + dN, ureaMt: l.ureaMt + dU, otherMt: l.otherMt + (delta - dN - dU), version: l.version + 1
-          });
+          await m.getRepository(QuotaAllocation).update(
+            { id: l.id },
+            {
+              npsbMt: l.npsbMt + dN,
+              ureaMt: l.ureaMt + dU,
+              otherMt: l.otherMt + (delta - dN - dU),
+              version: l.version + 1,
+            },
+          );
         }
-        const letters = await m.getRepository(QuotaLetter).findBy({ regionId: r.regionId });
+        const letters = await m
+          .getRepository(QuotaLetter)
+          .findBy({ regionId: r.regionId });
         for (const letter of letters) {
           if (letter.content) {
             const c: any = { ...letter.content };
-            const baseMT = Number(c.totalAllocatedMT ?? c.totalQuota?.totalMT ?? (region?.quotaAllocationMt || 0));
+            const baseMT = Number(
+              c.totalAllocatedMT ??
+                c.totalQuota?.totalMT ??
+                (region?.quotaAllocationMt || 0),
+            );
             const newTotal = baseMT + delta;
             const newNpsb = Math.round(newTotal * RULES.productSplit.NPSB);
             const newUrea = Math.round(newTotal * RULES.productSplit.UREA);
             const newOther = Math.max(0, newTotal - newNpsb - newUrea);
-            const nw1 = Math.round(newTotal * 0.40);
+            const nw1 = Math.round(newTotal * 0.4);
             const nw2 = Math.round(newTotal * 0.35);
             const nw3 = Math.max(0, newTotal - nw1 - nw2);
 
-            c.totalQuota = { totalMT: newTotal, NPSB: newNpsb, UREA: newUrea, OTHER: newOther };
+            c.totalQuota = {
+              totalMT: newTotal,
+              NPSB: newNpsb,
+              UREA: newUrea,
+              OTHER: newOther,
+            };
             c.totalAllocatedMT = newTotal;
-            c.fertilizerBreakdown = { NPSB: newNpsb, UREA: newUrea, OTHER: newOther };
-            c.deliveryWindows = { window1BasalMT: nw1, window2MainMT: nw2, window3LateMT: nw3 };
-            c.deliverySchedule = { window1MT: nw1, window2MT: nw2, window3MT: nw3 };
+            c.fertilizerBreakdown = {
+              NPSB: newNpsb,
+              UREA: newUrea,
+              OTHER: newOther,
+            };
+            c.deliveryWindows = {
+              window1BasalMT: nw1,
+              window2MainMT: nw2,
+              window3LateMT: nw3,
+            };
+            c.deliverySchedule = {
+              window1MT: nw1,
+              window2MT: nw2,
+              window3MT: nw3,
+            };
 
-            await m.getRepository(QuotaLetter).update({ id: letter.id }, { content: c });
+            await m
+              .getRepository(QuotaLetter)
+              .update({ id: letter.id }, { content: c });
           }
         }
       }
-      await this.audit.record(user, appeal ? 'QUOTA_APPEAL_DECIDED' : 'QUOTA_ADJUSTMENT_DECIDED', r.id, { decision: status, approvedMT, comments, signatureId: signature.id }, ctx, m);
-      await this.notifications.notify({
-        role: 'REGION', unitId: r.regionId, title: `Quota adjustment ${status.replace('_', ' ').toLowerCase()}`,
-        message: `${r.direction} ${fmtMT(r.amountMt)} → ${fmtMT(approvedMT)} approved. ${comments || ''}`, channels: ['IN_APP', 'EMAIL', 'SMS']
-      }, m);
+      await this.audit.record(
+        user,
+        appeal ? "QUOTA_APPEAL_DECIDED" : "QUOTA_ADJUSTMENT_DECIDED",
+        r.id,
+        { decision: status, approvedMT, comments, signatureId: signature.id },
+        ctx,
+        m,
+      );
+      await this.notifications.notify(
+        {
+          role: "REGION",
+          unitId: r.regionId,
+          title: `Quota adjustment ${status.replace("_", " ").toLowerCase()}`,
+          message: `${r.direction} ${fmtMT(r.amountMt)} → ${fmtMT(approvedMT)} approved. ${comments || ""}`,
+          channels: ["IN_APP", "EMAIL", "SMS"],
+        },
+        m,
+      );
     });
     return this.reload(r.id);
   }
 
-  async createMeeting(user: AuthUser, dto: CreateQuotaMeetingDto, ctx: RequestContext) {
-    const id = shortId('QM');
-    const meeting = await this.ds.transaction(async m => {
+  async createMeeting(
+    user: AuthUser,
+    dto: CreateQuotaMeetingDto,
+    ctx: RequestContext,
+  ) {
+    const id = shortId("QM");
+    const meeting = await this.ds.transaction(async (m) => {
       const saved = await m.getRepository(QuotaMeeting).save(
         m.getRepository(QuotaMeeting).create({
           id,
           season: dto.season,
           title: dto.title,
           agenda: dto.agenda,
-          status: 'SCHEDULED',
-          scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : new Date(),
-          attendees: [{ name: user.name, role: user.role, regionId: user.regionId || undefined, joinedAt: nowStamp() }],
+          meetingUrl:
+            dto.meetingUrl ||
+            "https://teams.microsoft.com/l/meetup-join/efmis-national-quota-consensus",
+          status: "SCHEDULED",
+          scheduledAt: (() => {
+            if (!dto.scheduledAt) return new Date();
+            const d = new Date(dto.scheduledAt);
+            return isNaN(d.getTime()) ? new Date() : d;
+          })(),
+          attendees: [
+            {
+              name: user.name,
+              role: user.role,
+              regionId: user.regionId || undefined,
+              joinedAt: nowStamp(),
+            },
+          ],
           agreedAdjustments: [],
-          createdBy: user.name
-        })
+          createdBy: user.name,
+        }),
       );
-      await this.audit.record(user, 'QUOTA_MEETING_SCHEDULED', id, { title: dto.title, season: dto.season }, ctx, m);
+      await this.audit.record(
+        user,
+        "QUOTA_MEETING_SCHEDULED",
+        id,
+        { title: dto.title, season: dto.season },
+        ctx,
+        m,
+      );
       return saved;
     });
     return meeting;
   }
 
   async listMeetings(user: AuthUser, season?: string) {
-    const qb = this.meetings.createQueryBuilder('m').orderBy('m.createdAt', 'DESC');
-    if (season) qb.where('m.season = :season', { season });
+    const qb = this.meetings
+      .createQueryBuilder("m")
+      .orderBy("m.createdAt", "DESC");
+    if (season) qb.where("m.season = :season", { season });
     return qb.getMany();
   }
 
   async getMeeting(user: AuthUser, id: string) {
     const m = await this.meetings.findOneBy({ id });
-    if (!m) throw Errors.notFound('Quota meeting');
+    if (!m) throw Errors.notFound("Quota meeting");
     return m;
   }
 
   async joinMeeting(user: AuthUser, id: string) {
     const m = await this.meetings.findOneBy({ id });
-    if (!m) throw Errors.notFound('Quota meeting');
-    const existing = (m.attendees || []).some(a => a.name === user.name && a.role === user.role);
+    if (!m) throw Errors.notFound("Quota meeting");
+    const existing = (m.attendees || []).some(
+      (a) => a.name === user.name && a.role === user.role,
+    );
+    const status = m.status === "SCHEDULED" ? "IN_SESSION" : m.status;
     if (!existing) {
-      const attendees = [...(m.attendees || []), { name: user.name, role: user.role, regionId: user.regionId || undefined, joinedAt: nowStamp() }];
-      const status = m.status === 'SCHEDULED' ? 'IN_SESSION' : m.status;
+      const attendees = [
+        ...(m.attendees || []),
+        {
+          name: user.name,
+          role: user.role,
+          regionId: user.regionId || undefined,
+          joinedAt: nowStamp(),
+        },
+      ];
       await this.meetings.update({ id }, { attendees, status });
       m.attendees = attendees;
+      m.status = status;
+    } else if (m.status !== status) {
+      await this.meetings.update({ id }, { status });
       m.status = status;
     }
     return m;
@@ -523,31 +998,42 @@ export class QuotaRunsService {
 
   async generateMeetingMinutes(user: AuthUser, id: string) {
     const m = await this.meetings.findOneBy({ id });
-    if (!m) throw Errors.notFound('Quota meeting');
+    if (!m) throw Errors.notFound("Quota meeting");
 
-    const attendeesText = (m.attendees || []).map(a => ` - ${a.name} (${a.role}${a.regionId ? ', ' + a.regionId : ''})`).join('\n') || ' - None recorded';
-    const adjustmentsText = (m.agreedAdjustments || []).map(adj => ` - ${adj.regionId}: ${fmtMT(adj.agreedMT)} (${adj.note})`).join('\n') || ' - No adjustments recorded';
+    const attendeesText =
+      (m.attendees || [])
+        .map(
+          (a) =>
+            ` - ${a.name} (${a.role}${a.regionId ? ", " + a.regionId : ""})`,
+        )
+        .join("\n") || " - None recorded";
+    const adjustmentsText =
+      (m.agreedAdjustments || [])
+        .map(
+          (adj) => ` - ${adj.regionId}: ${fmtMT(adj.agreedMT)} (${adj.note})`,
+        )
+        .join("\n") || " - No adjustments recorded";
 
     const text = [
-      'FEDERAL DEMOCRATIC REPUBLIC OF ETHIOPIA',
-      'MINISTRY OF AGRICULTURE',
-      'VIRTUAL QUOTA ALLOCATION & NEGOTIATION MINUTES',
+      "FEDERAL DEMOCRATIC REPUBLIC OF ETHIOPIA",
+      "MINISTRY OF AGRICULTURE",
+      "VIRTUAL QUOTA ALLOCATION & NEGOTIATION MINUTES",
       `Reference: ${m.id} | Season: ${m.season} | Date: ${stamp(m.scheduledAt || m.createdAt)}`,
-      '',
+      "",
       `Title: ${m.title}`,
       `Agenda: ${m.agenda}`,
       `Status: ${m.status}`,
-      '',
-      'ROLL CALL & ATTENDEES:',
+      "",
+      "ROLL CALL & ATTENDEES:",
       attendeesText,
-      '',
-      'AGREED ADJUSTMENTS & RESOLUTIONS:',
+      "",
+      "AGREED ADJUSTMENTS & RESOLUTIONS:",
       adjustmentsText,
-      '',
-      'STATUTORY MANDATE:',
-      'All quota determinations recorded in these minutes are issued under statutory authority of Proclamation No. 1078/2018.',
-      `Generated by: ${user.name} on ${nowStamp()}`
-    ].join('\n');
+      "",
+      "STATUTORY MANDATE:",
+      "All quota determinations recorded in these minutes are issued under statutory authority of Proclamation No. 1078/2018.",
+      `Generated by: ${user.name} on ${nowStamp()}`,
+    ].join("\n");
 
     return {
       meetingId: m.id,
@@ -555,29 +1041,105 @@ export class QuotaRunsService {
       title: m.title,
       minutesText: text,
       attendeesCount: (m.attendees || []).length,
-      agreedAdjustmentsCount: (m.agreedAdjustments || []).length
+      agreedAdjustmentsCount: (m.agreedAdjustments || []).length,
     };
   }
 
-  async concludeMeeting(user: AuthUser, id: string, dto: ConcludeQuotaMeetingDto, ctx: RequestContext) {
+  async concludeMeeting(
+    user: AuthUser,
+    id: string,
+    dto: ConcludeQuotaMeetingDto,
+    ctx: RequestContext,
+  ) {
     const m = await this.meetings.findOneBy({ id });
-    if (!m) throw Errors.notFound('Quota meeting');
-    if (m.status === 'CONCLUDED') throw Errors.conflict('Meeting already concluded');
+    if (!m) throw Errors.notFound("Quota meeting");
+    if (m.status === "CONCLUDED")
+      throw Errors.conflict("Meeting already concluded");
 
     const minutesRes = await this.generateMeetingMinutes(user, id);
     const minutes = dto.minutes || minutesRes.minutesText;
-    const agreedAdjustments = dto.agreedAdjustments || m.agreedAdjustments || [];
+    const agreedAdjustments =
+      dto.agreedAdjustments || m.agreedAdjustments || [];
 
-    await this.ds.transaction(async em => {
-      await em.getRepository(QuotaMeeting).update({ id }, {
-        status: 'CONCLUDED',
-        concludedAt: new Date(),
-        minutes,
-        agreedAdjustments
-      });
-      await this.audit.record(user, 'QUOTA_MEETING_CONCLUDED', id, { agreedAdjustmentsCount: agreedAdjustments.length }, ctx, em);
+    await this.ds.transaction(async (em) => {
+      await em.getRepository(QuotaMeeting).update(
+        { id },
+        {
+          status: "CONCLUDED",
+          concludedAt: new Date(),
+          minutes,
+          agreedAdjustments,
+        },
+      );
+      await this.audit.record(
+        user,
+        "QUOTA_MEETING_CONCLUDED",
+        id,
+        { agreedAdjustmentsCount: agreedAdjustments.length },
+        ctx,
+        em,
+      );
     });
 
     return (await this.meetings.findOneBy({ id }))!;
+  }
+
+  async updateMeeting(user: AuthUser, id: string, dto: UpdateQuotaMeetingDto, ctx: RequestContext) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+    if (m.status === 'CONCLUDED') throw Errors.conflict('Concluded meetings cannot be modified');
+
+    if (dto.title) m.title = dto.title;
+    if (dto.season) m.season = dto.season;
+    if (dto.agenda) m.agenda = dto.agenda;
+    if (dto.meetingUrl) m.meetingUrl = dto.meetingUrl;
+    if (dto.scheduledAt) m.scheduledAt = new Date(dto.scheduledAt);
+
+    await this.meetings.save(m);
+    await this.audit.record(user, 'QUOTA_MEETING_UPDATED', id, { title: m.title, scheduledAt: m.scheduledAt }, ctx);
+    return m;
+  }
+
+  async deleteMeeting(user: AuthUser, id: string, ctx: RequestContext) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+    if (m.status === 'CONCLUDED') throw Errors.conflict('Concluded meetings cannot be deleted');
+
+    await this.meetings.delete({ id });
+    await this.audit.record(user, 'QUOTA_MEETING_DELETED', id, { title: m.title }, ctx);
+    return { success: true, id };
+  }
+
+  async toggleAttendee(user: AuthUser, id: string, dto: ToggleAttendeeAttendanceDto, ctx: RequestContext) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+
+    const attendees = [...(m.attendees || [])];
+    const idx = attendees.findIndex(
+      (a) =>
+        (a.name.toLowerCase() === dto.name.toLowerCase() && a.role === dto.role) ||
+        (Boolean(dto.regionId) && a.regionId === dto.regionId),
+    );
+
+    if (dto.present) {
+      if (idx < 0) {
+        attendees.push({
+          name: dto.name,
+          role: dto.role,
+          regionId: dto.regionId || undefined,
+          joinedAt: nowStamp()
+        });
+      }
+    } else {
+      if (idx >= 0) {
+        attendees.splice(idx, 1);
+      }
+    }
+
+    const status = m.status === 'SCHEDULED' && attendees.length > 0 ? 'IN_SESSION' : m.status;
+    await this.meetings.update({ id }, { attendees, status });
+    m.attendees = attendees;
+    m.status = status;
+    return m;
   }
 }
