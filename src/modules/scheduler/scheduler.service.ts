@@ -84,7 +84,8 @@ export class SchedulerService {
         .select('f.kebeleId', 'kebeleId').addSelect('MIN(f.kebele)', 'kebele').addSelect('MIN(f.woredaId)', 'woredaId')
         .addSelect('MIN(f.zoneId)', 'zoneId').addSelect('MIN(f.regionId)', 'regionId')
         .addSelect('MIN(f.createdAt)', 'oldest').addSelect('COUNT(*)', 'n')
-        .where('f.deleted = false').andWhere(`f.approvalLevel = 'Pending Kebele Review'`)
+        .where('f.deleted = false')
+        .andWhere("EXISTS (SELECT 1 FROM demand_submissions ds JOIN seasons s ON s.id = ds.season_id AND s.is_current WHERE ds.farmer_id = f.id AND ds.status = 'SUBMITTED')")
         .groupBy('f.kebeleId').getRawMany();
     for (const k of pendingByKebele) {
       const days = age(k.oldest);

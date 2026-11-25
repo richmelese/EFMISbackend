@@ -115,3 +115,19 @@ export class PurchaseOrder {
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }
+
+@Entity('quota_meetings')
+export class QuotaMeeting {
+  @PrimaryColumn({ type: 'varchar', length: 40 }) id: string;
+  @Column({ type: 'varchar', length: 40 }) season: string;
+  @Column({ type: 'varchar', length: 200 }) title: string;
+  @Column({ type: 'text' }) agenda: string;
+  @Column({ type: 'varchar', length: 20, default: 'SCHEDULED' }) status: string;
+  @Column({ type: 'timestamptz', nullable: true }) scheduledAt: Date | null;
+  @Column({ type: 'timestamptz', nullable: true }) concludedAt: Date | null;
+  @Column({ type: 'jsonb', default: () => `'[]'` }) attendees: Array<{ userId?: string; name: string; role: string; regionId?: string; joinedAt?: string }>;
+  @Column({ type: 'jsonb', default: () => `'[]'` }) agreedAdjustments: Array<{ requestId?: string; regionId: string; agreedMT: number; note: string }>;
+  @Column({ type: 'text', nullable: true }) minutes: string | null;
+  @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
+}

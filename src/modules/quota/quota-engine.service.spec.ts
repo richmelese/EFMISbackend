@@ -60,4 +60,28 @@ describe('QuotaEngineService (EFMIS-QA-1.0, REQ-1.4-001)', () => {
     const r = engine.compute(RULES.defaultQuotaWeights, 1_000, [region('A', 0), region('B', 500), region('C', 500)]);
     expect(r.validation.dataAvailability).toBe('MISSING_HISTORICAL_DATA');
   });
+
+  it('calculates 3-month agronomic delivery windows (40%, 35%, 25%) and fertilizer breakdown per region (REQ-1.4-005)', () => {
+    const regions = [region('A', 500_000), region('B', 500_000)];
+    const r = engine.compute(HIST_ONLY, 1_000_000, regions);
+    const regA = r.regions.find(x => x.regionId === 'A')!;
+
+    expect(regA.provisionalQuotaMT).toBe(500_000);
+    // 3-month delivery windows
+    expect(regA.deliveryWindows.window1MT).toBe(200_000); // 40%
+    expect(regA.deliveryWindows.window2MT).toBe(175_000); // 35%
+    expect(regA.deliveryWindows.window3MT).toBe(125_000); // 25%
+    expect(regA.deliveryWindows.window1MT + regA.deliveryWindows.window2MT + regA.deliveryWindows.window3MT).toBe(500_000);
+
+    // Product lines
+    expect(regA.npsbMT).toBe(Math.round(500_000 * RULES.productSplit.NPSB));
+    expect(regA.ureaMT).toBe(Math.round(500_000 * RULES.productSplit.UREA));
+    expect(regA.byFertilizer.NPSB.totalMT).toBe(regA.npsbMT);
+    expect(regA.byFertilizer.UREA.totalMT).toBe(regA.ureaMT);
+
+    // Overall procurement schedule
+    expect(r.procurementSchedule.window1MT).toBe(400_000);
+    expect(r.procurementSchedule.window2MT).toBe(350_000);
+    expect(r.procurementSchedule.window3MT).toBe(250_000);
+  });
 });

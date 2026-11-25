@@ -42,7 +42,7 @@ describe('Central Gondar seed data (e2e)', () => {
 
   it('20 farmers wait for kebele review: 10 per kebele, each with a farm, two demand lines and a DA of their kebele', async () => {
     const rows = await ds.query(
-      `SELECT f.kebele_id, count(*)::int AS n, count(DISTINCT fm.id)::int AS farms, count(l.id)::int AS lines, bool_and(f.approval_level = 'Pending Kebele Review') AS pending,
+      `SELECT f.kebele_id, count(*)::int AS n, count(DISTINCT fm.id)::int AS farms, count(l.id)::int AS lines, bool_and(s.status = 'SUBMITTED') AS pending,
               bool_and(s.status = 'SUBMITTED') AS submitted, bool_and(l.approved_qtl IS NULL) AS none_approved, count(DISTINCT f.da_user_id)::int AS das
        FROM farmers f JOIN farms fm ON fm.farmer_id = f.id JOIN demand_submissions s ON s.farmer_id = f.id JOIN demand_lines l ON l.submission_id = s.id
        WHERE f.woreda_id = 'WOR-WD-ALEFA' GROUP BY f.kebele_id ORDER BY f.kebele_id`

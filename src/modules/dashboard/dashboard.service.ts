@@ -170,9 +170,9 @@ export class DashboardService {
     if (['DA', 'KEBELE', 'WOREDA', 'ZONE', 'REGION'].includes(u.role)) {
       widgets.farmers = {
         total: await count(),
-        pendingKebeleReview: await count(`f.approvalLevel = 'Pending Kebele Review'`),
+        pendingKebeleReview: await count(`EXISTS (SELECT 1 FROM demand_submissions ds JOIN seasons s ON s.id = ds.season_id AND s.is_current WHERE ds.farmer_id = f.id AND ds.status = 'SUBMITTED')`),
         flaggedAnomalies: await count(`EXISTS (SELECT 1 FROM farmer_demands d WHERE d.farmer_id = f.id AND d.status = 'FLAGGED_ANOMALY')`),
-        returnedForRevision: await count(`f.approvalLevel = 'Returned for Revision'`)
+        returnedForRevision: await count(`EXISTS (SELECT 1 FROM demand_submissions ds JOIN seasons s ON s.id = ds.season_id AND s.is_current WHERE ds.farmer_id = f.id AND ds.status = 'REVISION_REQUESTED')`)
       };
     }
     if (u.role === 'DA') {

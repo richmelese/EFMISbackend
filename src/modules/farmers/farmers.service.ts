@@ -217,7 +217,7 @@ export class FarmersService {
       photoUrl: f.photoUrl,
       consentGiven: !!f.consentGiven,
       consentWithdrawnAt: stamp(f.consentWithdrawnAt),
-      approvalLevel: f.approvalLevel,
+      approvalLevel: f.approvalLevel || 'Pending Kebele Review',
       notes: f.notes,
       gps: first && first.gpsLat !== null && first.gpsLat !== undefined ? { lat: first.gpsLat, lng: first.gpsLng as number } : null,
       source: f.source,
@@ -242,31 +242,100 @@ export class FarmersService {
     const farms = await this.farmsOf(rows.filter(r => !r.farms).map(r => r.id));
     const ids = rows.map(r => r.id);
     const seasonMap = new Map<string, string>();
+    const levelMap = new Map<string, string>();
     if (ids.length > 0) {
       const sRows = await this.ds.query(
-        `SELECT DISTINCT ON (ds.farmer_id) ds.farmer_id, coalesce(s.name, ds.season_id) as season
+        `SELECT DISTINCT ON (ds.farmer_id)
+           ds.farmer_id,
+           coalesce(s.name, ds.season_id) as season,
+           COALESCE(
+             (
+               SELECT CASE p.unit_type
+                 WHEN 'REGION' THEN 'Region Approved'
+                 WHEN 'ZONE' THEN 'Zone Approved'
+                 WHEN 'WOREDA' THEN 'Woreda Approved'
+               END
+               FROM demand_package_members pm
+               JOIN demand_packages p ON p.id = pm.package_id AND p.status = 'APPROVED'
+               WHERE pm.farmer_id = ds.farmer_id AND p.season_id = ds.season_id
+               ORDER BY CASE p.unit_type WHEN 'REGION' THEN 3 WHEN 'ZONE' THEN 2 WHEN 'WOREDA' THEN 1 ELSE 0 END DESC
+               LIMIT 1
+             ),
+             CASE ds.status
+               WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
+               WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
+               WHEN 'REJECTED' THEN 'Rejected'
+               WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
+               WHEN 'DRAFT' THEN 'Draft'
+               ELSE 'Pending Kebele Review'
+             END
+           ) as approval_level
          FROM demand_submissions ds
          LEFT JOIN seasons s ON s.id = ds.season_id
          WHERE ds.farmer_id = ANY($1)
          ORDER BY ds.farmer_id, coalesce(s.is_current, false) DESC, ds.created_at DESC`,
         [ids]
       );
-      for (const r of sRows) seasonMap.set(r.farmer_id, r.season);
+      for (const r of sRows) {
+        seasonMap.set(r.farmer_id, r.season);
+        levelMap.set(r.farmer_id, r.approval_level);
+      }
     }
     const defaultSeason = (await this.settings.currentSeason()) || 'Meher 2026';
     return Promise.all(
       rows.map(f => {
         const enrichedSeason = f.season || seasonMap.get(f.id) || defaultSeason;
-        const farmerWithFarms = f.farms ? { ...f, season: enrichedSeason } as Farmer : ({ ...f, farms: farms.get(f.id), season: enrichedSeason } as Farmer);
+        const enrichedLevel = f.approvalLevel || levelMap.get(f.id) || 'Pending Kebele Review';
+        const farmerWithFarms = f.farms
+          ? ({ ...f, season: enrichedSeason, approvalLevel: enrichedLevel } as Farmer)
+          : ({ ...f, farms: farms.get(f.id), season: enrichedSeason, approvalLevel: enrichedLevel } as Farmer);
         return this.toFrontend(farmerWithFarms, { thresholdPct });
       })
     );
+  }
+
+  async getDerivedApprovalLevel(farmerId: string, m?: EntityManager): Promise<string> {
+    const [row] = await (m ?? this.ds).query(
+      `SELECT COALESCE(
+        (
+          SELECT CASE p.unit_type
+            WHEN 'REGION' THEN 'Region Approved'
+            WHEN 'ZONE' THEN 'Zone Approved'
+            WHEN 'WOREDA' THEN 'Woreda Approved'
+          END
+          FROM demand_package_members pm
+          JOIN demand_packages p ON p.id = pm.package_id AND p.status = 'APPROVED'
+          WHERE pm.farmer_id = $1
+          ORDER BY CASE p.unit_type WHEN 'REGION' THEN 3 WHEN 'ZONE' THEN 2 WHEN 'WOREDA' THEN 1 ELSE 0 END DESC
+          LIMIT 1
+        ),
+        (
+          SELECT CASE ds.status
+            WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
+            WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
+            WHEN 'REJECTED' THEN 'Rejected'
+            WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
+            WHEN 'DRAFT' THEN 'Draft'
+            ELSE 'Pending Kebele Review'
+          END
+          FROM demand_submissions ds
+          LEFT JOIN seasons s ON s.id = ds.season_id
+          WHERE ds.farmer_id = $1
+          ORDER BY coalesce(s.is_current, false) DESC, ds.created_at DESC
+          LIMIT 1
+        ),
+        'Pending Kebele Review'
+      ) as approval_level`,
+      [farmerId]
+    );
+    return row?.approval_level || 'Pending Kebele Review';
   }
 
   async getRow(id: string, manager?: EntityManager): Promise<Farmer> {
     if (!id) throw Errors.notFound('Farmer');
     const f = await (manager ? manager.getRepository(Farmer) : this.repo).findOne({ where: { id, deleted: false } });
     if (!f) throw Errors.notFound('Farmer');
+    f.approvalLevel = await this.getDerivedApprovalLevel(id, manager);
     return f;
   }
 
@@ -307,7 +376,38 @@ export class FarmersService {
     if (q.gender) qb.andWhere('f.gender = :gender', { gender: q.gender });
     if (q.approvalLevel) {
       const levels = q.approvalLevel.split(',').map(s => s.trim()).filter(Boolean);
-      qb.andWhere('f.approvalLevel IN (:...approvalLevels)', { approvalLevels: levels });
+      qb.andWhere(`
+        COALESCE(
+          (
+            SELECT CASE p.unit_type
+              WHEN 'REGION' THEN 'Region Approved'
+              WHEN 'ZONE' THEN 'Zone Approved'
+              WHEN 'WOREDA' THEN 'Woreda Approved'
+            END
+            FROM demand_package_members pm
+            JOIN demand_packages p ON p.id = pm.package_id AND p.status = 'APPROVED'
+            WHERE pm.farmer_id = f.id
+            ORDER BY CASE p.unit_type WHEN 'REGION' THEN 3 WHEN 'ZONE' THEN 2 WHEN 'WOREDA' THEN 1 ELSE 0 END DESC
+            LIMIT 1
+          ),
+          (
+            SELECT CASE ds.status
+              WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
+              WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
+              WHEN 'REJECTED' THEN 'Rejected'
+              WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
+              WHEN 'DRAFT' THEN 'Draft'
+              ELSE 'Pending Kebele Review'
+            END
+            FROM demand_submissions ds
+            LEFT JOIN seasons s ON s.id = ds.season_id
+            WHERE ds.farmer_id = f.id
+            ORDER BY coalesce(s.is_current, false) DESC, ds.created_at DESC
+            LIMIT 1
+          ),
+          'Pending Kebele Review'
+        ) IN (:...approvalLevels)
+      `, { approvalLevels: levels });
     }
     if (q.season) qb.andWhere('EXISTS (SELECT 1 FROM demand_submissions ds LEFT JOIN seasons s ON s.id = ds.season_id WHERE ds.farmer_id = f.id AND (s.name = :season OR ds.season_id = :season))', { season: q.season });
     if (q.status) qb.andWhere('EXISTS (SELECT 1 FROM farmer_demands sd WHERE sd.farmer_id = f.id AND sd.status = :dstatus)', { dstatus: q.status });
@@ -521,7 +621,6 @@ export class FarmersService {
         submissionDate: today(),
         daUserId: user.role === 'DA' ? user.id : null, daName,
         creditScore: null, creditArrearsEtb: 0, telebirrPhone: input.phone, cbeAccount: null,
-        approvalLevel: PENDING_KEBELE,
         notes: anomalies.length
           ? `Anomaly flagged: ${anomalies.map(a => a.type).join(', ')} exceeds NSIS recommended rate by more than ${threshold}%.`
           : input.notes || null,
@@ -641,8 +740,9 @@ export class FarmersService {
 
 
   private assertEditable(f: Farmer): void {
-    if (!EDITABLE_LEVELS.includes(f.approvalLevel)) {
-      throw Errors.conflict(`Record is "${f.approvalLevel}" and can no longer be edited; request an amendment instead`);
+    const level = f.approvalLevel || 'Pending Kebele Review';
+    if (!EDITABLE_LEVELS.includes(level)) {
+      throw Errors.conflict(`Record is "${level}" and can no longer be edited; request an amendment instead`);
     }
   }
 
@@ -664,9 +764,15 @@ export class FarmersService {
   }
 
   private async touchFarmer(f: Farmer, set: Record<string, unknown>, m: EntityManager): Promise<void> {
-    const res = await m.createQueryBuilder().update(Farmer).set({ ...set, approvalLevel: PENDING_KEBELE } as any)
+    const res = await m.createQueryBuilder().update(Farmer).set(set)
       .where('id = :id AND version = :version AND deleted = false', { id: f.id, version: f.version }).execute();
     if (!res.affected) throw Errors.conflict('Record was modified by someone else. Reload and try again.', { serverVersion: f.version });
+    await m.query(
+      `UPDATE demand_submissions SET status = 'SUBMITTED', updated_at = now()
+       WHERE farmer_id = $1 AND status IN ('REVISION_REQUESTED', 'DRAFT')
+       AND season_id = (SELECT id FROM seasons WHERE is_current LIMIT 1)`,
+      [f.id]
+    );
   }
 
   private async applyUpdate(f: Farmer, data: UpdateFarmerDto, m: EntityManager): Promise<void> {
@@ -729,7 +835,7 @@ export class FarmersService {
 
   async remove(user: AuthUser, id: string, dto: DeleteFarmerDto, ctx: RequestContext) {
     const f = await this.getScoped(user, id);
-    if (f.approvalLevel !== PENDING_KEBELE) throw Errors.conflict('Only records pending kebele review can be deleted');
+    if ((f.approvalLevel || 'Pending Kebele Review') !== PENDING_KEBELE) throw Errors.conflict('Only records pending kebele review can be deleted');
     const old = await this.toFrontend(f);
     await this.ds.transaction(async m => {
       const requests = await this.softDelete(f, m, user);
@@ -871,7 +977,7 @@ export class FarmersService {
           });
           results.push({ ...base, status: 'UPDATED', farmerId: f.id });
         } else {
-          if (f.approvalLevel !== PENDING_KEBELE) throw Errors.conflict('Only pending records can be deleted');
+          if ((f.approvalLevel || 'Pending Kebele Review') !== PENDING_KEBELE) throw Errors.conflict('Only pending records can be deleted');
           await this.ds.transaction(async m => {
             const requests = await this.softDelete(f, m, user);
             await this.audit.record(user, 'FARMER_DELETED_OFFLINE_SYNC', f.id, { deviceId: dto.deviceId, deletedRequests: requests }, mobile, m);

@@ -179,15 +179,7 @@ export class DemandPackagesService implements OnModuleInit {
     level: string,
     m: EntityManager,
   ): Promise<void> {
-    if (!kebelePackageIds.length) return;
-    await m.query(
-      `UPDATE farmers f SET approval_level = $2
-       FROM demand_package_members pm
-       JOIN demand_packages p ON p.id = pm.package_id
-       JOIN seasons s ON s.id = p.season_id AND s.is_current
-       WHERE pm.package_id = ANY($1) AND pm.submission_id IS NOT NULL AND pm.farmer_id = f.id AND NOT f.deleted`,
-      [kebelePackageIds, level],
-    );
+    // Legacy approval_level column dropped in Stage D; packages themselves track review progression.
   }
 
   private async followCase(

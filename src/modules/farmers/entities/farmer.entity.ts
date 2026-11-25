@@ -144,8 +144,11 @@ export class Farmer {
     | string
     | null;
 
-  @Column({ type: "varchar", length: 60, default: "Pending Kebele Review" })
-  approvalLevel: string;
+  /**
+   * approvalLevel is dynamically derived from seasonal demand submissions and package approvals.
+   * Dropped as a physical column in Stage D (REQ-1.4-010 schema cleanup).
+   */
+  approvalLevel?: string;
 
   @Column({ type: "text", nullable: true }) notes: string | null;
   @Column({ type: "boolean", default: false }) consentGiven: boolean;

@@ -271,7 +271,7 @@ export class SeedService {
         educationLevel: f.educationLevel, primaryOccupation: f.primaryOccupation, regionId: chain.regionId, zoneId: chain.zoneId, woredaId: chain.woredaId,
         kebeleId, adminUnitId: kebeleId, region: f.region, zone: f.zone, woreda: f.woreda, kebele: f.kebele, cooperative: f.cooperative,
         submissionDate: f.submissionDate, daUserId: da?.id ?? null, daName: f.daName, creditScore: f.creditScore, creditArrearsEtb: f.creditArrearsETB,
-        telebirrPhone: f.telebirrPhone, cbeAccount: f.cbeAccount, photoUrl: f.photoUrl, approvalLevel: f.approvalLevel, notes: f.notes, consentGiven: true,
+        telebirrPhone: f.telebirrPhone, cbeAccount: f.cbeAccount, photoUrl: f.photoUrl, notes: f.notes, consentGiven: true,
         createdAt: created, updatedAt: created
       });
       const irrigation = /^\s*yes/i.test(f.irrigationAccess || '') ? irrigationOf(true, /\(([^)]*)\)/.exec(f.irrigationAccess)?.[1]) : irrigationOf(false);

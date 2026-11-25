@@ -20,6 +20,7 @@ export class UpdateQuotaWeightsDto extends QuotaWeightsDto {
 export class CreateQuotaRunDto {
   @ApiPropertyOptional({ type: QuotaWeightsDto }) @IsOptional() @ValidateNested() @Type(() => QuotaWeightsDto) weights?: QuotaWeightsDto;
   @ApiPropertyOptional({ example: 2350000 }) @IsOptional() @IsNumber() @IsPositive() totalMT?: number;
+  @ApiPropertyOptional({ example: 'Meher 2026' }) @IsOptional() @IsString() season?: string;
   @ApiPropertyOptional({ example: 'Meher baseline' }) @IsOptional() @IsString() label?: string;
   @ApiPropertyOptional({ default: false }) @IsOptional() @IsBoolean() scenario?: boolean;
 }
@@ -49,6 +50,35 @@ export class AdjustmentDecisionDto extends SignatureDto {
 
 export class AppealDto {
   @ApiProperty({ minLength: 10 }) @IsString() @MinLength(10) reason: string;
+}
+
+// ---------------- Virtual Quota Meetings (REQ-1.4-003) ----------------
+export class CreateQuotaMeetingDto {
+  @ApiProperty({ example: 'Meher 2026' }) @IsString() season: string;
+  @ApiProperty({ example: 'Meher 2026 Virtual Quota Allocation Meeting' }) @IsString() @MinLength(5) title: string;
+  @ApiProperty({ example: 'Review regional provisional quotas, evaluate adjustment requests, and finalize regional shares.' })
+  @Transform(({ value }) => Array.isArray(value) ? value.join('\n') : String(value ?? ''))
+  @IsString()
+  @MinLength(5)
+  agenda: string;
+  @ApiPropertyOptional({ example: '2026-08-15T09:00:00.000Z' }) @IsOptional() @IsString() scheduledAt?: string;
+  @ApiPropertyOptional() @IsOptional() targetAttendees?: any;
+}
+
+export class AgreedAdjustmentItemDto {
+  @ApiPropertyOptional({ example: 'QAR-1234' }) @IsOptional() @IsString() requestId?: string;
+  @ApiProperty({ example: 'REG-AMHARA' }) @IsString() regionId: string;
+  @ApiPropertyOptional({ example: 12000 }) @IsOptional() agreedMT?: number;
+  @ApiPropertyOptional({ example: 12000 }) @IsOptional() deltaMT?: number;
+  @ApiPropertyOptional({ example: 'Agreed based on new irrigation project in Kobo' }) @IsOptional() @IsString() note?: string;
+  @ApiPropertyOptional({ example: 'Agreed based on new irrigation project in Kobo' }) @IsOptional() @IsString() notes?: string;
+}
+
+export class ConcludeQuotaMeetingDto {
+  @ApiPropertyOptional({ type: [AgreedAdjustmentItemDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => AgreedAdjustmentItemDto) agreedAdjustments?: AgreedAdjustmentItemDto[];
+  @ApiPropertyOptional() @IsOptional() @IsString() minutes?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() summaryNotes?: string;
+  @ApiPropertyOptional() @IsOptional() signature?: any;
 }
 
 // ---------------- Allocations (REQ-1.4-004/005/007/008) ----------------
@@ -103,7 +133,10 @@ export class AmendmentDecisionDto extends SignatureDto {
 // ---------------- Letters (REQ-1.4-006) ----------------
 export class CreateLettersDto extends SignatureDto {
   @ApiPropertyOptional({ example: ['REG-OROMIA'] }) @IsOptional() @IsArray() @IsString({ each: true }) regionIds?: string[];
+  @ApiPropertyOptional({ example: 'QR-2026-0001' }) @IsOptional() @IsString() runId?: string;
 }
+
+export class SignLetterDto extends SignatureDto {}
 
 // ---------------- Procurement requests (REQ-1.4-010) ----------------
 export class CreateProcurementRequestDto extends SignatureDto {
@@ -113,9 +146,34 @@ export class CreateProcurementRequestDto extends SignatureDto {
   @ApiPropertyOptional() @IsOptional() @IsString() overrideReason?: string;
 }
 
-export const PO_STATUSES = ['RECEIVED', 'ACKNOWLEDGED', 'PROCESSING', 'CLARIFICATION_REQUESTED'];
+export const PO_STATUSES = [
+  'TRANSMITTED',
+  'SENT',
+  'RECEIVED',
+  'ACKNOWLEDGED',
+  'PROCESSING',
+  'CLARIFICATION_REQUESTED',
+  'TENDER_INITIATED',
+  'VESSEL_ALLOCATED'
+];
 
 export class ProcurementStatusDto {
   @ApiProperty({ enum: PO_STATUSES }) @IsIn(PO_STATUSES) status: string;
   @ApiPropertyOptional() @IsOptional() @IsString() note?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() tenderReference?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vesselName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() etaMojo?: string;
+}
+
+export class AcknowledgePoDto {
+  @ApiPropertyOptional({ example: 'EABC/ICB/2026/001' })
+  @IsOptional()
+  @IsString()
+  tenderReference?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  note?: string;
 }

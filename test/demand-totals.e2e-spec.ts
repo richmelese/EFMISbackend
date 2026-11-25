@@ -98,7 +98,7 @@ describe('Demand totals, reconciliation and drill-down (e2e)', () => {
   it('a deleted farmer’s approved request leaves the totals', async () => {
     expect((await review(farmer.deleted, { action: 'APPROVE', pin: DEMO_PIN })).status).toBe(200);
     const before = await chainTotals();
-    await ds.query(`UPDATE farmers SET approval_level = 'Pending Kebele Review' WHERE id = $1`, [farmer.deleted]);
+    await ds.query(`UPDATE demand_submissions SET status = 'SUBMITTED' WHERE farmer_id = $1`, [farmer.deleted]);
     expect((await api('delete', `/farmers/${farmer.deleted}`, 'DA').send({ reason: 'Registered twice' })).status).toBe(200);
     const after = await chainTotals();
     after.forEach((a, i) => expect({ qtl: a.qtl, farmers: a.farmers }).toEqual({ qtl: before[i].qtl - 4.4, farmers: before[i].farmers - 1 }));

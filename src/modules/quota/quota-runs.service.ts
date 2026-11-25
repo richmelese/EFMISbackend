@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { QuotaAdjustmentRequest, QuotaAllocation, QuotaRun } from './entities/quota.entities';
+import { QuotaAdjustmentRequest, QuotaAllocation, QuotaLetter, QuotaMeeting, QuotaRun } from './entities/quota.entities';
+import { DemandDocument } from '../national/entities/demand-document.entities';
+import { DemandTotal } from '../aggregation/entities/demand-total.entity';
+import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
 import { Region } from '../admin-units/entities/region.entity';
 import { RULES } from '../../common/constants/rules';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { fmtMT, nowStamp, round, shortId, stamp } from '../../common/utils/helpers';
-import { assertInScope, assertUnitVisible, unitVisible } from '../../common/utils/scope';
+import { assertInScope, assertUnitVisible, isNational, unitVisible } from '../../common/utils/scope';
 import { AuditService } from '../audit/audit.service';
 import { SignaturesService } from '../signatures/signatures.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -15,8 +18,8 @@ import { SettingsService } from '../settings/settings.service';
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { AggregationService } from '../aggregation/aggregation.service';
 import { CommentsService } from '../comments/comments.service';
-import { QuotaEngineService, QuotaWeights } from './quota-engine.service';
-import { AdjustmentDecisionDto, AppealDto, CreateAdjustmentRequestDto, CreateQuotaRunDto, UpdateQuotaWeightsDto } from './dto/quota.dto';
+import { QuotaEngineService, QuotaRegionInput, QuotaWeights } from './quota-engine.service';
+import { AdjustmentDecisionDto, AppealDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, UpdateQuotaWeightsDto } from './dto/quota.dto';
 
 const PENDING_REQUEST = ['SUBMITTED', 'UNDER_REVIEW', 'APPEALED'];
 
@@ -27,6 +30,10 @@ export class QuotaRunsService {
     @InjectRepository(QuotaRun) private readonly runs: Repository<QuotaRun>,
     @InjectRepository(QuotaAdjustmentRequest) private readonly requests: Repository<QuotaAdjustmentRequest>,
     @InjectRepository(Region) private readonly regions: Repository<Region>,
+    @InjectRepository(DemandTotal) private readonly demandTotals: Repository<DemandTotal>,
+    @InjectRepository(NsisSoilProfile) private readonly soilProfiles: Repository<NsisSoilProfile>,
+    @InjectRepository(DemandDocument) private readonly demandDocs: Repository<DemandDocument>,
+    @InjectRepository(QuotaMeeting) private readonly meetings: Repository<QuotaMeeting>,
     private readonly engine: QuotaEngineService,
     private readonly audit: AuditService,
     private readonly signatures: SignaturesService,
@@ -52,17 +59,66 @@ export class QuotaRunsService {
     });
   }
 
-  private async compute(w: QuotaWeights, total: number) {
-    const regions = await this.regions.find({ order: { sort: 'ASC' } });
-    return this.engine.compute(w, total, regions);
+  async buildRegionInputs(seasonCode?: string): Promise<QuotaRegionInput[]> {
+    const season = seasonCode || (await this.settings.currentSeason());
+    const regs = await this.regions.find({ order: { sort: 'ASC' } });
+    const totals = await this.demandTotals.find({
+      where: { seasonId: season, stage: 'REGION_APPROVED' }
+    });
+    const soils = await this.soilProfiles.find();
+    const soilMap = new Map<string, NsisSoilProfile>(soils.map(s => [s.regionId, s]));
+
+    return regs.map(r => {
+      const regTotals = totals.filter(t => t.unitId === r.id);
+      const allRow = regTotals.find(t => t.fertilizerType === 'ALL');
+      const realDemandMT = allRow ? round(Number(allRow.quintals) / 10, 2) : 0;
+      const isLiveDemand = realDemandMT > 0;
+      const historicalUptakeMt = isLiveDemand ? realDemandMT : (Number(r.historicalUptakeMt) || 50000);
+      const fallbackHistorical = !isLiveDemand;
+
+      let soilNeedIndex = Number(r.soilNeedIndex) || 1.0;
+      const prof = soilMap.get(r.id);
+      if (prof) {
+        const score = (Number(prof.nDeficiencyPct || 0) + Number(prof.pDeficiencyPct || 0) + Number(prof.acidicAreaPct || 0)) / 300;
+        soilNeedIndex = round(Math.min(1.3, Math.max(0.8, 1.0 + score * 0.4 - 0.2)), 2);
+      }
+
+      return {
+        id: r.id,
+        name: r.name,
+        code: r.code,
+        historicalUptakeMt,
+        soilNeedIndex,
+        creditArrearsEtb: Number(r.creditArrearsEtb) || 0,
+        quotaAllocationMt: Number(r.quotaAllocationMt) || 0,
+        isLiveDemand,
+        fallbackHistorical
+      };
+    });
   }
 
-  private async nationalTotal(): Promise<number> {
-    const s = await this.aggregation.nationalSummary();
-    return s.nationalTargetMT ?? s.grossNationalDemandMT;
+  private async compute(w: QuotaWeights, total: number, seasonCode?: string) {
+    const inputs = await this.buildRegionInputs(seasonCode);
+    return this.engine.compute(w, total, inputs);
   }
 
-  async provisional(q: Record<string, unknown>) {
+  private async nationalTotal(seasonCode?: string): Promise<number> {
+    const season = seasonCode || (await this.settings.currentSeason());
+    const doc = await this.demandDocs.findOne({
+      where: { season },
+      order: { version: 'DESC' }
+    });
+    if (doc?.content?.netImportRequirement?.totalNetImportMT) {
+      return Number(doc.content.netImportRequirement.totalNetImportMT);
+    }
+    if (doc?.content?.nationalDemand?.totalDemandMT) {
+      return Number(doc.content.nationalDemand.totalDemandMT);
+    }
+    const s = await this.aggregation.nationalSummary(season);
+    return s.grossNationalDemandMT || s.nationalTargetMT || 2350000;
+  }
+
+  async provisional(q: Record<string, unknown>, user?: AuthUser) {
     const saved = await this.getWeights();
     const pick = (key: keyof QuotaWeights) => {
       const raw = q[key];
@@ -73,8 +129,55 @@ export class QuotaRunsService {
       return v;
     };
     const w: QuotaWeights = { historical: pick('historical'), soilIndex: pick('soilIndex'), arrearsPenalty: pick('arrearsPenalty') };
-    const total = Number(q.totalMT) || (await this.nationalTotal());
-    return this.compute(w, total);
+    const season = (typeof q.season === 'string' && q.season) ? q.season : (await this.settings.currentSeason());
+    const total = Number(q.totalMT) || (await this.nationalTotal(season));
+    const result = await this.compute(w, total, season);
+
+    if (user && !isNational(user)) {
+      const scoped = result.regions.filter(r => unitVisible(user, { regionId: r.regionId }));
+      return { ...result, regions: scoped };
+    }
+    return result;
+  }
+
+  async simulateRun(dto: CreateQuotaRunDto, user: AuthUser) {
+    const w: QuotaWeights = dto.weights
+      ? { historical: dto.weights.historical, soilIndex: dto.weights.soilIndex, arrearsPenalty: dto.weights.arrearsPenalty }
+      : await this.getWeights();
+    this.engine.validateWeights(w);
+    const season = dto.season || (await this.settings.currentSeason());
+    const total = dto.totalMT || (await this.nationalTotal(season));
+    const result = await this.compute(w, total, season);
+
+    const baseline = await this.runs.findOne({
+      where: { season, status: 'PUBLISHED' },
+      order: { createdAt: 'DESC' }
+    });
+
+    const baselineRegions = (baseline?.results?.regions as any[]) || [];
+    const varianceVsBaseline = result.regions.map(r => {
+      const b = baselineRegions.find((x: any) => x.regionId === r.regionId);
+      const baseMT = b ? Number(b.provisionalQuotaMT) : 0;
+      const deltaMT = r.provisionalQuotaMT - baseMT;
+      const deltaPct = baseMT > 0 ? round((deltaMT / baseMT) * 100, 2) : 0;
+      return {
+        regionId: r.regionId,
+        regionName: r.regionName,
+        simulatedMT: r.provisionalQuotaMT,
+        baselineMT: baseMT,
+        deltaMT,
+        deltaPct
+      };
+    });
+
+    return {
+      simulated: true,
+      label: dto.label || 'Scenario Simulation',
+      season,
+      baselineRunId: baseline?.id || null,
+      varianceVsBaseline,
+      ...result
+    };
   }
 
   async regionTable(user: AuthUser) {
@@ -101,10 +204,10 @@ export class QuotaRunsService {
     const w: QuotaWeights = dto.weights
       ? { historical: dto.weights.historical, soilIndex: dto.weights.soilIndex, arrearsPenalty: dto.weights.arrearsPenalty }
       : await this.getWeights();
-    const total = dto.totalMT || (await this.nationalTotal());
-    const result = await this.compute(w, total);
+    const season = dto.season || (await this.settings.currentSeason());
+    const total = dto.totalMT || (await this.nationalTotal(season));
+    const result = await this.compute(w, total, season);
     const scenario = dto.scenario ?? false;
-    const season = await this.settings.currentSeason();
     const id = shortId('QRUN');
     const run = await this.ds.transaction(async m => {
       const saved = await m.getRepository(QuotaRun).save(m.getRepository(QuotaRun).create({
@@ -128,20 +231,56 @@ export class QuotaRunsService {
     return this.runToFrontend(r);
   }
 
-  async compareRuns(idsParam: string | undefined) {
-    const ids = String(idsParam || '').split(',').filter(Boolean);
-    if (ids.length < 2) throw Errors.badRequest('Provide ?ids=RUN1,RUN2');
+  async compareRuns(query: { ids?: string; runA?: string; runB?: string } | string | undefined) {
+    let ids: string[] = [];
+    if (typeof query === 'string') {
+      ids = query.split(',').map(s => s.trim()).filter(Boolean);
+    } else if (query?.runA && query?.runB) {
+      ids = [query.runA, query.runB];
+    } else if (query?.ids) {
+      ids = String(query.ids).split(',').map(s => s.trim()).filter(Boolean);
+    }
+    if (ids.length < 2) throw Errors.badRequest('Provide ?ids=RUN1,RUN2 or ?runA=RUN1&runB=RUN2');
+
     const runs: ReturnType<QuotaRunsService['runToFrontend']>[] = [];
     for (const id of ids) {
       const r = await this.runs.findOneBy({ id });
       if (!r) throw Errors.notFound(`Quota run ${id}`);
       runs.push(this.runToFrontend(r));
     }
-    const regions = (runs[0].results.regions as any[]).map(r => ({
-      regionId: r.regionId, regionName: r.regionName,
-      quotas: runs.map(run => ({ runId: run.id, weights: run.weights, quotaMT: (run.results.regions as any[]).find(x => x.regionId === r.regionId)?.provisionalQuotaMT }))
-    }));
-    return { runs: runs.map(r => ({ id: r.id, label: r.label, weights: r.weights, status: r.status })), regions };
+
+    const firstRunRegions = (runs[0].results?.regions as any[]) || [];
+    const deltaMatrix = firstRunRegions.map(r => {
+      const quotas = runs.map(run => {
+        const match = (run.results?.regions as any[])?.find((x: any) => x.regionId === r.regionId);
+        return {
+          runId: run.id,
+          label: run.label || run.id,
+          quotaMT: match?.provisionalQuotaMT ?? 0,
+          npsbMT: match?.npsbMT ?? 0,
+          ureaMT: match?.ureaMT ?? 0,
+          sharePercent: match?.sharePercent ?? 0
+        };
+      });
+      const qA = quotas[0]?.quotaMT ?? 0;
+      const qB = quotas[1]?.quotaMT ?? 0;
+      const deltaMT = qB - qA;
+      const deltaPct = qA > 0 ? round((deltaMT / qA) * 100, 2) : 0;
+
+      return {
+        regionId: r.regionId,
+        regionName: r.regionName,
+        quotas,
+        deltaMT,
+        deltaPct
+      };
+    });
+
+    return {
+      runs: runs.map(r => ({ id: r.id, label: r.label, season: r.season, weights: r.weights, status: r.status, nationalTotalMT: r.nationalTotalMT })),
+      deltaMatrix,
+      regions: deltaMatrix
+    };
   }
 
   async publishRun(user: AuthUser, id: string, cred: { pin?: string; password?: string }, ctx: RequestContext) {
@@ -302,6 +441,28 @@ export class QuotaRunsService {
             npsbMt: l.npsbMt + dN, ureaMt: l.ureaMt + dU, otherMt: l.otherMt + (delta - dN - dU), version: l.version + 1
           });
         }
+        const letters = await m.getRepository(QuotaLetter).findBy({ regionId: r.regionId });
+        for (const letter of letters) {
+          if (letter.content) {
+            const c: any = { ...letter.content };
+            const baseMT = Number(c.totalAllocatedMT ?? c.totalQuota?.totalMT ?? (region?.quotaAllocationMt || 0));
+            const newTotal = baseMT + delta;
+            const newNpsb = Math.round(newTotal * RULES.productSplit.NPSB);
+            const newUrea = Math.round(newTotal * RULES.productSplit.UREA);
+            const newOther = Math.max(0, newTotal - newNpsb - newUrea);
+            const nw1 = Math.round(newTotal * 0.40);
+            const nw2 = Math.round(newTotal * 0.35);
+            const nw3 = Math.max(0, newTotal - nw1 - nw2);
+
+            c.totalQuota = { totalMT: newTotal, NPSB: newNpsb, UREA: newUrea, OTHER: newOther };
+            c.totalAllocatedMT = newTotal;
+            c.fertilizerBreakdown = { NPSB: newNpsb, UREA: newUrea, OTHER: newOther };
+            c.deliveryWindows = { window1BasalMT: nw1, window2MainMT: nw2, window3LateMT: nw3 };
+            c.deliverySchedule = { window1MT: nw1, window2MT: nw2, window3MT: nw3 };
+
+            await m.getRepository(QuotaLetter).update({ id: letter.id }, { content: c });
+          }
+        }
       }
       await this.audit.record(user, appeal ? 'QUOTA_APPEAL_DECIDED' : 'QUOTA_ADJUSTMENT_DECIDED', r.id, { decision: status, approvedMT, comments, signatureId: signature.id }, ctx, m);
       await this.notifications.notify({
@@ -310,5 +471,113 @@ export class QuotaRunsService {
       }, m);
     });
     return this.reload(r.id);
+  }
+
+  async createMeeting(user: AuthUser, dto: CreateQuotaMeetingDto, ctx: RequestContext) {
+    const id = shortId('QM');
+    const meeting = await this.ds.transaction(async m => {
+      const saved = await m.getRepository(QuotaMeeting).save(
+        m.getRepository(QuotaMeeting).create({
+          id,
+          season: dto.season,
+          title: dto.title,
+          agenda: dto.agenda,
+          status: 'SCHEDULED',
+          scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : new Date(),
+          attendees: [{ name: user.name, role: user.role, regionId: user.regionId || undefined, joinedAt: nowStamp() }],
+          agreedAdjustments: [],
+          createdBy: user.name
+        })
+      );
+      await this.audit.record(user, 'QUOTA_MEETING_SCHEDULED', id, { title: dto.title, season: dto.season }, ctx, m);
+      return saved;
+    });
+    return meeting;
+  }
+
+  async listMeetings(user: AuthUser, season?: string) {
+    const qb = this.meetings.createQueryBuilder('m').orderBy('m.createdAt', 'DESC');
+    if (season) qb.where('m.season = :season', { season });
+    return qb.getMany();
+  }
+
+  async getMeeting(user: AuthUser, id: string) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+    return m;
+  }
+
+  async joinMeeting(user: AuthUser, id: string) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+    const existing = (m.attendees || []).some(a => a.name === user.name && a.role === user.role);
+    if (!existing) {
+      const attendees = [...(m.attendees || []), { name: user.name, role: user.role, regionId: user.regionId || undefined, joinedAt: nowStamp() }];
+      const status = m.status === 'SCHEDULED' ? 'IN_SESSION' : m.status;
+      await this.meetings.update({ id }, { attendees, status });
+      m.attendees = attendees;
+      m.status = status;
+    }
+    return m;
+  }
+
+  async generateMeetingMinutes(user: AuthUser, id: string) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+
+    const attendeesText = (m.attendees || []).map(a => ` - ${a.name} (${a.role}${a.regionId ? ', ' + a.regionId : ''})`).join('\n') || ' - None recorded';
+    const adjustmentsText = (m.agreedAdjustments || []).map(adj => ` - ${adj.regionId}: ${fmtMT(adj.agreedMT)} (${adj.note})`).join('\n') || ' - No adjustments recorded';
+
+    const text = [
+      'FEDERAL DEMOCRATIC REPUBLIC OF ETHIOPIA',
+      'MINISTRY OF AGRICULTURE',
+      'VIRTUAL QUOTA ALLOCATION & NEGOTIATION MINUTES',
+      `Reference: ${m.id} | Season: ${m.season} | Date: ${stamp(m.scheduledAt || m.createdAt)}`,
+      '',
+      `Title: ${m.title}`,
+      `Agenda: ${m.agenda}`,
+      `Status: ${m.status}`,
+      '',
+      'ROLL CALL & ATTENDEES:',
+      attendeesText,
+      '',
+      'AGREED ADJUSTMENTS & RESOLUTIONS:',
+      adjustmentsText,
+      '',
+      'STATUTORY MANDATE:',
+      'All quota determinations recorded in these minutes are issued under statutory authority of Proclamation No. 1078/2018.',
+      `Generated by: ${user.name} on ${nowStamp()}`
+    ].join('\n');
+
+    return {
+      meetingId: m.id,
+      season: m.season,
+      title: m.title,
+      minutesText: text,
+      attendeesCount: (m.attendees || []).length,
+      agreedAdjustmentsCount: (m.agreedAdjustments || []).length
+    };
+  }
+
+  async concludeMeeting(user: AuthUser, id: string, dto: ConcludeQuotaMeetingDto, ctx: RequestContext) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound('Quota meeting');
+    if (m.status === 'CONCLUDED') throw Errors.conflict('Meeting already concluded');
+
+    const minutesRes = await this.generateMeetingMinutes(user, id);
+    const minutes = dto.minutes || minutesRes.minutesText;
+    const agreedAdjustments = dto.agreedAdjustments || m.agreedAdjustments || [];
+
+    await this.ds.transaction(async em => {
+      await em.getRepository(QuotaMeeting).update({ id }, {
+        status: 'CONCLUDED',
+        concludedAt: new Date(),
+        minutes,
+        agreedAdjustments
+      });
+      await this.audit.record(user, 'QUOTA_MEETING_CONCLUDED', id, { agreedAdjustmentsCount: agreedAdjustments.length }, ctx, em);
+    });
+
+    return (await this.meetings.findOneBy({ id }))!;
   }
 }

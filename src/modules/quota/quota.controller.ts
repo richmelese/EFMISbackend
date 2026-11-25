@@ -9,8 +9,8 @@ import { QuotaRunsService } from './quota-runs.service';
 import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
 import {
-  AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
-  CreateLettersDto, CreateProcurementRequestDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, UpdateQuotaWeightsDto
+  AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
+  CreateLettersDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
 @ApiTags('Quota Allocation (REQ-1.4)')
@@ -42,8 +42,16 @@ export class QuotaController {
   @ApiOperation({ summary: 'Live provisional quota preview (EFMIS-QA-1.0) with factor breakdown per region' })
   @ApiQuery({ name: 'historical', required: false }) @ApiQuery({ name: 'soilIndex', required: false })
   @ApiQuery({ name: 'arrearsPenalty', required: false }) @ApiQuery({ name: 'totalMT', required: false })
-  provisional(@Query() q: Record<string, unknown>) {
-    return this.runs.provisional(q);
+  @ApiQuery({ name: 'season', required: false })
+  provisional(@Query() q: Record<string, unknown>, @CurrentUser() user: AuthUser) {
+    return this.runs.provisional(q, user);
+  }
+
+  @Post('runs/simulate')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Ephemeral simulation of provisional quota runs without persisting (REQ-1.4-001/003)' })
+  simulateRun(@Body() dto: CreateQuotaRunDto, @CurrentUser() user: AuthUser) {
+    return this.runs.simulateRun(dto, user);
   }
 
   @Get('regions')
@@ -69,9 +77,12 @@ export class QuotaController {
 
   @Get('runs/compare')
   @RequirePermissions('quota:read')
-  @ApiOperation({ summary: 'Compare runs side by side (?ids=RUN1,RUN2)' })
-  compareRuns(@Query('ids') ids?: string) {
-    return this.runs.compareRuns(ids);
+  @ApiOperation({ summary: 'Compare runs side by side (?ids=RUN1,RUN2 or ?runA=...&runB=...)' })
+  @ApiQuery({ name: 'ids', required: false })
+  @ApiQuery({ name: 'runA', required: false })
+  @ApiQuery({ name: 'runB', required: false })
+  compareRuns(@Query('ids') ids?: string, @Query('runA') runA?: string, @Query('runB') runB?: string) {
+    return this.runs.compareRuns({ ids, runA, runB });
   }
 
   @Get('runs/:id')
@@ -140,6 +151,50 @@ export class QuotaController {
   @ApiOperation({ summary: 'Final & binding appeal decision (e-signed)' })
   appealDecision(@Param('id') id: string, @Body() dto: AdjustmentDecisionDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.runs.appealDecision(user, id, dto, ctx);
+  }
+
+  @Post('meetings')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Schedule a virtual quota allocation meeting (REQ-1.4-003)' })
+  createMeeting(@Body() dto: CreateQuotaMeetingDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.runs.createMeeting(user, dto, ctx);
+  }
+
+  @Get('meetings')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'List virtual quota allocation meetings' })
+  listMeetings(@CurrentUser() user: AuthUser, @Query('season') season?: string) {
+    return this.runs.listMeetings(user, season);
+  }
+
+  @Get('meetings/:id')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Virtual quota allocation meeting details' })
+  getMeeting(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.runs.getMeeting(user, id);
+  }
+
+  @Post('meetings/:id/join')
+  @HttpCode(200)
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Join virtual quota allocation meeting' })
+  joinMeeting(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.runs.joinMeeting(user, id);
+  }
+
+  @Get('meetings/:id/minutes')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Auto-generate structured meeting minutes (REQ-1.4-003)' })
+  meetingMinutes(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.runs.generateMeetingMinutes(user, id);
+  }
+
+  @Post('meetings/:id/conclude')
+  @HttpCode(200)
+  @RequirePermissions('quota:decide')
+  @ApiOperation({ summary: 'Conclude virtual quota allocation meeting with agreed adjustments and minutes' })
+  concludeMeeting(@Param('id') id: string, @Body() dto: ConcludeQuotaMeetingDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.runs.concludeMeeting(user, id, dto, ctx);
   }
 
   @Get('allocations')
@@ -243,6 +298,14 @@ export class QuotaController {
     return this.letters.createLetters(user, dto, ctx);
   }
 
+  @Post('letters/:id/sign')
+  @HttpCode(200)
+  @RequirePermissions('quota:letter')
+  @ApiOperation({ summary: 'Digitally sign a quota letter under Proclamation No. 1078/2018' })
+  signLetter(@Param('id') id: string, @Body() dto: SignatureDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.letters.signLetter(user, id, dto, ctx);
+  }
+
   @Get('letters')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Quota letters' })
@@ -263,6 +326,16 @@ export class QuotaController {
   async printLetter(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
     const html = await this.letters.printLetter(user, id);
     res.type('html').send(html);
+  }
+
+  @Get('letters/:id/pdf')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Download official PDF with letterhead and digital signature seal' })
+  async exportPdf(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const file = await this.letters.exportPdf(user, id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${file.filename}"`);
+    res.send(file.buffer);
   }
 
   @Post('letters/:id/acknowledge')
@@ -292,6 +365,14 @@ export class QuotaController {
   @ApiOperation({ summary: 'Procurement request detail' })
   getPo(@Param('id') id: string) {
     return this.letters.getProcurementRequest(id);
+  }
+
+  @Post('procurement-requests/:id/acknowledge')
+  @HttpCode(200)
+  @RequirePermissions('po:acknowledge')
+  @ApiOperation({ summary: 'EABC acknowledges PO and logs initial tender reference (REQ-1.4-010)' })
+  acknowledgePo(@Param('id') id: string, @Body() dto: AcknowledgePoDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.letters.acknowledgeProcurementRequest(user, id, dto, ctx);
   }
 
   @Post('procurement-requests/:id/status')

@@ -382,7 +382,6 @@ export class KebeleReviewService {
         sub.totalApprovedQtl = null;
         sub.notes = sub.notes ? `${sub.notes}\n[Reopened]: ${comments}` : `[Reopened]: ${comments}`;
         await m.getRepository(DemandSubmission).save(sub);
-        if (sub.season?.isCurrent) await m.getRepository(Farmer).update({ id: sub.farmerId }, { approvalLevel: 'Pending Kebele Review' });
         await m
           .getRepository(FarmerDemand)
           .update({ farmerId: sub.farmerId }, { approvedQtl: null, reviewComment: null, status: 'PENDING_REVIEW' });
@@ -735,9 +734,7 @@ export class KebeleReviewService {
   }
 
   private async setFarmerLevel(sub: DemandSubmission, action: ReviewAction, m: EntityManager): Promise<void> {
-    const season = sub.season ?? (await m.getRepository(Season).findOne({ where: { id: sub.seasonId } }));
-    if (!season?.isCurrent) return;
-    await m.getRepository(Farmer).update({ id: sub.farmerId }, { approvalLevel: FARMER_LEVEL_AFTER[action] });
+    // Legacy approval_level column dropped in Stage D; status is maintained on DemandSubmission.
   }
 
   private async toResponse(sub: DemandSubmission): Promise<DemandSubmissionResponseDto> {

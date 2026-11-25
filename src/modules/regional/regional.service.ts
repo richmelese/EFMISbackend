@@ -156,9 +156,10 @@ export class RegionalService {
     }
 
     // 3. Accuracy: check for pending kebele farmer submissions
-    const pendingFarmers = await this.farmers.count({
-      where: { regionId, deleted: false, approvalLevel: 'Pending Kebele Review' }
-    });
+    const pendingFarmers = await this.farmers.createQueryBuilder('f')
+      .where('f.regionId = :regionId AND f.deleted = false', { regionId })
+      .andWhere("EXISTS (SELECT 1 FROM demand_submissions ds JOIN seasons s ON s.id = ds.season_id AND s.is_current WHERE ds.farmer_id = f.id AND ds.status = 'SUBMITTED')")
+      .getCount();
     if (pendingFarmers > 0) {
       issues.push({
         severity: 'WARNING',
