@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, UploadedFile, UseInterceptors, Version } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UploadedFile, UseInterceptors, Version } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -67,7 +67,7 @@ export class AdminUnitsController {
       type: 'object',
       required: ['file'],
       properties: {
-        file: { type: 'string', format: 'binary', description: 'CSV: type,name,parent[,id,code,name_am,name_om,sort] (UNION, PC, CITY_ADMIN, SPECIAL_WOREDA)' },
+        file: { type: 'string', format: 'binary', description: 'CSV: type,name,parent[,id,code,name_am,name_om,sort] (REGION, UNION, PC, CITY_ADMIN, SPECIAL_WOREDA)' },
         dryRun: { type: 'string', enum: ['true', 'false'], default: 'true' }
       }
     }
@@ -109,6 +109,16 @@ export class AdminUnitsController {
   @ApiOkResponse({ type: AdminUnitDto })
   deactivate(@Param('id') id: string, @Body() dto: DeactivateAdminUnitDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<AdminUnitDto> {
     return this.management.deactivate(user, id, dto.reason, ctx);
+  }
+
+  @Version('1')
+  @Delete(':id')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: 'Permanently delete a deactivated unit and everything beneath it (refused while users or records reference any of them; audited)' })
+  @ApiOkResponse({ schema: { type: 'object', properties: { id: { type: 'string' }, deleted: { type: 'boolean' } } } })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<{ id: string; deleted: true }> {
+    return this.management.remove(user, id, ctx);
   }
 
   @Version('1')

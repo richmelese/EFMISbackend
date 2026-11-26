@@ -32,7 +32,7 @@ const UNIT_ID_RULE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
 /** Types created by hand; COUNTRY is the fixed root. */
 export const CREATABLE_UNIT_TYPES = ADMIN_UNIT_TYPES.filter(t => t !== 'COUNTRY');
 /** Types accepted by the CSV import (the cooperative and special administrative levels, REQ-1.7-001). */
-export const IMPORTABLE_UNIT_TYPES = ['UNION', 'PC', 'CITY_ADMIN', 'SPECIAL_WOREDA'] as const;
+export const IMPORTABLE_UNIT_TYPES = ['REGION', 'ZONE', 'WOREDA', 'KEBELE', 'UNION', 'PC', 'CITY_ADMIN', 'SPECIAL_WOREDA'] as const;
 
 export class CreateAdminUnitDto {
   @ApiProperty({ enum: CREATABLE_UNIT_TYPES }) @IsIn(CREATABLE_UNIT_TYPES) type: AdminUnitType;

@@ -8,26 +8,13 @@ interface Runner {
 
 export const BOUNDARY_SOURCE = 'OCHA COD-AB Ethiopia (post-2023), simplified ~200 m';
 
-/** Regions that did not exist yet: the 2023 map has 14 regions + 2 chartered cities. */
-const NEW_REGIONS: Array<{ id: string; name: string; code: string; pcodes: string[] }> = [
-  { id: 'REG-AFAR', name: 'Afar Region', code: 'AF', pcodes: ['ET02'] },
-  { id: 'REG-BENISHANGUL', name: 'Benishangul-Gumuz Region', code: 'BG', pcodes: ['ET06'] },
-  { id: 'REG-GAMBELA', name: 'Gambela Region', code: 'GA', pcodes: ['ET12'] },
-  { id: 'REG-HARARI', name: 'Harari Region', code: 'HA', pcodes: ['ET13'] },
-  { id: 'REG-ADDIS', name: 'Addis Ababa (Chartered City)', code: 'AA', pcodes: ['ET14'] },
-  { id: 'REG-DIREDAWA', name: 'Dire Dawa (Chartered City)', code: 'DD', pcodes: ['ET15'] },
-  { id: 'REG-CENTRAL', name: 'Central Ethiopia Region', code: 'CE', pcodes: ['ET07'] },
-  { id: 'REG-SOUTHWEST', name: 'South West Ethiopia Peoples Region', code: 'SWE', pcodes: ['ET11'] }
-];
+/** Regions added on top of the seed. None for now: only Amhara and Oromia are live. */
+const NEW_REGIONS: Array<{ id: string; name: string; code: string; pcodes: string[] }> = [];
 
-/** Which boundary feature outlines each region (REG-SOUTH is the South Ethiopia region). */
+/** Which boundary feature outlines each region. */
 const BOUNDARY_PCODES: Record<string, string[]> = {
   'REG-OROMIA': ['ET04'],
   'REG-AMHARA': ['ET03'],
-  'REG-TIGRAY': ['ET01'],
-  'REG-SOMALI': ['ET05'],
-  'REG-SIDAMA': ['ET16'],
-  'REG-SOUTH': ['ET08'],
   ...Object.fromEntries(NEW_REGIONS.map(r => [r.id, r.pcodes]))
 };
 

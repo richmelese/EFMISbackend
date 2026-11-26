@@ -201,30 +201,115 @@ export class UnitManagementService {
       if (u.id === actor.adminUnitId)
         throw Errors.unprocessable("You cannot deactivate your own unit");
       if (!u.active) return u;
-      const [{ children, users }] = await m.query(
-        `SELECT (SELECT COUNT(*)::int FROM admin_units c WHERE c.path <@ CAST($1 AS ltree) AND c.id <> $2 AND c.active) AS children,
-                (SELECT COUNT(*)::int FROM users x JOIN admin_units xu ON xu.id = x.admin_unit_id WHERE x.active AND xu.path <@ CAST($1 AS ltree)) AS users`,
-        [u.path, u.id],
+      const [{ users }] = await m.query(
+        `SELECT COUNT(*)::int AS users FROM users x JOIN admin_units xu ON xu.id = x.admin_unit_id
+          WHERE x.active AND xu.path <@ CAST($1 AS ltree)`,
+        [u.path],
       );
-      if (children || users) {
+      if (users) {
         throw Errors.conflict(
-          `Deactivate or move what is inside ${u.name} first`,
-          { activeChildUnits: children, activeUsers: users },
+          `${u.name} still has ${users} active user(s) inside it; deactivate or move them first`,
+          { activeUsers: users },
         );
       }
+      // Cascade: every active unit below this one is deactivated with it.
+      const cascaded: Array<{ id: string }> = await m.query(
+        `UPDATE admin_units SET active = false, updated_at = now()
+          WHERE path <@ CAST($1 AS ltree) AND id <> $2 AND active RETURNING id`,
+        [u.path, u.id],
+      );
       u.active = false;
       await m.getRepository(AdminUnit).save(u);
       await this.audit.record(
         actor,
         "UNIT_DEACTIVATED",
         id,
-        { reason, old: { active: true }, new: { active: false } },
+        {
+          reason,
+          old: { active: true },
+          new: { active: false },
+          cascadedUnits: cascaded.length,
+        },
         { ...ctx, unitId: id },
         m,
       );
       return u;
     });
     return this.units.toDto(unit);
+  }
+
+  /**
+   * Permanently delete a deactivated unit together with every unit beneath it. Refused while any
+   * user is assigned inside or any record still points at one of the units; deactivate instead.
+   */
+  async remove(
+    actor: AuthUser,
+    id: string,
+    ctx: RequestContext,
+  ): Promise<{ id: string; deleted: true }> {
+    const removed = await this.ds.transaction(async (m) => {
+      const u = await this.lock(m, id);
+      await this.assertManageable(actor, u, m);
+      if (u.type === "COUNTRY")
+        throw Errors.unprocessable("The country cannot be deleted");
+      if (u.id === actor.adminUnitId)
+        throw Errors.unprocessable("You cannot delete your own unit");
+      if (u.active)
+        throw Errors.unprocessable(
+          `Deactivate ${u.name} first, then delete it`,
+        );
+      // The unit and everything beneath it, deepest first so children go before parents.
+      const subtree: Array<{ id: string; type: AdminUnitType }> = await m.query(
+        `SELECT id, type FROM admin_units WHERE path <@ CAST($1 AS ltree)
+          ORDER BY nlevel(path) DESC, id FOR UPDATE`,
+        [u.path],
+      );
+      const ids = subtree.map((r) => r.id);
+      const [{ users }] = await m.query(
+        `SELECT COUNT(*)::int AS users FROM users WHERE admin_unit_id = ANY($1)`,
+        [ids],
+      );
+      if (users)
+        throw Errors.conflict(
+          `${users} user(s) are assigned inside ${u.name}; move or delete them first`,
+          { users },
+        );
+      const referencedBy = await this.chainReferences(m, ids);
+      if (referencedBy.length)
+        throw Errors.conflict(
+          `${u.name} or a unit inside it is referenced by existing records and cannot be deleted; keep it deactivated`,
+          { referencedBy },
+        );
+      const snapshot = { ...this.units.toDto(u), deletedUnits: ids.length };
+      await m.query("SAVEPOINT unit_delete");
+      try {
+        for (const s of subtree) {
+          await m.query(`DELETE FROM admin_unit_boundaries WHERE unit_id = $1`, [s.id]);
+          const legacy = LEGACY[s.type];
+          if (legacy) await m.query(`DELETE FROM ${legacy.table} WHERE id = $1`, [s.id]);
+          await m.query(`DELETE FROM admin_units WHERE id = $1`, [s.id]);
+        }
+        await m.query("RELEASE SAVEPOINT unit_delete");
+      } catch (e) {
+        await m.query("ROLLBACK TO SAVEPOINT unit_delete");
+        if ((e as { code?: string }).code === "23503")
+          throw Errors.conflict(
+            `${u.name} is still referenced by other records and cannot be deleted; keep it deactivated`,
+          );
+        throw e;
+      }
+      await this.audit.record(
+        actor,
+        "UNIT_DELETED",
+        id,
+        { old: snapshot },
+        { ...ctx, unitId: u.parentId ?? undefined },
+        m,
+      );
+      return { id, deleted: true as const };
+    });
+    this.units.invalidate();
+    return removed;
   }
 
   async reactivate(

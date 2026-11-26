@@ -115,12 +115,13 @@ describe('Admin units & users at every level (e2e)', () => {
   });
 
   describe('deactivate', () => {
-    it('refuses a unit with active children or users, then works bottom-up', async () => {
-      expect((await api('post', '/v1/admin-units/UNI-ADU/deactivate').send({ reason: 'Merged' })).body.error.details).toEqual({ activeChildUnits: 1, activeUsers: 0 });
-      expect((await api('post', '/v1/admin-units/WOR-OR-LUME/deactivate').send({ reason: 'Test' })).status).toBe(409);
+    it('deactivates a unit together with everything inside it', async () => {
       expect((await api('post', '/v1/admin-units/PC-WONJI/deactivate').send({ reason: 'Closed' })).body.active).toBe(false);
       expect((await api('post', '/v1/admin-units', admin).send({ type: 'PC', parentId: 'PC-WONJI', name: 'x' })).status).toBe(422);
       expect((await api('post', '/v1/admin-units/PC-WONJI/reactivate')).body.active).toBe(true);
+      expect((await api('post', '/v1/admin-units/UNI-ADU/deactivate').send({ reason: 'Merged' })).body.active).toBe(false);
+      expect((await api('get', '/v1/admin-units/PC-WONJI')).body.active).toBe(false);
+      expect((await api('post', '/v1/admin-units/UNI-ADU/reactivate')).body.active).toBe(true);
     });
   });
 
