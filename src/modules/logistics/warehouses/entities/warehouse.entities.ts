@@ -12,6 +12,8 @@ export class Warehouse {
   @Column({ type: 'double precision', nullable: true }) longitude: number | null;
   @Column(QTY()) capacityMt: number;
   @Column({ type: 'varchar', length: 40, nullable: true }) regionId: string | null;
+  @Index('idx_warehouses_admin_unit_id')
+  @Column({ type: 'varchar', length: 40, nullable: true }) adminUnitId: string | null;
   @Column({ type: 'varchar', length: 12, default: 'ACTIVE' }) status: string;
   @Column({ type: 'int', default: 0 }) sort: number;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;

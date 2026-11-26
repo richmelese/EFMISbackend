@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, VERSION_NEUTRAL } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, MessageEvent, Param, Post, Query, Req, Res, Sse, VERSION_NEUTRAL } from '@nestjs/common';
+import { Observable } from 'rxjs';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { IsIn, IsNumber, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
@@ -134,6 +135,13 @@ export class AlertsController {
       comments: comments.map(c => ({ author: c.author, text: c.text, at: c.createdAt })),
       history: await this.audit.list({ target: a.id })
     };
+  }
+
+  @Sse('stream')
+  @RequirePermissions('alerts:read')
+  @ApiOperation({ summary: 'Real-time Server-Sent Events (SSE) stream of newly raised alerts (≤1 min)' })
+  stream(@CurrentUser() user: AuthUser): Observable<MessageEvent> {
+    return this.alerts.observe(user);
   }
 
   @Post()

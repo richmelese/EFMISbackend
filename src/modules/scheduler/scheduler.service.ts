@@ -6,6 +6,7 @@ import { In, Repository } from 'typeorm';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { DemandDocument, DocumentSignature } from '../national/entities/demand-document.entities';
 import { PurchaseOrder, QuotaAllocation, QuotaLetter } from '../quota/entities/quota.entities';
+import { IntegrationSyncState } from '../integrations/entities/integration.entities';
 import { daysSince, nowStamp, parseStamp, stamp } from '../../common/utils/helpers';
 import { AlertsService } from '../alerts/alerts.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -29,6 +30,7 @@ export interface SchedulerSummary {
   storageRetentionApplied: number;
   allocationReminders: number;
   allocationEscalations: number;
+  staleFeeds: number;
 }
 
 const age = (d: Date | string) => daysSince(typeof d === 'string' ? parseStamp(d) : d);
@@ -46,6 +48,7 @@ export class SchedulerService {
     @InjectRepository(QuotaLetter) private readonly letters: Repository<QuotaLetter>,
     @InjectRepository(PurchaseOrder) private readonly purchaseOrders: Repository<PurchaseOrder>,
     @InjectRepository(QuotaAllocation) private readonly quotaAllocations: Repository<QuotaAllocation>,
+    @InjectRepository(IntegrationSyncState) private readonly integrationFeeds: Repository<IntegrationSyncState>,
     private readonly alerts: AlertsService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
@@ -76,7 +79,7 @@ export class SchedulerService {
   }
 
   private async execute(): Promise<SchedulerSummary> {
-    const summary: SchedulerSummary = { kebeleEscalations: 0, reminders: 0, signatureEscalations: 0, letterReminders: 0, poEscalations: 0, slaEscalations: 0, unsnoozed: 0, workflowReminders: 0, workflowEscalations: 0, outboxAckOverdue: 0, storageRetentionApplied: 0, allocationReminders: 0, allocationEscalations: 0 };
+    const summary: SchedulerSummary = { kebeleEscalations: 0, reminders: 0, signatureEscalations: 0, letterReminders: 0, poEscalations: 0, slaEscalations: 0, unsnoozed: 0, workflowReminders: 0, workflowEscalations: 0, outboxAckOverdue: 0, storageRetentionApplied: 0, allocationReminders: 0, allocationEscalations: 0, staleFeeds: 0 };
     const escalationDays = Number(await this.settings.get('kebeleEscalationDays', this.config.get<number>('kebeleEscalationDays') ?? 7)) || 7;
     const today = nowStamp().slice(0, 10);
     const lastRun = await this.settings.get<any>('schedulerLastRun', null);
@@ -210,6 +213,29 @@ export class SchedulerService {
         });
         await this.quotaAllocations.update({ id: qa.id }, { escalatedAt: now });
         summary.allocationEscalations++;
+      }
+    }
+
+    // Phase 10: Integration feed staleness checks (REQ-INT-001..008)
+    for (const feed of await this.integrationFeeds.find()) {
+      if (!feed.lastSyncedAt) continue;
+      const ageMin = (now.getTime() - new Date(feed.lastSyncedAt).getTime()) / 60000;
+      if (ageMin > feed.slaMinutes) {
+        if (feed.status !== 'STALE') {
+          await this.integrationFeeds.update({ feedKey: feed.feedKey }, { status: 'STALE' });
+        }
+        await this.alerts.raise({
+          severity: 'HIGH_ORANGE',
+          title: `Integration feed stale: ${feed.label}`,
+          category: 'Integration',
+          trigger: `Last synced ${Math.round(ageMin)} min ago (SLA ${feed.slaMinutes} min)`,
+          affectedArea: 'External Integrations',
+          actionRequired: 'Check external adapter connectivity or trigger manual feed sync',
+          sourceType: 'INTEGRATION',
+          sourceId: feed.feedKey,
+          dedupeKey: `STALE-FEED-${feed.feedKey}-${today}`
+        });
+        summary.staleFeeds++;
       }
     }
 

@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Public } from '../../common/decorators';
 import { AuthUser } from '../../common/types/auth-user';
 import { DashboardService } from './dashboard.service';
 import { CopilotAskDto } from './dto/copilot.dto';
+import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 
 @ApiTags('Dashboards (REQ-1.6-001)')
 @ApiBearerAuth()
@@ -31,9 +32,21 @@ export class DashboardController {
   }
 
   @Get('dashboard')
-  @ApiOperation({ summary: 'Role-based dashboard widgets' })
+  @ApiOperation({ summary: 'Role-based dashboard widgets, deadlines, quick actions, and saved layout (REQ-1.6-001)' })
   dashboard(@CurrentUser() user: AuthUser) {
     return this.svc.dashboard(user);
+  }
+
+  @Get('dashboard/layout')
+  @ApiOperation({ summary: 'Get saved per-user dashboard widget layout (REQ-1.6-001)' })
+  getLayout(@CurrentUser() user: AuthUser) {
+    return this.svc.getLayout(user);
+  }
+
+  @Put('dashboard/layout')
+  @ApiOperation({ summary: 'Save per-user dashboard widget visibility & order (REQ-1.6-001)' })
+  saveLayout(@CurrentUser() user: AuthUser, @Body() dto: SaveDashboardLayoutDto) {
+    return this.svc.saveLayout(user, dto);
   }
 
   @Post('copilot/ask')

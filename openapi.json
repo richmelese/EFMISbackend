@@ -1861,6 +1861,60 @@
         ]
       }
     },
+    "/api/alerts/stream": {
+      "get": {
+        "operationId": "AlertsController_stream[0]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Real-time Server-Sent Events (SSE) stream of newly raised alerts (≤1 min)",
+        "tags": [
+          "Critical Alerts (REQ-INT-005)"
+        ]
+      }
+    },
+    "/api/v1/alerts/stream": {
+      "get": {
+        "operationId": "AlertsController_stream[1]_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Real-time Server-Sent Events (SSE) stream of newly raised alerts (≤1 min)",
+        "tags": [
+          "Critical Alerts (REQ-INT-005)"
+        ]
+      }
+    },
     "/api/alerts/{id}/acknowledge": {
       "post": {
         "operationId": "AlertsController_acknowledge[0]",
@@ -9836,6 +9890,26 @@
         ]
       }
     },
+    "/api/integrations/health": {
+      "get": {
+        "operationId": "IntegrationsController_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Integration feed health, last-updated timestamps & staleness status",
+        "tags": [
+          "Integrations (REQ-INT-001..004)"
+        ]
+      }
+    },
     "/api/integrations/procurement": {
       "get": {
         "operationId": "IntegrationsController_procurement",
@@ -12853,7 +12927,65 @@
             "bearer": []
           }
         ],
-        "summary": "Role-based dashboard widgets",
+        "summary": "Role-based dashboard widgets, deadlines, quick actions, and saved layout (REQ-1.6-001)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
+    "/api/dashboard/layout": {
+      "get": {
+        "operationId": "DashboardController_getLayout",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get saved per-user dashboard widget layout (REQ-1.6-001)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      },
+      "put": {
+        "operationId": "DashboardController_saveLayout",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDashboardLayoutDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save per-user dashboard widget visibility & order (REQ-1.6-001)",
         "tags": [
           "Dashboards (REQ-1.6-001)"
         ]
@@ -25805,6 +25937,47 @@
             "type": "string"
           }
         }
+      },
+      "DashboardWidgetDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "national"
+          },
+          "title": {
+            "type": "string",
+            "example": "National Demand & Imports"
+          },
+          "visible": {
+            "type": "boolean",
+            "example": true
+          },
+          "order": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "visible",
+          "order"
+        ]
+      },
+      "SaveDashboardLayoutDto": {
+        "type": "object",
+        "properties": {
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardWidgetDto"
+            }
+          }
+        },
+        "required": [
+          "widgets"
+        ]
       },
       "CopilotAskDto": {
         "type": "object",

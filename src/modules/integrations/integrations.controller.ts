@@ -13,6 +13,13 @@ import { EcxPriceDto, QualityInspectionDto, TenderFeedDto, TruckPingDto, VesselF
 export class IntegrationsController {
   constructor(private readonly svc: IntegrationsService) {}
 
+  @Get('health')
+  @RequirePermissions('integrations:read')
+  @ApiOperation({ summary: 'Integration feed health, last-updated timestamps & staleness status' })
+  health() {
+    return this.svc.getFeedHealth();
+  }
+
   @Get('procurement')
   @RequirePermissions('integrations:read')
   @ApiOperation({ summary: 'EABC procurement status: tenders, vessels, purchase orders (REQ-INT-001)' })

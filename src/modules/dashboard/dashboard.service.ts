@@ -5,6 +5,8 @@ import { Farmer } from '../farmers/entities/farmer.entity';
 import { Region } from '../admin-units/entities/region.entity';
 import { DemandDocument } from '../national/entities/demand-document.entities';
 import { PurchaseOrder, QuotaAdjustmentRequest, QuotaAllocation, QuotaLetter } from '../quota/entities/quota.entities';
+import { DashboardLayout, DashboardWidgetConfig } from './entities/dashboard-layout.entity';
+import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 import { can } from '../../common/constants/permissions';
 import { AuthUser } from '../../common/types/auth-user';
 import { isNational, scopeCondition, visibleRows } from '../../common/utils/scope';
@@ -35,6 +37,7 @@ export class DashboardService {
     @InjectRepository(QuotaLetter) private readonly letters: Repository<QuotaLetter>,
     @InjectRepository(QuotaAdjustmentRequest) private readonly adjustmentRequests: Repository<QuotaAdjustmentRequest>,
     @InjectRepository(PurchaseOrder) private readonly purchaseOrders: Repository<PurchaseOrder>,
+    @InjectRepository(DashboardLayout) private readonly layouts: Repository<DashboardLayout>,
     private readonly settings: SettingsService,
     private readonly users: UsersService,
     private readonly hierarchy: HierarchyService,
@@ -211,7 +214,86 @@ export class DashboardService {
       medium: open.filter(a => a.severity === 'MEDIUM_YELLOW').length, low: open.filter(a => a.severity === 'LOW_BLUE').length
     };
     widgets.notificationsUnread = (await this.notifications.forUser(u, { unreadOnly: true })).length;
-    return { role: u.role, user: { name: u.name, title: u.title }, generatedAt: nowStamp(), refreshSeconds: 300, widgets };
+    widgets.deadlines = await this.upcomingDeadlines(u);
+    widgets.quickActions = this.quickActionsFor(u.role);
+    const layout = await this.getLayout(u);
+    return { role: u.role, user: { name: u.name, title: u.title }, generatedAt: nowStamp(), refreshSeconds: 300, widgets, layout };
+  }
+
+  private defaultWidgetsFor(role: string): DashboardWidgetConfig[] {
+    const base: DashboardWidgetConfig[] = [
+      { id: 'alerts', title: 'Critical Alerts & SLA', visible: true, order: 0 },
+      { id: 'deadlines', title: 'Upcoming Deadlines', visible: true, order: 1 },
+      { id: 'quickActions', title: 'Quick Actions', visible: true, order: 2 }
+    ];
+    if (['MOA', 'FTWG', 'ATI', 'PMO', 'ADMIN', 'AUDITOR'].includes(role)) {
+      return [
+        { id: 'national', title: 'National Demand & Imports', visible: true, order: 0 },
+        { id: 'procurement', title: 'EABC Procurement & Vessels', visible: true, order: 1 },
+        ...base.map((w, i) => ({ ...w, order: i + 2 }))
+      ];
+    }
+    if (['REGION', 'REGIONAL_BUREAU_HEAD', 'REGIONAL_EXPERT'].includes(role)) {
+      return [
+        { id: 'unit', title: 'Regional Demand Totals', visible: true, order: 0 },
+        { id: 'quota', title: 'Quota Letters & Adjustments', visible: true, order: 1 },
+        ...base.map((w, i) => ({ ...w, order: i + 2 }))
+      ];
+    }
+    return [
+      { id: 'farmers', title: 'Farmer Registrations & Reviews', visible: true, order: 0 },
+      ...base.map((w, i) => ({ ...w, order: i + 1 }))
+    ];
+  }
+
+  async getLayout(u: AuthUser): Promise<DashboardWidgetConfig[]> {
+    const saved = await this.layouts.findOneBy({ userId: u.id, role: u.role });
+    if (saved?.widgets?.length) return [...saved.widgets].sort((a, b) => a.order - b.order);
+    return this.defaultWidgetsFor(u.role);
+  }
+
+  async saveLayout(u: AuthUser, dto: SaveDashboardLayoutDto) {
+    const normalized = dto.widgets.map((w, idx) => ({ ...w, order: w.order ?? idx }));
+    await this.layouts.save({ userId: u.id, role: u.role, widgets: normalized });
+    return normalized;
+  }
+
+  private async upcomingDeadlines(u: AuthUser) {
+    const qb = this.allocations.createQueryBuilder('a')
+      .where("a.approvalStatus = 'PENDING'")
+      .andWhere('a.deadlineAt IS NOT NULL')
+      .orderBy('a.deadlineAt', 'ASC')
+      .take(5);
+    if (!isNational(u) && u.regionId) qb.andWhere('a.regionId = :rid', { rid: u.regionId });
+    const rows = await qb.getMany();
+    return rows.map(a => ({
+      id: a.id,
+      title: `${a.recipientName} (${a.level}) Approval`,
+      dueAt: stamp(a.deadlineAt),
+      status: a.escalatedAt ? 'OVERDUE' : 'PENDING'
+    }));
+  }
+
+  private quickActionsFor(role: string) {
+    if (['MOA', 'ADMIN'].includes(role)) {
+      return [
+        { label: 'Quota Allocation Engine', href: '/quota' },
+        { label: 'National Demand Document', href: '/national' },
+        { label: 'Critical Alert Centre', href: '/alerts' }
+      ];
+    }
+    if (['REGION', 'REGIONAL_BUREAU_HEAD', 'REGIONAL_EXPERT'].includes(role)) {
+      return [
+        { label: 'Regional Quota & Cascade', href: '/quota' },
+        { label: 'Submission to MoA', href: '/regional' },
+        { label: 'Daily Reports', href: '/reports' }
+      ];
+    }
+    return [
+      { label: 'Downward Quota Cascade', href: '/quota' },
+      { label: 'Farmer Demand Registry', href: '/farmers' },
+      { label: 'Alerts', href: '/alerts' }
+    ];
   }
 
   async ask(dto: CopilotAskDto, u: AuthUser) {

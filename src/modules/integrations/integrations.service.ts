@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { EcxPrice, LogisticsBottleneck, QualityInspection, Tender, Vessel } from './entities/integration.entities';
+import { EcxPrice, IntegrationSyncState, LogisticsBottleneck, QualityInspection, Tender, Vessel } from './entities/integration.entities';
 import { PurchaseOrder } from '../quota/entities/quota.entities';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { Region } from '../admin-units/entities/region.entity';
@@ -32,6 +32,7 @@ export class IntegrationsService {
     @InjectRepository(QualityInspection) readonly inspections: Repository<QualityInspection>,
     @InjectRepository(LogisticsBottleneck) readonly bottlenecks: Repository<LogisticsBottleneck>,
     @InjectRepository(EcxPrice) readonly ecxPrices: Repository<EcxPrice>,
+    @InjectRepository(IntegrationSyncState) private readonly syncStates: Repository<IntegrationSyncState>,
     @InjectRepository(PurchaseOrder) private readonly purchaseOrders: Repository<PurchaseOrder>,
     @InjectRepository(Farmer) private readonly farmers: Repository<Farmer>,
     @InjectRepository(Region) private readonly regions: Repository<Region>,
@@ -69,6 +70,30 @@ export class IntegrationsService {
 
   private warehouseItemOut(item: any) {
     return { ...item, updatedAt: item.lastUpdate ? stamp(new Date(item.lastUpdate)) : null };
+  }
+
+  async touchFeed(feedKey: string, manager?: EntityManager) {
+    const repo = manager ? manager.getRepository(IntegrationSyncState) : this.syncStates;
+    await repo.update({ feedKey }, { lastSyncedAt: new Date(), status: 'HEALTHY', lastError: null });
+  }
+
+  async getFeedHealth() {
+    const rows = await this.syncStates.find({ order: { feedKey: 'ASC' } });
+    const now = Date.now();
+    return rows.map(r => {
+      const ageMinutes = r.lastSyncedAt ? Math.round((now - new Date(r.lastSyncedAt).getTime()) / 60000) : null;
+      const isStale = ageMinutes !== null && ageMinutes > r.slaMinutes;
+      return {
+        feedKey: r.feedKey,
+        label: r.label,
+        lastSyncedAt: stamp(r.lastSyncedAt),
+        slaMinutes: r.slaMinutes,
+        ageMinutes,
+        isStale,
+        status: isStale ? 'STALE' : r.status,
+        lastError: r.lastError
+      };
+    });
   }
 
   async ecxOut() {
@@ -114,6 +139,7 @@ export class IntegrationsService {
           affectedArea: 'National procurement', actionRequired: 'EABC to expedite evaluation', sourceType: 'TENDER', sourceId: tenderNo, dedupeKey: `TENDER-OVERDUE-${tenderNo}`
         }, m);
       }
+      await this.touchFeed('EABC_PROCUREMENT', m);
       return this.tenderOut((await repo.findOneBy({ tenderNo }))!);
     });
   }
@@ -134,6 +160,7 @@ export class IntegrationsService {
           actionRequired: 'Coordinate berthing with ESLSE / Port Authority', sourceType: 'VESSEL', sourceId: imo, dedupeKey: `DEMURRAGE-${imo}-${b.demurrageRisk}`
         }, m);
       }
+      await this.touchFeed('ESLSE_VESSELS', m);
       return this.vesselOut((await repo.findOneBy({ imo }))!);
     });
   }

@@ -57,3 +57,14 @@ export class EcxPrice {
   @Column({ type: 'varchar', length: 20, nullable: true }) trend: string | null;
   @Column({ type: 'int', default: 0 }) sort: number;
 }
+
+@Entity('integration_sync_state')
+export class IntegrationSyncState {
+  @PrimaryColumn({ type: 'varchar', length: 40 }) feedKey: string;
+  @Column({ type: 'varchar', length: 120 }) label: string;
+  @Column({ type: 'timestamptz', nullable: true }) lastSyncedAt: Date | null;
+  @Column({ type: 'int', default: 1440 }) slaMinutes: number;
+  @Column({ type: 'varchar', length: 20, default: 'HEALTHY' }) status: string;
+  @Column({ type: 'text', nullable: true }) lastError: string | null;
+  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
+}

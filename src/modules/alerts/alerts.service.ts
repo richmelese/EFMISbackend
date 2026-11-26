@@ -1,5 +1,7 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, MessageEvent, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Observable, Subject } from 'rxjs';
+import { filter, map } from 'rxjs/operators';
 import { EntityManager, Repository } from 'typeorm';
 import { Alert } from './entities/alert.entity';
 import { AlertSeverity, RULES } from '../../common/constants/rules';
@@ -34,6 +36,8 @@ const LOGISTICS_CATEGORIES = ['Logistics', 'Logistics Delays', 'Logistics & Ware
 
 @Injectable()
 export class AlertsService implements OnModuleInit {
+  private readonly stream$ = new Subject<{ unitId: string | null; payload: any }>();
+
   constructor(
     @InjectRepository(Alert) readonly repo: Repository<Alert>,
     private readonly notifications: NotificationsService,
@@ -140,6 +144,15 @@ export class AlertsService implements OnModuleInit {
     for (const role of roles) {
       await this.notifications.notify({ role, title: `[${input.severity}] ${input.title}`, message: input.trigger || input.title, link: `/alerts/${alert.id}`, channels }, manager);
     }
-    return { ...this.toFrontend(alert), created: true };
+    const dto = this.toFrontend(alert);
+    this.stream$.next({ unitId, payload: { ...dto, created: true } });
+    return { ...dto, created: true };
+  }
+
+  observe(user: AuthUser): Observable<MessageEvent> {
+    return this.stream$.asObservable().pipe(
+      filter(evt => isNational(user) || !evt.unitId || evt.unitId === user.adminUnitId || evt.unitId === user.regionId),
+      map(evt => ({ data: evt.payload }) as MessageEvent)
+    );
   }
 }

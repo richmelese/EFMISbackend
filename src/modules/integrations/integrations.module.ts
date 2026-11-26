@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { EcxPrice, LogisticsBottleneck, QualityInspection, Tender, Vessel } from './entities/integration.entities';
+import { EcxPrice, IntegrationSyncState, LogisticsBottleneck, QualityInspection, Tender, Vessel } from './entities/integration.entities';
 import { PurchaseOrder } from '../quota/entities/quota.entities';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { Region } from '../admin-units/entities/region.entity';
@@ -14,7 +14,7 @@ import { IntegrationsController } from './integrations.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Tender, Vessel, QualityInspection, LogisticsBottleneck, EcxPrice, PurchaseOrder, Farmer, Region, Truck, Warehouse, Product, InventoryBalance]),
+    TypeOrmModule.forFeature([Tender, Vessel, QualityInspection, LogisticsBottleneck, EcxPrice, IntegrationSyncState, PurchaseOrder, Farmer, Region, Truck, Warehouse, Product, InventoryBalance]),
     TrackingModule,
     WarehousesModule,
     LogisticsDashboardModule
