@@ -16,6 +16,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { InventoryService } from '../warehouses/inventory.service';
 import { ConfirmDeliveryDto } from './dto/shipment.dto';
 import { Delivery, Shipment, Trip, TripEvent, TripShipment } from './entities/shipment.entities';
+import { QuotaAllocation } from '../../quota/entities/quota.entities';
 import { ShipmentChange, ShipmentsService, deliveryToFrontend } from './shipments.service';
 import { PROOF_MIME_EXT, QTY_EPS, UploadedProof, iso, isWarehouseOperator, r3, uniqueViolation } from './shipments.util';
 
@@ -171,6 +172,21 @@ export class DeliveriesService {
           final: isFinal, proofSha256: proofHash, idempotencyKey: key
         }, ctx, m);
         if (stored) await this.storage.scheduleRetention(m, stored, retentionUntil('DELIVERY_PROOFS', new Date()));
+
+        if (s.quotaAllocationId) {
+          const qa = await m.getRepository(QuotaAllocation).findOneBy({ id: s.quotaAllocationId });
+          if (qa) {
+            const qaTotal = qa.npsbMt + qa.ureaMt + qa.otherMt;
+            const qaReceived = r3((qa.receivedMt || 0) + received);
+            const qaStatus = qaReceived >= qaTotal - QTY_EPS ? 'Delivered' : qaReceived > 0 ? 'Partially Delivered' : qa.status;
+            const qaRecon = Math.abs(qaReceived - qaTotal) < 0.01 ? 'Reconciled' : (isFinal && qaReceived < qaTotal - QTY_EPS ? 'Discrepancy' : 'Pending');
+            await m.getRepository(QuotaAllocation).update(
+              { id: qa.id },
+              { receivedMt: qaReceived, status: qaStatus, reconciliationStatus: qaRecon, logisticsRef: s.shipmentNumber }
+            );
+          }
+        }
+
         return d;
       });
       if (stored) this.storage.applyPendingRetentionSoon();

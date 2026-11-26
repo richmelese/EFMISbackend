@@ -9,7 +9,7 @@ import { QuotaRunsService } from './quota-runs.service';
 import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
 import {
-  AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
+  AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, BulkCreateChildAllocationsDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
   CreateLettersDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
@@ -242,8 +242,8 @@ export class QuotaController {
   @Get('my-allocation')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: "Read-only view of the user's own unit allocation (REQ-1.4-008)" })
-  myAllocation(@CurrentUser() user: AuthUser, @Query('lang') lang?: string) {
-    return this.quota.myAllocation(user, lang);
+  myAllocation(@CurrentUser() user: AuthUser, @Query('lang') lang?: string, @Query('season') season?: string) {
+    return this.quota.myAllocation(user, lang, season);
   }
 
   @Get('allocations/:id')
@@ -265,6 +265,13 @@ export class QuotaController {
   @ApiOperation({ summary: 'Allocate downward under an approved line' })
   createChild(@Param('id') id: string, @Body() dto: CreateChildAllocationDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.quota.createChild(user, id, dto, ctx);
+  }
+
+  @Post('allocations/:id/children/bulk')
+  @RequirePermissions('quota:allocate')
+  @ApiOperation({ summary: 'Bulk allocate downward to multiple child units under an approved line' })
+  createChildrenBulk(@Param('id') id: string, @Body() dto: BulkCreateChildAllocationsDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.quota.createChildrenBulk(user, id, dto, ctx);
   }
 
   @Post('allocations/:id/approve')
@@ -295,6 +302,21 @@ export class QuotaController {
   @ApiOperation({ summary: 'Quota amendments (filter: status)' })
   amendments(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
     return this.quota.listAmendments(user, status);
+  }
+
+  @Get('allocations/:id/versions')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Version history and side-by-side comparison snapshots for an allocation' })
+  allocationVersions(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.quota.getAllocationVersions(user, id);
+  }
+
+  @Post('allocations/:id/amendments/preview')
+  @HttpCode(200)
+  @RequirePermissions('quota:amend')
+  @ApiOperation({ summary: 'Preview amendment impact analysis without saving' })
+  previewAmendment(@Param('id') id: string, @Body() dto: CreateAmendmentDto, @CurrentUser() user: AuthUser) {
+    return this.quota.previewAmendment(user, id, dto);
   }
 
   @Post('allocations/:id/amendments')

@@ -5,7 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Farmer } from '../farmers/entities/farmer.entity';
 import { DemandDocument, DocumentSignature } from '../national/entities/demand-document.entities';
-import { PurchaseOrder, QuotaLetter } from '../quota/entities/quota.entities';
+import { PurchaseOrder, QuotaAllocation, QuotaLetter } from '../quota/entities/quota.entities';
 import { daysSince, nowStamp, parseStamp, stamp } from '../../common/utils/helpers';
 import { AlertsService } from '../alerts/alerts.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -27,6 +27,8 @@ export interface SchedulerSummary {
   workflowEscalations: number;
   outboxAckOverdue: number;
   storageRetentionApplied: number;
+  allocationReminders: number;
+  allocationEscalations: number;
 }
 
 const age = (d: Date | string) => daysSince(typeof d === 'string' ? parseStamp(d) : d);
@@ -43,6 +45,7 @@ export class SchedulerService {
     @InjectRepository(DocumentSignature) private readonly docSignatures: Repository<DocumentSignature>,
     @InjectRepository(QuotaLetter) private readonly letters: Repository<QuotaLetter>,
     @InjectRepository(PurchaseOrder) private readonly purchaseOrders: Repository<PurchaseOrder>,
+    @InjectRepository(QuotaAllocation) private readonly quotaAllocations: Repository<QuotaAllocation>,
     private readonly alerts: AlertsService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
@@ -73,7 +76,7 @@ export class SchedulerService {
   }
 
   private async execute(): Promise<SchedulerSummary> {
-    const summary: SchedulerSummary = { kebeleEscalations: 0, reminders: 0, signatureEscalations: 0, letterReminders: 0, poEscalations: 0, slaEscalations: 0, unsnoozed: 0, workflowReminders: 0, workflowEscalations: 0, outboxAckOverdue: 0, storageRetentionApplied: 0 };
+    const summary: SchedulerSummary = { kebeleEscalations: 0, reminders: 0, signatureEscalations: 0, letterReminders: 0, poEscalations: 0, slaEscalations: 0, unsnoozed: 0, workflowReminders: 0, workflowEscalations: 0, outboxAckOverdue: 0, storageRetentionApplied: 0, allocationReminders: 0, allocationEscalations: 0 };
     const escalationDays = Number(await this.settings.get('kebeleEscalationDays', this.config.get<number>('kebeleEscalationDays') ?? 7)) || 7;
     const today = nowStamp().slice(0, 10);
     const lastRun = await this.settings.get<any>('schedulerLastRun', null);
@@ -168,6 +171,47 @@ export class SchedulerService {
     summary.workflowEscalations = wf.escalations;
 
     summary.outboxAckOverdue = await this.outbox.checkAckOverdue(now);
+
+    // Phase 9: Downward allocation deadline reminders & escalations (REQ-1.4-007)
+    const pendingAllocs = await this.quotaAllocations.find({ where: { approvalStatus: 'PENDING' } });
+    const parentRoleMap: Record<string, string> = { REGION: 'MOA', ZONE: 'REGION', WOREDA: 'ZONE', KEBELE: 'WOREDA', PC: 'WOREDA' };
+    for (const qa of pendingAllocs) {
+      if (!qa.deadlineAt) continue;
+      const msLeft = new Date(qa.deadlineAt).getTime() - now.getTime();
+      if (msLeft > 0 && msLeft <= 86400000 && !qa.remindedAt) {
+        await this.notifications.notify({
+          role: qa.level === 'PC' ? 'KEBELE' : qa.level,
+          unitId: qa.unitId ?? undefined,
+          title: 'Reminder: quota allocation approval due within 24h',
+          message: `${qa.recipientName} (${qa.season}) allocation awaits your electronic approval.`,
+          channels: ['IN_APP', 'SMS']
+        });
+        await this.quotaAllocations.update({ id: qa.id }, { remindedAt: now });
+        summary.allocationReminders++;
+      } else if (msLeft <= 0 && !qa.escalatedAt) {
+        const parentRole = parentRoleMap[qa.level] ?? 'REGION';
+        await this.alerts.raise({
+          severity: 'HIGH_ORANGE',
+          title: `Quota allocation approval overdue: ${qa.recipientName}`,
+          category: 'Pending Approvals',
+          trigger: `Deadline ${stamp(qa.deadlineAt)} passed`,
+          affectedArea: qa.recipientName,
+          actionRequired: `Escalated to ${parentRole} level`,
+          sourceType: 'QUOTA_ALLOCATION',
+          sourceId: qa.id,
+          dedupeKey: `QA-OVERDUE-${qa.id}`
+        });
+        await this.notifications.notify({
+          role: parentRole,
+          unitId: parentRole === 'REGION' ? qa.regionId : undefined,
+          title: `Escalation: ${qa.recipientName} quota approval overdue`,
+          message: `${qa.level} allocation ${qa.id} missed its approval deadline.`,
+          channels: ['IN_APP', 'EMAIL']
+        });
+        await this.quotaAllocations.update({ id: qa.id }, { escalatedAt: now });
+        summary.allocationEscalations++;
+      }
+    }
 
     summary.storageRetentionApplied = (await this.storage.applyPendingRetention()).applied;
 

@@ -60,6 +60,10 @@ export class QuotaAllocation {
   @Column({ type: 'timestamptz', nullable: true }) acknowledgedAt: Date | null;
   @Column({ type: 'varchar', length: 160, nullable: true }) acknowledgedBy: string | null;
   @Column({ type: 'int', default: 1 }) version: number;
+  @Column({ type: 'timestamptz', nullable: true }) deadlineAt: Date | null;
+  @Column({ type: 'timestamptz', nullable: true }) remindedAt: Date | null;
+  @Column({ type: 'timestamptz', nullable: true }) escalatedAt: Date | null;
+  @Column({ type: 'varchar', length: 60, nullable: true }) logisticsRef: string | null;
   @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @Column({ type: 'int', default: 0 }) sort: number;
@@ -81,6 +85,8 @@ export class QuotaAmendment {
   @Column({ type: 'varchar', length: 160, nullable: true }) decidedBy: string | null;
   @Column({ type: 'text', nullable: true }) decisionComments: string | null;
   @Column({ type: 'varchar', length: 40, nullable: true }) signatureId: string | null;
+  @Column({ type: 'int', nullable: true }) targetVersion: number | null;
+  @Column({ type: 'timestamptz', nullable: true }) rolledBackAt: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @Column({ type: 'timestamptz', nullable: true }) decidedAt: Date | null;
 }

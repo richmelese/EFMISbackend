@@ -114,6 +114,15 @@ export class CreateChildAllocationDto {
   @ApiPropertyOptional({ example: 'Sep 10 - Sep 25' }) @IsOptional() @IsString() deliveryWindow?: string;
   @ApiPropertyOptional({ description: 'Required when deviating >10% from the recommendation' }) @IsOptional() @IsString() justification?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
+  @ApiPropertyOptional({ example: 5, description: 'Approval deadline in days from creation (default 5)' }) @IsOptional() @IsNumber() @Min(1) @Max(60) deadlineDays?: number;
+}
+
+export class BulkCreateChildAllocationsDto {
+  @ApiProperty({ type: [CreateChildAllocationDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateChildAllocationDto)
+  items: CreateChildAllocationDto[];
 }
 
 export const DELIVERY_STATUSES = ['Planned', 'Scheduled Dispatch', 'In Transit', 'Delivered', 'Partially Delivered'];

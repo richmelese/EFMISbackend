@@ -13,7 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { SignaturesService } from '../signatures/signatures.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AlertsService } from '../alerts/alerts.service';
-import { AmendmentDecisionDto, CreateAmendmentDto, CreateChildAllocationDto, DeliveryUpdateDto } from './dto/quota.dto';
+import { AmendmentDecisionDto, BulkCreateChildAllocationsDto, CreateAmendmentDto, CreateChildAllocationDto, DeliveryUpdateDto } from './dto/quota.dto';
 
 export const LEVEL_ORDER = ['REGION', 'ZONE', 'WOREDA', 'KEBELE', 'PC'];
 export const LEVEL_RANK: Record<string, number> = { PC: 0, KEBELE: 1, WOREDA: 2, ZONE: 3, REGION: 4, MOA: 5, ADMIN: 6 };
@@ -40,9 +40,10 @@ export class QuotaService {
     private readonly adminUnits: AdminUnitsService
   ) {}
 
-  allocationToFrontend(a: QuotaAllocation, lang: string = 'en'): any {
+  allocationToFrontend(a: QuotaAllocation, lang: string = 'en', user?: AuthUser): any {
     const total = a.npsbMt + a.ureaMt + a.otherMt;
     const qtl = (mt: number) => (a.level === 'PC' ? ` (${Math.round(mt * 10).toLocaleString('en-US')} Qtl)` : '');
+    const hideSource = user && ['PC', 'UNION'].includes(user.role);
     return {
       id: a.id, level: a.level, parentId: a.parentId, regionId: a.regionId, unitId: a.unitId,
       name: lang === 'am' && a.recipientNameAm ? a.recipientNameAm : a.recipientName,
@@ -53,11 +54,12 @@ export class QuotaService {
       npsbMT: a.npsbMt, ureaMT: a.ureaMt, otherMT: a.otherMt, totalMT: total,
       quintals: { npsb: Math.round(a.npsbMt * 10), urea: Math.round(a.ureaMt * 10) },
       bags50kg: { npsb: Math.round(a.npsbMt * 20), urea: Math.round(a.ureaMt * 20) },
-      source: a.allocationSource, window: a.deliveryWindow, status: a.status,
+      source: hideSource ? null : a.allocationSource, window: a.deliveryWindow, status: a.status,
       badge: /Signed|Delivered/.test(a.status) ? 'badge-glow-green' : 'badge-glow-gold',
       receivedMT: a.receivedMt, remainingMT: Math.max(total - a.receivedMt, 0), deliveredPct: total ? round((a.receivedMt / total) * 100, 1) : 0,
       reconciliationStatus: a.reconciliationStatus, approvalStatus: a.approvalStatus, acknowledgedAt: stamp(a.acknowledgedAt),
-      version: a.version, notes: a.notes
+      deadlineAt: stamp(a.deadlineAt), escalatedAt: stamp(a.escalatedAt), logisticsRef: a.logisticsRef,
+      version: a.version, notes: hideSource ? null : a.notes
     };
   }
 
@@ -65,6 +67,7 @@ export class QuotaService {
     return {
       id: m.id, allocationId: m.allocationId, type: m.amendmentType, before: m.beforeState, proposed: m.proposedState,
       justification: m.justification, evidence: m.evidence || [], impact: m.impact ?? null, status: m.status,
+      targetVersion: m.targetVersion ?? null, rolledBackAt: stamp(m.rolledBackAt),
       requestedBy: m.requestedBy, decidedBy: m.decidedBy, decisionComments: m.decisionComments, createdAt: stamp(m.createdAt), decidedAt: stamp(m.decidedAt)
     };
   }
@@ -134,30 +137,107 @@ export class QuotaService {
     return { npsbMT: parent.npsbMt - k.npsb, ureaMT: parent.ureaMt - k.urea, otherMT: parent.otherMt - k.other };
   }
 
+  private distributeExact(totalMt: number, shares: number[]): number[] {
+    const target = Math.round(totalMt);
+    if (!shares.length || target <= 0) return shares.map(() => 0);
+    const exact = shares.map(s => target * s);
+    const floored = exact.map(v => Math.floor(v));
+    let remainder = target - floored.reduce((a, b) => a + b, 0);
+    const order = exact
+      .map((v, i) => ({ i, frac: v - floored[i] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let k = 0; k < remainder; k++) {
+      floored[order[k % order.length].i] += 1;
+    }
+    return floored;
+  }
+
   async recommendChildren(parent: QuotaAllocation) {
     const level = this.childLevel(parent.level);
     const rule = '70% historical demand, 30% equal share';
-    let units: Array<{ id: string; name: string; hist: number }> = [];
-    if (level === 'ZONE') {
-      units = await this.ds.query(
-        `SELECT z.id, z.name, COALESCE(SUM(k.demand_mt),0) AS hist FROM zones z LEFT JOIN woredas w ON w.zone_id = z.id LEFT JOIN kebeles k ON k.woreda_id = w.id
-         WHERE z.region_id = $1 GROUP BY z.id, z.name, z.sort ORDER BY z.sort`, [parent.unitId]);
-    } else if (level === 'WOREDA') {
-      units = await this.ds.query(
-        `SELECT w.id, w.name, COALESCE(SUM(k.demand_mt),0) AS hist FROM woredas w LEFT JOIN kebeles k ON k.woreda_id = w.id
-         WHERE w.zone_id = $1 GROUP BY w.id, w.name, w.sort ORDER BY w.sort`, [parent.unitId]);
-    } else if (level === 'KEBELE') {
-      units = await this.ds.query(`SELECT id, name, demand_mt AS hist FROM kebeles WHERE woreda_id = $1 ORDER BY sort`, [parent.unitId]);
+    const childTypesByLevel: Record<string, string[]> = {
+      ZONE: ['ZONE', 'SPECIAL_WOREDA', 'CITY_ADMIN'],
+      WOREDA: ['WOREDA', 'SPECIAL_WOREDA', 'CITY_ADMIN'],
+      KEBELE: ['KEBELE'],
+      PC: ['PC', 'UNION']
+    };
+    const types = childTypesByLevel[level] ?? [level];
+    const rows: Array<{ id: string; name: string; nameAm: string | null; type: string; hist: number }> = parent.unitId
+      ? await this.ds.query(
+          `SELECT au.id, au.name, au.name_am AS "nameAm", au.type,
+                  COALESCE(
+                    NULLIF((SELECT MAX(dt.quintals) / 10.0
+                            FROM demand_totals dt
+                            LEFT JOIN seasons s ON s.id = dt.season_id
+                            WHERE dt.unit_id = au.id
+                              AND dt.fertilizer_type = 'ALL'
+                              AND (dt.season_id = $3 OR s.name = $3)), 0),
+                    NULLIF((SELECT SUM(COALESCE(NULLIF(ds.total_approved_qtl, 0), ds.total_requested_qtl)) / 10.0
+                            FROM demand_submissions ds
+                            JOIN admin_units fau ON fau.id = ds.admin_unit_id
+                            WHERE fau.path <@ au.path), 0),
+                    (SELECT SUM(k.demand_mt)
+                     FROM kebeles k
+                     JOIN admin_units kau ON kau.id = k.id
+                     WHERE kau.path <@ au.path),
+                    0
+                  ) AS hist
+           FROM admin_units au
+           WHERE au.parent_id = $1 AND au.type = ANY($2::text[])
+           ORDER BY au.sort ASC, au.name ASC`,
+          [parent.unitId, types, parent.season]
+        )
+      : [];
+
+    const existingChildren = await this.allocations.find({
+      where: { parentId: parent.id },
+      select: ['unitId']
+    });
+    const allocatedIds = new Set(existingChildren.map(c => c.unitId).filter(Boolean));
+    const unallocatedRows = rows.filter(u => !allocatedIds.has(u.id));
+    if (rows.length > 0 && unallocatedRows.length === 0) {
+      return { level, rule, allChildrenAllocated: true, recommendations: [] as any[] };
     }
-    units = units.map(u => ({ id: u.id, name: u.name, hist: Number(u.hist) || 0 }));
+    const targetRows = unallocatedRows;
+
+    const units = targetRows.map(u => ({
+      id: u.id,
+      name: u.name,
+      nameAm: u.nameAm,
+      type: u.type,
+      hist: Number(u.hist) || 0
+    }));
     if (!units.length) return { level, rule, recommendations: [] as any[] };
-    const sumHist = units.reduce((s, u) => s + u.hist, 0) || 1;
+
+    const remaining = await this.remainingUnder(parent);
+    const targetNpsb = Math.max(0, remaining.npsbMT);
+    const targetUrea = Math.max(0, remaining.ureaMT);
+    const targetOther = Math.max(0, remaining.otherMT);
+
+    const sumHist = units.reduce((s, u) => s + u.hist, 0);
+    const shares = units.map(u =>
+      sumHist > 0 ? 0.7 * (u.hist / sumHist) + 0.3 / units.length : 1 / units.length
+    );
+    const npsbSplit = this.distributeExact(targetNpsb, shares);
+    const ureaSplit = this.distributeExact(targetUrea, shares);
+    const otherSplit = this.distributeExact(targetOther, shares);
+
     return {
-      level, rule,
-      recommendations: units.map(u => {
-        const share = 0.7 * (u.hist / sumHist) + 0.3 / units.length;
-        return { unitId: u.id, name: u.name, historicalDemandMT: u.hist, sharePercent: round(share * 100, 2), npsbMT: Math.round(parent.npsbMt * share), ureaMT: Math.round(parent.ureaMt * share) };
-      })
+      level,
+      rule,
+      remainingNpsbMT: targetNpsb,
+      remainingUreaMT: targetUrea,
+      recommendations: units.map((u, idx) => ({
+        unitId: u.id,
+        name: u.name,
+        nameAm: u.nameAm,
+        unitType: u.type,
+        historicalDemandMT: round(u.hist, 2),
+        sharePercent: round(shares[idx] * 100, 2),
+        npsbMT: npsbSplit[idx],
+        ureaMT: ureaSplit[idx],
+        otherMT: otherSplit[idx]
+      }))
     };
   }
 
@@ -176,13 +256,13 @@ export class QuotaService {
     if (f.regionId) where.regionId = f.regionId;
     if (f.status) where.status = f.status;
     const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
-    return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang));
+    return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang, user));
   }
 
   async downward(user: AuthUser, regionIdQ?: string, lang?: string) {
     const regionId = regionIdQ || user.regionId || 'REG-OROMIA';
     const rows = await this.allocations.find({ where: { regionId, level: Not('REGION') }, order: { sort: 'ASC', createdAt: 'ASC' } });
-    return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang));
+    return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang, user));
   }
 
   async detail(user: AuthUser, id: string, lang?: string) {
@@ -191,9 +271,9 @@ export class QuotaService {
     const children = await this.allocations.find({ where: { parentId: a.id }, order: { sort: 'ASC', createdAt: 'ASC' } });
     const amendments = await this.amendments.find({ where: { allocationId: a.id }, order: { createdAt: 'ASC' } });
     return {
-      ...this.allocationToFrontend(a, lang),
+      ...this.allocationToFrontend(a, lang, user),
       remainingForSubAllocation: a.level === 'PC' ? null : await this.remainingUnder(a),
-      children: children.map(c => this.allocationToFrontend(c, lang)),
+      children: children.map(c => this.allocationToFrontend(c, lang, user)),
       amendments: amendments.map(m => this.amendmentToFrontend(m)),
       history: await this.audit.list({ target: a.id })
     };
@@ -222,11 +302,12 @@ export class QuotaService {
       if (rec && Math.abs(dto.npsbMT - rec.npsbMT) > rec.npsbMT * 0.1 && !dto.justification) {
         throw Errors.unprocessable('Allocation deviates >10% from the recommended allocation; justification is required', [{ recommended: rec }]);
       }
+      const deadlineAt = new Date(Date.now() + (dto.deadlineDays ?? 5) * 86400000);
       await m.getRepository(QuotaAllocation).insert({
         id, level, parentId: parent.id, regionId: parent.regionId, unitId: dto.unitId, recipientName: dto.recipientName,
         recipientNameAm: dto.recipientNameAm || null, season: parent.season, npsbMt: dto.npsbMT, ureaMt: dto.ureaMT, otherMt: otherMT,
         allocationSource: dto.allocationSource || null, deliveryWindow: dto.deliveryWindow || null, status: 'Planned',
-        notes: dto.notes || dto.justification || null, createdBy: user.name, sort: 1000
+        notes: dto.notes || dto.justification || null, deadlineAt, createdBy: user.name, sort: 1000
       });
       await this.audit.record(user, 'QUOTA_ALLOCATED_DOWNWARD', id, { parentId: parent.id, level, npsbMT: dto.npsbMT, ureaMT: dto.ureaMT, justification: dto.justification }, ctx, m);
       await this.notifications.notify({
@@ -235,6 +316,59 @@ export class QuotaService {
       }, m);
     });
     return this.allocationToFrontend(await this.getAllocation(id));
+  }
+
+  async createChildrenBulk(user: AuthUser, parentId: string, dto: BulkCreateChildAllocationsDto, ctx: RequestContext) {
+    if (!dto.items?.length) throw Errors.badRequest('At least one child allocation item is required');
+    const parent = await this.getAllocation(parentId);
+    await this.assertAllocationScope(user, parent, true);
+    if (!['MOA', 'ADMIN'].includes(user.role) && OWNER_ROLE[parent.level] !== user.role) {
+      throw Errors.forbidden(`Only the ${parent.level} level can allocate below this line`);
+    }
+    if (parent.approvalStatus !== 'APPROVED') {
+      throw Errors.conflict('Parent allocation must be approved before allocating downwards');
+    }
+
+    const level = this.childLevel(parent.level);
+    const recommendations = level !== 'PC' ? (await this.recommendChildren(parent)).recommendations : [];
+    const recByUnit = new Map(recommendations.map(r => [r.unitId, r]));
+
+    const sumNpsb = dto.items.reduce((s, i) => s + Number(i.npsbMT || 0), 0);
+    const sumUrea = dto.items.reduce((s, i) => s + Number(i.ureaMT || 0), 0);
+    const sumOther = dto.items.reduce((s, i) => s + Number(i.otherMT || 0), 0);
+
+    const createdIds: string[] = [];
+    await this.ds.transaction(async m => {
+      const remaining = await this.remainingUnder(parent, null, m);
+      if (sumNpsb > remaining.npsbMT + 0.01 || sumUrea > remaining.ureaMT + 0.01 || sumOther > remaining.otherMT + 0.01) {
+        throw Errors.unprocessable('Bulk allocation exceeds the remaining quota under the parent line', [{ remaining }]);
+      }
+
+      for (let idx = 0; idx < dto.items.length; idx++) {
+        const item = dto.items[idx];
+        const rec = recByUnit.get(item.unitId);
+        if (rec && rec.npsbMT > 0 && Math.abs(item.npsbMT - rec.npsbMT) > rec.npsbMT * 0.1 && !item.justification) {
+          throw Errors.unprocessable(`Allocation for ${item.recipientName} deviates >10% from recommendation; justification is required`, [{ recommended: rec }]);
+        }
+        const id = shortId(`QA-${level}`);
+        const deadlineAt = new Date(Date.now() + (item.deadlineDays ?? 5) * 86400000);
+        await m.getRepository(QuotaAllocation).insert({
+          id, level, parentId: parent.id, regionId: parent.regionId, unitId: item.unitId, recipientName: item.recipientName,
+          recipientNameAm: item.recipientNameAm || null, season: parent.season, npsbMt: item.npsbMT, ureaMt: item.ureaMT, otherMt: item.otherMT ?? 0,
+          allocationSource: item.allocationSource || parent.allocationSource || null, deliveryWindow: item.deliveryWindow || parent.deliveryWindow || null,
+          status: 'Planned', notes: item.notes || item.justification || null, deadlineAt, createdBy: user.name, sort: idx + 1
+        });
+        createdIds.push(id);
+        await this.audit.record(user, 'QUOTA_ALLOCATED_DOWNWARD', id, { parentId: parent.id, level, npsbMT: item.npsbMT, ureaMT: item.ureaMT, bulk: true }, ctx, m);
+        await this.notifications.notify({
+          role: level === 'PC' ? 'KEBELE' : level, unitId: item.unitId, title: 'Quota allocated to you',
+          message: `${item.recipientName}: NPSB ${fmtMT(item.npsbMT)}, Urea ${fmtMT(item.ureaMT)}. Please review and approve.`, channels: ['IN_APP', 'SMS']
+        }, m);
+      }
+    });
+
+    const created = await this.allocations.findBy({ id: In(createdIds) });
+    return created.map(a => this.allocationToFrontend(a));
   }
 
   async approve(user: AuthUser, id: string, cred: { pin?: string; password?: string }, ctx: RequestContext) {
@@ -284,13 +418,23 @@ export class QuotaService {
     return this.allocationToFrontend(await this.getAllocation(a.id));
   }
 
-  async myAllocation(user: AuthUser, lang?: string) {
-    const units = [user.kebeleId, user.woredaId, user.zoneId, user.regionId].filter(Boolean) as string[];
+  async myAllocation(user: AuthUser, lang?: string, season?: string) {
+    const ownUnit = (user as any).adminUnitId as string | undefined;
+    const units = user.role === 'PC' && ownUnit
+      ? [ownUnit]
+      : [ownUnit, user.kebeleId, user.woredaId, user.zoneId, user.regionId].filter(Boolean) as string[];
     if (!units.length) throw Errors.badRequest('Your account is not attached to an administrative unit');
-    const rows = await this.allocations.find({ where: { unitId: In(units) }, order: { sort: 'ASC' } });
+    const where: any = { unitId: In(units) };
+    if (user.role === 'PC') where.level = 'PC';
+    if (season) where.season = season;
+    const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
     return rows.map(a => {
-      const { source: _s, ...rest } = this.allocationToFrontend(a, lang);
-      return { ...rest, readOnly: true };
+      const { source: _s, notes: _n, ...rest } = this.allocationToFrontend(a, lang, user);
+      return {
+        ...rest,
+        readOnly: true,
+        contactInfo: 'Woreda Agriculture Office / EFMIS Helpline (*804#)'
+      };
     });
   }
 
@@ -301,15 +445,14 @@ export class QuotaService {
     return rows.filter(m => visible.has(m.allocationId)).map(m => this.amendmentToFrontend(m));
   }
 
-  async createAmendment(user: AuthUser, allocationId: string, dto: CreateAmendmentDto, ctx: RequestContext) {
-    const a = await this.getAllocation(allocationId);
-    await this.assertAllocationScope(user, a, true);
+  private async computeAmendmentImpact(a: QuotaAllocation, dto: CreateAmendmentDto) {
     const before = this.stateOf(a);
     const changes = Object.fromEntries(Object.entries(dto.proposed || {}).filter(([, v]) => v !== undefined));
     const proposed = { ...before, ...changes };
     const parent = a.parentId ? await this.getAllocation(a.parentId) : null;
     const beforeTotal = before.npsbMT + before.ureaMT + before.otherMT;
-    const deltaTotal = proposed.npsbMT + proposed.ureaMT + proposed.otherMT - beforeTotal;
+    const proposedTotal = proposed.npsbMT + proposed.ureaMT + proposed.otherMT;
+    const deltaTotal = proposedTotal - beforeTotal;
     const changePct = round((deltaTotal / Math.max(beforeTotal, 1)) * 100, 2);
     let parentRemainingAfter: { npsbMT: number; ureaMT: number } | null = null;
     if (parent) {
@@ -318,18 +461,94 @@ export class QuotaService {
     }
     const children = await this.allocations.find({ where: { parentId: a.id }, order: { sort: 'ASC', createdAt: 'ASC' } });
     const kids = await this.childTotals(a.id);
+    const belowChildAllocated = proposed.npsbMT < kids.npsb - 0.001 || proposed.ureaMT < kids.urea - 0.001;
+    const belowReceivedMT = proposedTotal < (a.receivedMt || 0) - 0.001;
+    const exceedsParent = Boolean(parentRemainingAfter && (parentRemainingAfter.npsbMT < -0.001 || parentRemainingAfter.ureaMT < -0.001));
+    const alternatives: string[] = [];
+    if (belowChildAllocated) alternatives.push('Reduce sub-allocations first, or amend the child lines proportionally');
+    if (belowReceivedMT) alternatives.push(`Already received ${a.receivedMt} MT; use QUALITY_CORRECTION or ADMINISTRATIVE_CORRECTION if adjusting delivered stock`);
+
     const impact: any = {
-      deltaMT: deltaTotal, changePct, significant: Math.abs(changePct) >= RULES.amendmentEscalationPct,
+      deltaMT: deltaTotal,
+      changePct,
+      significant: Math.abs(changePct) >= RULES.amendmentEscalationPct,
+      exceedsParent,
+      belowChildAllocated,
+      belowReceivedMT,
       parentRemainingAfter,
       childrenAffected: children.map(c => c.recipientName),
       deliveryAffected: ['In Transit', 'Delivered', 'Partially Delivered'].includes(a.status),
-      childAllocatedTotals: { npsb: kids.npsb, urea: kids.urea }
+      childAllocatedTotals: { npsb: kids.npsb, urea: kids.urea },
+      ...(alternatives.length ? { alternatives } : {})
     };
-    if (parentRemainingAfter && (parentRemainingAfter.npsbMT < -0.001 || parentRemainingAfter.ureaMT < -0.001)) {
+
+    return { before, proposed, parent, children, deltaTotal, changePct, impact };
+  }
+
+  async previewAmendment(user: AuthUser, allocationId: string, dto: CreateAmendmentDto) {
+    const a = await this.getAllocation(allocationId);
+    await this.assertAllocationScope(user, a, false);
+    const { before, proposed, impact } = await this.computeAmendmentImpact(a, dto);
+    return { allocationId: a.id, currentVersion: a.version, before, proposed, impact };
+  }
+
+  async getAllocationVersions(user: AuthUser, allocationId: string) {
+    const a = await this.getAllocation(allocationId);
+    await this.assertAllocationScope(user, a, false);
+    const approved = await this.amendments.find({
+      where: { allocationId: a.id, status: 'APPROVED' },
+      order: { decidedAt: 'ASC', createdAt: 'ASC' }
+    });
+    const versions: any[] = [];
+    if (approved.length === 0) {
+      versions.push({
+        version: a.version,
+        state: this.stateOf(a),
+        amendmentId: null,
+        amendmentType: 'INITIAL',
+        justification: 'Initial allocation',
+        decidedBy: a.createdBy,
+        decidedAt: stamp(a.createdAt),
+        isCurrent: true
+      });
+      return versions;
+    }
+    versions.push({
+      version: approved[0].beforeState?.version ?? 1,
+      state: approved[0].beforeState,
+      amendmentId: null,
+      amendmentType: 'INITIAL',
+      justification: 'Initial allocation',
+      decidedBy: a.createdBy,
+      decidedAt: stamp(a.createdAt),
+      isCurrent: false
+    });
+    for (let i = 0; i < approved.length; i++) {
+      const m = approved[i];
+      const ver = m.targetVersion ?? (m.beforeState?.version ? m.beforeState.version + 1 : i + 2);
+      versions.push({
+        version: ver,
+        state: { ...m.proposedState, version: ver },
+        amendmentId: m.id,
+        amendmentType: m.amendmentType,
+        justification: m.justification,
+        decidedBy: m.decidedBy,
+        decidedAt: stamp(m.decidedAt),
+        isCurrent: i === approved.length - 1
+      });
+    }
+    return versions;
+  }
+
+  async createAmendment(user: AuthUser, allocationId: string, dto: CreateAmendmentDto, ctx: RequestContext) {
+    const a = await this.getAllocation(allocationId);
+    await this.assertAllocationScope(user, a, true);
+    const { before, proposed, parent, changePct, impact } = await this.computeAmendmentImpact(a, dto);
+    if (impact.exceedsParent) {
       throw Errors.unprocessable('Amended quantity exceeds what is available under the parent allocation', [impact]);
     }
-    if (proposed.npsbMT < kids.npsb || proposed.ureaMT < kids.urea) {
-      impact.alternatives = ['Reduce sub-allocations first, or amend the child lines proportionally'];
+    if (impact.belowReceivedMT && !['QUALITY_CORRECTION', 'ADMINISTRATIVE_CORRECTION'].includes(dto.type)) {
+      throw Errors.unprocessable(`Amended total cannot be less than already received ${a.receivedMt} MT`, [impact]);
     }
     const id = shortId('AMD');
     const evidence = (dto.evidence || []).map(e => ({ name: e.name, ...(e.url ? { url: e.url } : {}) }));
@@ -358,18 +577,28 @@ export class QuotaService {
     if (!dto.approve && !dto.comments) throw Errors.badRequest('Comments are required when rejecting an amendment');
     await this.ds.transaction(async m => {
       const signature = await this.signatures.sign(user, dto, 'QUOTA_AMENDMENT', m0.id, { approve: dto.approve, proposed: m0.proposedState }, m);
+      const cur = await this.getAllocation(a.id, m);
+      const nextVersion = dto.approve ? cur.version + 1 : null;
       await m.getRepository(QuotaAmendment).update({ id: m0.id }, {
-        status: dto.approve ? 'APPROVED' : 'REJECTED', decidedBy: user.name, decisionComments: dto.comments || null, signatureId: signature.id, decidedAt: new Date()
+        status: dto.approve ? 'APPROVED' : 'REJECTED', decidedBy: user.name, decisionComments: dto.comments || null,
+        signatureId: signature.id, targetVersion: nextVersion, decidedAt: new Date()
       });
       if (dto.approve) {
         const p = m0.proposedState || {};
-        const cur = await this.getAllocation(a.id, m);
         await m.getRepository(QuotaAllocation).update({ id: a.id }, {
           npsbMt: p.npsbMT, ureaMt: p.ureaMT, otherMt: p.otherMT, deliveryWindow: p.deliveryWindow ?? null, recipientName: p.recipientName,
-          allocationSource: p.allocationSource ?? null, version: cur.version + 1
+          allocationSource: p.allocationSource ?? null, version: nextVersion!
         });
+        const childLines = await m.getRepository(QuotaAllocation).findBy({ parentId: a.id });
+        for (const child of childLines) {
+          await this.notifications.notify({
+            role: child.level === 'PC' ? 'KEBELE' : child.level, unitId: child.unitId ?? undefined,
+            title: `Parent quota amended (${a.recipientName})`,
+            message: `${m0.amendmentType}: ${m0.justification}`, channels: ['IN_APP']
+          }, m);
+        }
       }
-      await this.audit.record(user, dto.approve ? 'QUOTA_AMENDMENT_APPROVED' : 'QUOTA_AMENDMENT_REJECTED', a.id, { amendmentId: m0.id, comments: dto.comments, signatureId: signature.id }, ctx, m);
+      await this.audit.record(user, dto.approve ? 'QUOTA_AMENDMENT_APPROVED' : 'QUOTA_AMENDMENT_REJECTED', a.id, { amendmentId: m0.id, comments: dto.comments, signatureId: signature.id, targetVersion: nextVersion }, ctx, m);
       await this.notifications.notify({
         role: a.level === 'PC' ? 'KEBELE' : a.level, unitId: a.unitId, title: `Quota amendment ${dto.approve ? 'approved' : 'rejected'}`,
         message: `${a.recipientName}: ${m0.amendmentType}. ${m0.justification}`, channels: ['IN_APP', 'SMS']

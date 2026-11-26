@@ -11,7 +11,8 @@ import { AuditService } from '../audit/audit.service';
 
 const MENU = {
   en: 'Welcome to FDRE EFMIS Mobile Portal\n1. Check Union Quota\n2. Track Vessel/Shipment\n3. Store Stock\n4. Report Delay\n0. Main Menu',
-  am: 'እንኳን ወደ ኢፌዲሪ EFMIS ሞባይል በደህና መጡ\n1. የዩኒየን/ማህበር ኮታ እይ\n2. የመርከብ/ጭነት መረጃ\n3. የመጋዘን ክምችት\n4. መዘግየት ሪፖርት አድርግ\n0. ዋና ማውጫ'
+  am: 'እንኳን ወደ ኢፌዲሪ EFMIS ሞባይል በደህና መጡ\n1. የዩኒየን/ማህበር ኮታ እይ\n2. የመርከብ/ጭነት መረጃ\n3. የመጋዘን ክምችት\n4. መዘግየት ሪፖርት አድርግ\n0. ዋና ማውጫ',
+  om: 'Baga gara EFMIS Moobaayilii FDRE nagaan dhuftan\n1. Kootaa Waldaa Ilaali\n2. Odeeffannoo Doonii/Fe’umsaa\n3. Kuusaa Mana Kuusaa\n4. Turtii Gabaasi\n0. Baafata Ijoo'
 };
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -29,29 +30,63 @@ export class UssdService {
     private readonly audit: AuditService
   ) {}
 
-  private async pcAllocation() {
-    const a = await this.allocations.findOne({ where: { level: 'PC' }, order: { sort: 'ASC' } });
+  private async pcAllocation(phone?: string) {
+    let a: QuotaAllocation | null = null;
+    if (phone) {
+      const clean = phone.replace(/\s+/g, '');
+      const [u] = await this.ds.query(
+        `SELECT admin_unit_id AS "adminUnitId", kebele_id AS "kebeleId", woreda_id AS "woredaId", region_id AS "regionId"
+         FROM users WHERE phone = $1 LIMIT 1`,
+        [clean]
+      );
+      const unitIds = [u?.adminUnitId, u?.kebeleId, u?.woredaId, u?.regionId].filter(Boolean);
+      if (unitIds.length) {
+        a = await this.allocations
+          .createQueryBuilder('a')
+          .where('a.unitId IN (:...unitIds)', { unitIds })
+          .orderBy("CASE WHEN a.level = 'PC' THEN 0 ELSE 1 END", 'ASC')
+          .addOrderBy('a.sort', 'ASC')
+          .getOne();
+      }
+    }
+    if (!a) {
+      a = await this.allocations.findOne({ where: { level: 'PC' }, order: { sort: 'ASC' } });
+    }
     if (!a) return null;
     const total = a.npsbMt + a.ureaMt + a.otherMt;
     return {
-      nameEn: a.recipientName, totalMT: total, receivedMT: a.receivedMt,
+      nameEn: a.recipientName,
+      nameAm: a.recipientNameAm || a.recipientName,
+      window: a.deliveryWindow || 'TBD',
+      status: a.status,
+      totalMT: total,
+      receivedMT: a.receivedMt,
       quintals: { npsb: Math.round(a.npsbMt * 10), urea: Math.round(a.ureaMt * 10) },
       deliveredPct: total ? round((a.receivedMt / total) * 100, 1) : 0
     };
   }
 
   async reply(steps: string[], phone: string | undefined, lang: string): Promise<string> {
-    const am = lang === 'am';
-    const back = am ? '\n0. ተመለስ' : '\n0. Back';
+    const l = lang === 'am' ? 'am' : lang === 'om' ? 'om' : 'en';
+    const am = l === 'am';
+    const om = l === 'om';
+    const back = am ? '\n0. ተመለስ' : om ? '\n0. Duubatti' : '\n0. Back';
     const last = steps[steps.length - 1];
-    if (!steps.length || last === '0' || last === '*804#' || last === '') return `CON ${MENU[am ? 'am' : 'en']}`;
+    if (!steps.length || last === '0' || last === '*804#' || last === '') return `CON ${MENU[l]}`;
     const first = steps[0];
     if (first === '1') {
-      const a = await this.pcAllocation();
+      const a = await this.pcAllocation(phone);
       if (a) {
         const pending = Math.round(Math.max(a.totalMT - a.receivedMT, 0) * 10);
-        return `CON ${a.nameEn} Quota:\n- NPSB: ${fmt(a.quintals.npsb)} Qtl\n- Urea: ${fmt(a.quintals.urea)} Qtl\nDelivered: ${Math.round(a.deliveredPct)}%\nPending: ${fmt(pending)} Qtl${back}`;
+        if (am) {
+          return `CON ${a.nameAm} ኮታ:\n- NPSB: ${fmt(a.quintals.npsb)} ኩንታል\n- ዩሪያ: ${fmt(a.quintals.urea)} ኩንታል\nየደረሰ: ${Math.round(a.deliveredPct)}%\nቀሪ: ${fmt(pending)} ኩንታል\nጊዜ: ${a.window}${back}`;
+        }
+        if (om) {
+          return `CON Kootaa ${a.nameEn}:\n- NPSB: ${fmt(a.quintals.npsb)} Qtl\n- Yuuriyaa: ${fmt(a.quintals.urea)} Qtl\nKan gahe: ${Math.round(a.deliveredPct)}%\nKan hafe: ${fmt(pending)} Qtl\nYeroo: ${a.window}${back}`;
+        }
+        return `CON ${a.nameEn} Quota (${a.status}):\n- NPSB: ${fmt(a.quintals.npsb)} Qtl\n- Urea: ${fmt(a.quintals.urea)} Qtl\nDelivered: ${Math.round(a.deliveredPct)}%\nPending: ${fmt(pending)} Qtl\nWindow: ${a.window}${back}`;
       }
+      return `CON ${am ? 'ምንም የተመደበ ኮታ አልተገኘም።' : om ? 'Kootaan ramadame hin argamne.' : 'No allocation found for your cooperative.'}${back}`;
     }
     if (first === '2') {
       const v = await this.vessels.findOne({ where: {}, order: { etaDjibouti: 'ASC' } });
