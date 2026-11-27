@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  Matches,
   IsNumber,
   IsOptional,
   IsString,
@@ -11,12 +12,11 @@ import {
   ValidateNested
 } from 'class-validator';
 import { DEMAND_SUBMISSION_STATUSES } from '../entities/demand-submission.entity';
-import { FERTILIZER_TYPES } from '../entities/demand-line.entity';
 
 export class CreateDemandLineDto {
-  @ApiProperty({ enum: FERTILIZER_TYPES, example: 'UREA' })
+  @ApiProperty({ example: 'UREA', description: 'Code of a fertilizer type set up in Admin > Agronomy' })
   @IsString()
-  @IsIn(FERTILIZER_TYPES)
+  @Matches(/^[A-Z][A-Z0-9_]{1,19}$/)
   fertilizerType: string;
 
   @ApiProperty({ example: 4.5, description: 'Requested quantity in quintals' })

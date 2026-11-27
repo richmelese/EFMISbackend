@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 const MODULES = path.join(__dirname, 'modules');
-const PLATFORM = ['auth', 'users', 'settings', 'audit', 'signatures', 'comments', 'alerts', 'notifications', 'admin-units', 'seasons', 'workflow', 'outbox', 'storage', 'external', 'scheduler'];
+const PLATFORM = ['auth', 'users', 'settings', 'audit', 'signatures', 'comments', 'alerts', 'notifications', 'admin-units', 'seasons', 'workflow', 'outbox', 'storage', 'external', 'scheduler', 'agronomy'];
 const DOMAIN = ['farmers', 'demand', 'reviews', 'regional', 'aggregation', 'national', 'quota', 'integrations', 'reports', 'dashboard', 'ussd', 'logistics'];
 
 const KNOWN_DEBT: Record<string, string> = {

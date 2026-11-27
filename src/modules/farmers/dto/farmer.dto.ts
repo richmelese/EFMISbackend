@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested
 } from 'class-validator';
 import { RULES } from '../../../common/constants/rules';
 import { IRRIGATION_TYPES } from '../entities/farm.entity';
@@ -14,8 +14,10 @@ const emptyToUndefined = ({ value }: { value: unknown }) => {
 };
 
 export class DemandLineDto {
-  @ApiProperty({ enum: RULES.fertilizerTypes, example: 'NPSB' })
-  @IsIn(RULES.fertilizerTypes)
+  @ApiProperty({ example: 'NPSB', description: 'Code of an active fertilizer type (Admin > Agronomy)' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,19}$/)
   type: string;
 
   @ApiProperty({ example: 7.5, description: 'Requested quantity (quintals)' })
@@ -86,6 +88,8 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional({ example: 7.5 }) @IsOptional() @Type(() => Number) @IsNumber() @Min(0) reqNpsb?: number;
   @ApiPropertyOptional({ example: 9 }) @IsOptional() @Type(() => Number) @IsNumber() @Min(0) reqUrea?: number;
   @ApiPropertyOptional({ type: GpsDto }) @IsOptional() @ValidateNested() @Type(() => GpsDto) gps?: GpsDto;
+  @ApiPropertyOptional({ type: Object, example: { fayda: true, land: false, ati: false }, description: 'Checks the officer confirmed by hand instead of the registry (recorded as manual, under their name)' })
+  @IsOptional() @IsObject() manualChecks?: { fayda?: boolean; land?: boolean; ati?: boolean };
   @ApiPropertyOptional() @IsOptional() @IsBoolean() consent?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() clientUuid?: string;

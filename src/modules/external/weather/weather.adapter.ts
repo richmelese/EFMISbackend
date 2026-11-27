@@ -5,6 +5,7 @@ import { Repository } from "typeorm";
 import { WeatherCache } from "../entities/weather-cache.entity";
 import { AdminUnitsService } from "../../admin-units/admin-units.service";
 import { stamp } from "../../../common/utils/helpers";
+import { assessSeasonRainfall, remainingWindow, shiftYears, windowTotal } from "./seasonal-rainfall";
 
 export interface WeatherRiskDto {
   unitId: string;
@@ -19,6 +20,13 @@ export interface WeatherRiskDto {
   source: "WEATHER_API" | "WEATHER_CACHE" | "WEATHER_SYNTHESIZED";
 }
 
+/** A seasonal outlook is revised about once a month, so a week-old answer is still good. */
+export const SEASON_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SEASONAL_DATA_VERSION = "Open-Meteo-Seasonal-v1";
+const NORMAL_YEARS = 10;
+/** How long a request waits for the seasonal lookup before carrying on without it. */
+export const SEASON_WAIT_MS = 4000;
+
 /** A coordinate forecast is only good for a short while: after this it is fetched again. */
 export const COORD_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -32,6 +40,102 @@ export class WeatherAdapter {
     @InjectRepository(WeatherCache)
     private readonly cacheRepo: Repository<WeatherCache>,
   ) {}
+
+  private seasonalPausedUntil = 0;
+
+  /**
+   * Rainfall outlook for one season at a GPS point: the seasonal forecast (ensemble) for the dates still ahead,
+   * compared with the average of the same dates over the last 10 years. Stored for a week. The seasonal service can
+   * be slow, so when it has not answered in a few seconds the request carries on with the unit's own risk while the
+   * lookup finishes in the background and is stored for the next request. When the services are unreachable the
+   * last stored outlook (any age) is used.
+   */
+  async getSeasonRiskByCoords(
+    lat: number,
+    lon: number,
+    season: { name: string; startsOn: string; endsOn: string },
+    fallbackUnitId?: string,
+  ): Promise<WeatherRiskDto> {
+    const window = remainingWindow(season.startsOn, season.endsOn, new Date());
+    if (!window) return this.getRiskByCoords(lat, lon, fallbackUnitId);
+
+    const key = `S_${lat.toFixed(3)}_${lon.toFixed(3)}_${season.startsOn.replace(/-/g, "")}`;
+    const cached = await this.cacheRepo.findOne({ where: { unitId: key } });
+    if (cached && Date.now() - new Date(cached.fetchedAt).getTime() < SEASON_CACHE_TTL_MS) {
+      return this.mapFromCache(cached, "WEATHER_CACHE");
+    }
+
+    if (Date.now() >= this.seasonalPausedUntil) {
+      const lookup = (async (): Promise<WeatherRiskDto | null> => {
+        try {
+          const outlook = await this.fetchSeasonOutlook(lat, lon, window);
+          if (!outlook) return null;
+          const saved = await this.saveToCache({
+            unitId: key,
+            unitType: "SEASON",
+            droughtRisk: outlook.droughtRisk,
+            floodRisk: outlook.floodRisk,
+            rainfallAnomalyPct: outlook.anomalyPct,
+            seasonalForecast: `${season.name}: ${outlook.forecastMm} mm forecast vs ${outlook.normalMm} mm normal (${outlook.anomalyPct > 0 ? "+" : ""}${outlook.anomalyPct}%)`.slice(0, 100),
+            confidence: "MEDIUM",
+            dataVersion: SEASONAL_DATA_VERSION,
+            fetchedAt: new Date(),
+          });
+          return this.mapFromCache(saved, "WEATHER_API");
+        } catch (err) {
+          this.seasonalPausedUntil = Date.now() + 60_000;
+          this.logger.debug(`Seasonal outlook unavailable; paused for 60s: ${(err as Error).message}`);
+          return null;
+        }
+      })();
+      const quick = await Promise.race([lookup, new Promise<"SLOW">((resolve) => setTimeout(() => resolve("SLOW"), SEASON_WAIT_MS))]);
+      if (quick && quick !== "SLOW") return quick;
+    }
+
+    if (cached) return this.mapFromCache(cached, "WEATHER_CACHE");
+    return this.getRiskByCoords(lat, lon, fallbackUnitId);
+  }
+
+  private async fetchSeasonOutlook(lat: number, lon: number, window: { from: string; to: string; days: number }) {
+    const today = new Date().toISOString().slice(0, 10);
+    // The seasonal forecast reaches 217 days ahead (about 190 days with values for every member).
+    const horizon = new Date(Date.parse(today) + 216 * 86_400_000).toISOString().slice(0, 10);
+    const asked = window.to > horizon ? horizon : window.to;
+    const daysAhead = Math.round((Date.parse(asked) - Date.parse(today)) / 86_400_000) + 1;
+    const tz = "Africa%2FAddis_Ababa";
+    const forecastUrl = `https://seasonal-api.open-meteo.com/v1/seasonal?latitude=${lat}&longitude=${lon}&daily=precipitation_sum&forecast_days=${Math.min(217, Math.max(1, daysAhead))}&timezone=${tz}`;
+    const archiveUrl = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${shiftYears(window.from, NORMAL_YEARS)}&end_date=${shiftYears(asked, 1)}&daily=precipitation_sum&timezone=${tz}`;
+    const [fRes, aRes] = await Promise.all([
+      fetch(forecastUrl, { signal: AbortSignal.timeout(25_000) }),
+      fetch(archiveUrl, { signal: AbortSignal.timeout(25_000) }),
+    ]);
+    if (!fRes.ok || !aRes.ok) return null;
+    const forecast = ((await fRes.json()) as any)?.daily;
+    const archive = ((await aRes.json()) as any)?.daily;
+    if (!forecast?.time || !archive?.time) return null;
+
+    // Use only the dates the forecast has values for, on both sides of the comparison.
+    const series: Array<number | null> = forecast.precipitation_sum ?? [];
+    let last = series.length - 1;
+    while (last >= 0 && (series[last] === null || series[last] === undefined)) last--;
+    if (last < 0) return null;
+    const to = forecast.time[last] < asked ? (forecast.time[last] as string) : asked;
+    if (to < window.from) return null;
+
+    const memberKeys = Object.keys(forecast).filter((k) => k.startsWith("precipitation_sum_member"));
+    if (memberKeys.length === 0) return null;
+    const memberTotals = memberKeys
+      .map((k) => windowTotal(forecast.time, forecast[k], window.from, to))
+      .filter((v): v is number => v !== null);
+
+    const normals: number[] = [];
+    for (let y = 1; y <= NORMAL_YEARS; y++) {
+      const total = windowTotal(archive.time, archive.precipitation_sum, shiftYears(window.from, y), shiftYears(to, y));
+      if (total !== null) normals.push(total);
+    }
+    if (normals.length < 5) return null;
+    return assessSeasonRainfall(memberTotals, normals.reduce((x, y) => x + y, 0) / normals.length);
+  }
 
   /**
    * Resolves meteorological risk profile by GPS coordinates (lat, lon) with Open-Meteo

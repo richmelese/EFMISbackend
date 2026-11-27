@@ -77,5 +77,10 @@ export async function seedReference(m: EntityManager, kebeleEscalationDays: numb
   }
 
   await m.getRepository(RoleEntity).save([...ROLES, ...LOGISTICS_ROLES].map(r => ({ id: r.id, name: r.name, level: r.level, description: r.desc, baseRole: r.id, isSystem: true, active: true })));
-  await m.getRepository(FertilizerType).save(FERTILIZER_TYPES.map(f => ({ code: f.code, name: f.name, unit: f.unit, color: f.color, description: f.desc })));
+  await m.getRepository(FertilizerType).save(
+    FERTILIZER_TYPES.map((f, i) => {
+      const builtIn = f.code === 'NPSB' || f.code === 'UREA';
+      return { code: f.code, name: f.name, unit: f.unit, color: f.color, description: f.desc, builtIn, active: builtIn, sort: builtIn ? (f.code === 'NPSB' ? 1 : 2) : 100 + i };
+    })
+  );
 }

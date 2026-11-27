@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AgronomyService } from '../agronomy/agronomy.service';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
@@ -24,7 +25,7 @@ import { AuditService } from '../audit/audit.service';
 import { WorkflowService } from '../workflow/workflow.service';
 import { FAYDA_MESSAGES, FaydaRecord } from '../external/connectors/types';
 import { FarmerVerificationService } from './verification.service';
-import { ageGroupFromDob, ATI_MESSAGES, LandCheck, NO_FAYDA_MESSAGE, normalizeFaydaId } from './verification-rules';
+import { AtiCheck, ageGroupFromDob, ATI_MESSAGES, LandCheck, NO_FAYDA_MESSAGE, normalizeFaydaId, validFaydaFormat } from './verification-rules';
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
@@ -102,6 +103,7 @@ export class FarmersService {
     private readonly verification: FarmerVerificationService,
     private readonly hierarchy: HierarchyService,
     private readonly recommendations: RecommendationService,
+    @Optional() private readonly agronomy: AgronomyService | undefined,
     private readonly events: DomainEvents
   ) {}
 
@@ -426,14 +428,14 @@ export class FarmersService {
     return this.manyToFrontend(await qb.getMany());
   }
 
-  async recommendation(farmSizeHa: unknown, kebeleId?: string, crop?: string, lat?: string | number, lon?: string | number, seasonId?: string) {
+  async recommendation(farmSizeHa: unknown, kebeleId?: string, crop?: string, lat?: string | number, lon?: string | number, seasonId?: string, previousCrops?: string[]) {
     const ha = Number(farmSizeHa) || 0;
     const coords =
       lat !== undefined && lon !== undefined && !isNaN(Number(lat)) && !isNaN(Number(lon))
         ? { lat: Number(lat), lon: Number(lon) }
         : undefined;
 
-    const res = await this.recommendations.previewRecommendation(ha, kebeleId, crop, coords, seasonId);
+    const res = await this.recommendations.previewRecommendation(ha, kebeleId, crop, coords, seasonId, previousCrops);
     return {
       ...res,
       anomalyThresholdPct: await this.anomalyThreshold()
@@ -554,6 +556,17 @@ export class FarmersService {
     };
   }
 
+  /** A new request may only use fertilizer types that are switched on in Admin > Agronomy. */
+  private async assertFertilizerCodes(lines: Array<{ type: string }>): Promise<void> {
+    if (!lines.length || !this.agronomy) return;
+    const active = new Set((await this.agronomy.activeFertilizers()).map(f => f.code));
+    const unknown = lines.find(l => !active.has(l.type === 'NPS_B' ? 'NPSB' : l.type));
+    if (unknown) {
+      const message = `Fertilizer ${unknown.type} is not available. Choose one of: ${[...active].join(', ')}.`;
+      throw Errors.unprocessable(message, [{ field: 'demands', message }]);
+    }
+  }
+
   /** A farm's GPS point must lie inside the closest admin-unit outline at or above the farmer's unit (when one exists). */
   private async assertGpsInside(unitId: string, gps: { lat: number; lng: number } | null | undefined, m: EntityManager = this.ds.manager): Promise<void> {
     if (!gps) return;
@@ -605,6 +618,7 @@ export class FarmersService {
     const demandInput = input.demands && input.demands.length
       ? input.demands
       : [{ type: 'NPSB', requestedQtl: input.reqNpsb }, { type: 'UREA', requestedQtl: input.reqUrea }].filter(d => d.requestedQtl !== undefined && d.requestedQtl !== null);
+    await this.assertFertilizerCodes(demandInput);
     const rates = await this.recommendations.ratesForRegion(k.regionId);
     const lines = demandInput.map(d => {
       const recommended = this.recommendations.recommendedQtl(rates, d.type, input.farmSizeHa);
@@ -692,7 +706,7 @@ export class FarmersService {
       const unitCtx = { ...ctx, unitId: k.unitId };
 
       if (source === 'ONLINE') {
-        await this.audit.record(user, 'FARMER_REGISTERED', id, { new: { name: out.name, kebele: out.kebele, farms: out.farms, demands: out.demands } }, unitCtx, m);
+        await this.audit.record(user, 'FARMER_REGISTERED', id, { new: { name: out.name, kebele: out.kebele, farms: out.farms, demands: out.demands }, manuallyVerified: Object.entries(input.manualChecks ?? {}).filter(([, v]) => v === true).map(([k]) => k) }, unitCtx, m);
         await this.notifications.notify({
           role: 'KEBELE', unitId: out.kebeleId, title: 'New farmer demand submitted', message: `${out.name} (${out.id}) is pending kebele review`, link: '/kebele/pending'
         }, m);
@@ -723,7 +737,14 @@ export class FarmersService {
     const warnings: string[] = [];
     let faydaStatus = 'FAYDA_VERIFICATION_PENDING';
     let faydaRecord: FaydaRecord | null = null;
-    if (faydaId) {
+    const manual = input.manualChecks ?? {};
+    if (manual.fayda === true) {
+      // Confirmed by hand. A number, when given, must still look like a Fayda number and must not belong to another farmer (checked above).
+      if (faydaId && !validFaydaFormat(faydaId)) throw Errors.unprocessable(FAYDA_MESSAGES.INVALID, [{ field: 'faydaId', message: FAYDA_MESSAGES.INVALID }]);
+      logIds.push(await this.verification.manual('FAYDA', faydaId ?? 'no-fayda-id', { user }));
+      faydaStatus = 'VERIFIED_ACTIVE';
+      warnings.push('Fayda was marked as verified manually.');
+    } else if (faydaId) {
       const { check, logId } = await this.verification.fayda(faydaId, { user, expected: { firstName: input.firstName, gender: input.gender } });
       logIds.push(logId);
       if (check.status === 'INVALID') throw Errors.unprocessable(check.message, [{ field: 'faydaId', message: check.message }]);
@@ -739,7 +760,11 @@ export class FarmersService {
     }
 
     let land: LandCheck | null = null;
-    if (cert) {
+    if (manual.land === true) {
+      logIds.push(await this.verification.manual('NRLAIS', cert ?? 'no-certificate', { user }));
+      land = { status: 'VERIFIED', registeredAreaHa: input.farmSizeHa };
+      warnings.push('The land certificate was marked as verified manually.');
+    } else if (cert) {
       const landResult = await this.verification.land(cert, { user });
       land = landResult.check;
       logIds.push(landResult.logId);
@@ -747,8 +772,16 @@ export class FarmersService {
       if (land.status === 'UNAVAILABLE') warnings.push(land.message);
     }
 
-    const { check: ati, logId: atiLog } = await this.verification.ati({ faydaId, fullName, kebeleId }, { user });
-    logIds.push(atiLog);
+    let ati: AtiCheck;
+    if (manual.ati === true) {
+      logIds.push(await this.verification.manual('ATI', faydaId ? `fayda:${faydaId}` : `name:${fullName}@${kebeleId}`, { user }));
+      ati = { status: 'NO_MATCH' };
+      warnings.push('The farmer registry (ATI) check was marked as verified manually.');
+    } else {
+      const atiResult = await this.verification.ati({ faydaId, fullName, kebeleId }, { user });
+      ati = atiResult.check;
+      logIds.push(atiResult.logId);
+    }
     if (ati.status === 'REGISTERED_ELSEWHERE') throw Errors.conflict(ati.message, { field: 'faydaId', atiRecord: ati.record });
     if (ati.status === 'MATCH') {
       const linked = await this.findActive('ati', ati.record.atiFarmerId);

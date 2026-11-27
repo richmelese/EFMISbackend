@@ -16,4 +16,14 @@ export class FertilizerType {
 
   @Column({ type: 'text', nullable: true })
   description: string | null;
+
+  @Column({ type: 'boolean', default: true })
+  active: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  sort: number;
+
+  /** NPSB and urea cannot be switched off. */
+  @Column({ type: 'boolean', default: false })
+  builtIn: boolean;
 }

@@ -33,6 +33,11 @@ export class FarmerVerificationService {
     return row.id;
   }
 
+  /** A check the officer confirmed by hand (no registry connected). Logged like any other, with source MANUAL. */
+  async manual(kind: VerificationKind, subject: string, ctx: CheckContext): Promise<string> {
+    return this.record(kind, subject, 'VERIFIED', 'MANUAL', 'MANUAL', ctx);
+  }
+
   async fayda(rawId: string, ctx: CheckContext & { expected?: { firstName?: string; gender?: string } }): Promise<Logged<FaydaCheck>> {
     const faydaId = normalizeFaydaId(rawId);
     const lookup = validFaydaFormat(faydaId) ? await this.faydaApi.lookup(faydaId) : null;

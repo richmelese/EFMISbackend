@@ -109,15 +109,18 @@ export class FarmersController {
   @ApiQuery({ name: "lat", required: false, type: Number })
   @ApiQuery({ name: "lon", required: false, type: Number })
   @ApiQuery({ name: "seasonId", required: false, type: String, description: "Season id or name; defaults to the current season" })
+  @ApiQuery({ name: "previousCrops", required: false, type: String, description: "Crops grown last season, comma separated" })
   recommendation(
     @Query("farmSizeHa") farmSizeHa?: string,
     @Query("kebeleId") kebeleId?: string,
     @Query("crop") crop?: string,
     @Query("lat") lat?: string,
     @Query("lon") lon?: string,
-    @Query("seasonId") seasonId?: string
+    @Query("seasonId") seasonId?: string,
+    @Query("previousCrops") previousCrops?: string
   ) {
-    return this.farmers.recommendation(farmSizeHa, kebeleId, crop, lat, lon, seasonId);
+    const previous = (previousCrops ?? "").split(",").map((c) => c.trim()).filter(Boolean).slice(0, 20);
+    return this.farmers.recommendation(farmSizeHa, kebeleId, crop, lat, lon, seasonId, previous);
   }
 
   @Post("lookup")

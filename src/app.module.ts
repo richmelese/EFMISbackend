@@ -39,6 +39,7 @@ import { UssdModule } from './modules/ussd/ussd.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SchedulerModule } from './modules/scheduler/scheduler.module';
 import { LogisticsModule } from './modules/logistics/logistics.module';
+import { AgronomyModule } from './modules/agronomy/agronomy.module';
 
 @Module({
   imports: [
@@ -53,7 +54,7 @@ import { LogisticsModule } from './modules/logistics/logistics.module';
     CommentsModule, ExternalModule, AdminUnitsModule, SeasonsModule, WorkflowModule, OutboxModule, StorageModule,
     FarmersModule, DemandModule, AggregationModule, ReviewsModule, RegionalModule, NationalModule, QuotaModule,
     IntegrationsModule, ReportsModule, UssdModule, DashboardModule, SchedulerModule,
-    LogisticsModule,
+    LogisticsModule, AgronomyModule,
     SeedModule
   ],
   controllers: [HealthController],

@@ -7,14 +7,19 @@ import { Farmer } from '../farmers/entities/farmer.entity';
 import { Farm } from '../farmers/entities/farm.entity';
 import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
 import { NsisAdapter, SoilProfileDto } from '../external/nsis/nsis.adapter';
-import { WeatherAdapter, WeatherRiskDto } from '../external/weather/weather.adapter';
+import { SEASONAL_DATA_VERSION, WeatherAdapter, WeatherRiskDto } from '../external/weather/weather.adapter';
 import {
   AgronomicRecommendationDto,
   FertilizerRecommendationItemDto,
   SeasonTimelineDto
 } from './dto/recommendation-response.dto';
 import { SeasonsService } from '../seasons/seasons.service';
+import { AgronomyService } from '../agronomy/agronomy.service';
+import type { Crop } from '../agronomy/entities/crop.entity';
 import { seasonTimeline, SeasonTimeline, timelineAdvisories, timingFor } from './season-timeline';
+
+/** The urea rate never drops below this because of last season's crop. */
+export const MIN_UREA_AFTER_CREDIT_QTL = 0.2;
 
 export const DEFAULT_FERTILIZER_RATES_QTL_HA: Record<string, number> = {
   NPS_B: 1.0,
@@ -71,7 +76,8 @@ export class RecommendationService {
     @InjectRepository(NsisSoilProfile) private readonly soilRepo: Repository<NsisSoilProfile>,
     @Optional() private readonly nsisAdapter?: NsisAdapter,
     @Optional() private readonly weatherAdapter?: WeatherAdapter,
-    @Optional() private readonly seasons?: SeasonsService
+    @Optional() private readonly seasons?: SeasonsService,
+    @Optional() private readonly agronomy?: AgronomyService
   ) {}
 
   /** The season a recommendation is for: the one asked for (id or name), else the current one. */
@@ -107,13 +113,44 @@ export class RecommendationService {
   /**
    * Tailors application rates based on Soil profile, Target Crop, and Seasonal Meteorological Risk.
    */
+  /** Crops and active fertilizer codes the admin has set up (null when the agronomy module is not available). */
+  private async agronomyContext(): Promise<{ crops?: Crop[]; fertilizers?: string[] }> {
+    if (!this.agronomy) return {};
+    try {
+      const [crops, fertilizers] = await Promise.all([this.agronomy.activeCrops(), this.agronomy.activeFertilizers()]);
+      return { crops, fertilizers: fertilizers.map(f => f.code) };
+    } catch {
+      return {};
+    }
+  }
+
+  /** The crop's rates from the admin list, else the built-in baselines. */
+  private resolveCrop(cropName: string | null | undefined, crops?: Crop[]): { key: string; baseline: CropBaseline | null; row: Crop | null } {
+    const builtIn = resolveCropKey(cropName);
+    if (crops) {
+      const wanted = (cropName || '').toUpperCase().replace(/\s+/g, ' ').trim();
+      const row = crops.find(c => c.name.toUpperCase() === wanted || c.name.toUpperCase() === builtIn.key) ?? null;
+      if (row) {
+        const hasRates = row.rates.NPSB !== undefined || row.rates.UREA !== undefined;
+        return {
+          key: row.name.toUpperCase(),
+          row,
+          baseline: hasRates
+            ? { npsbRateQtl: row.rates.NPSB ?? 1.0, ureaRateQtl: row.rates.UREA ?? 1.2, maxUreaQtl: row.maxRates.UREA ?? 1.8, isLegume: row.isLegume }
+            : null
+        };
+      }
+    }
+    return { ...builtIn, row: null };
+  }
+
   tailorRates(
     soil: SoilProfileDto | null,
     cropName?: string | null,
     weather?: WeatherRiskDto | null,
-    context?: { timeline?: SeasonTimeline | null; irrigated?: boolean }
+    context?: { timeline?: SeasonTimeline | null; irrigated?: boolean; crops?: Crop[]; fertilizers?: string[]; previousCrops?: string[] }
   ): { rates: Record<string, number>; advisories: string[] } {
-    const { key: cropKey, baseline } = resolveCropKey(cropName);
+    const { key: cropKey, baseline, row: cropRow } = this.resolveCrop(cropName, context?.crops);
     const cropBase = baseline || {
       npsbRateQtl: soil?.recommendedRatesKgHa ? roundTo(soil.recommendedRatesKgHa.NPSB / 100, 2) : 1.0,
       ureaRateQtl: soil?.recommendedRatesKgHa ? roundTo(soil.recommendedRatesKgHa.UREA / 100, 2) : 1.2,
@@ -138,6 +175,15 @@ export class RecommendationService {
       }
     }
 
+    // 1b. Last season's crop: some leave nitrogen behind, so the next crop needs less urea (percent set per crop by an admin)
+    const previous = (context?.previousCrops ?? []).map(name => this.resolveCrop(name, context?.crops).row).filter((r): r is Crop => !!r);
+    const credit = Math.max(0, ...previous.map(r => r.nitrogenCreditPct || 0));
+    if (credit > 0 && !cropBase.isLegume) {
+      urea = roundTo(Math.max(Math.min(urea, MIN_UREA_AFTER_CREDIT_QTL), urea * (1 - credit / 100)), 2);
+      const from = previous.find(r => (r.nitrogenCreditPct || 0) === credit)!.name;
+      advisories.push(`Last season's ${from}: Urea reduced by ${credit}% for the nitrogen it leaves in the soil.`);
+    }
+
     // 2. Crop-specific advisory
     if (!baseline && cropKey) {
       advisories.push(`No crop-specific rates for ${cropName?.trim()}: quantities follow the soil profile defaults.`);
@@ -152,15 +198,18 @@ export class RecommendationService {
     advisories.push(...timelineAdvisories(context?.timeline ?? null));
 
     // 4. Meteorological seasonal risk adjustments (REQ-1.5-002). Water on irrigated land does not depend on rain.
+    let factor = 1;
     const irrigated = Boolean(context?.irrigated) || context?.timeline?.type === 'IRRIGATION';
     if (irrigated) {
       if (weather) advisories.push('Irrigated season/land: rainfall and drought risk are not used to adjust the rates.');
     } else if (weather) {
       if (weather.droughtRisk === 'SEVERE') {
+        factor = 0.7;
         npsb = roundTo(npsb * 0.7, 2);
         urea = roundTo(urea * 0.7, 2);
         advisories.push('Severe drought alert: chemical fertilizer rate reduced by 30% to prevent root burn.');
       } else if (weather.droughtRisk === 'HIGH') {
+        factor = 0.85;
         npsb = roundTo(npsb * 0.85, 2);
         urea = roundTo(urea * 0.85, 2);
         advisories.push('High drought risk: fertilizer dosage scaled by -15%; split top-dressing upon rainfall.');
@@ -176,6 +225,14 @@ export class RecommendationService {
       NPS: npsb,
       NPK_ZN: npsb
     };
+
+    // Fertilizer types the admin added: the crop's own rate when set, else 1.0 q/ha, with the same weather scaling.
+    for (const code of context?.fertilizers ?? []) {
+      if (code === 'NPSB' || code === 'NPS_B' || code === 'UREA') continue;
+      const own = cropRow?.rates[code];
+      if (own !== undefined) rates[code] = roundTo(own * factor, 2);
+      else if (rates[code] === undefined) rates[code] = roundTo(1.0 * factor, 2);
+    }
 
     return { rates, advisories };
   }
@@ -222,7 +279,8 @@ export class RecommendationService {
     kebeleId?: string | null,
     crop?: string | null,
     coords?: { lat: number; lon: number },
-    seasonRef?: string | null
+    seasonRef?: string | null,
+    previousCrops?: string[]
   ): Promise<{
     farmSizeHa: number;
     regionId: string | null;
@@ -249,18 +307,21 @@ export class RecommendationService {
       }
     }
 
+    const timeline = await this.timelineFor(seasonRef);
     if (this.weatherAdapter) {
       try {
         weather = coords
-          ? await this.weatherAdapter.getRiskByCoords(coords.lat, coords.lon, unitId)
+          ? timeline
+            ? await this.weatherAdapter.getSeasonRiskByCoords(coords.lat, coords.lon, { name: timeline.seasonName, startsOn: timeline.startsOn, endsOn: timeline.endsOn }, unitId)
+            : await this.weatherAdapter.getRiskByCoords(coords.lat, coords.lon, unitId)
           : await this.weatherAdapter.getRisk(unitId);
       } catch {
         weather = null;
       }
     }
 
-    const timeline = await this.timelineFor(seasonRef);
-    const { rates, advisories } = this.tailorRates(soil, crop, weather, { timeline });
+    const { rates, advisories } = this.tailorRates(soil, crop, weather, { timeline, previousCrops, ...(await this.agronomyContext()) });
+    if (weather?.dataVersion === SEASONAL_DATA_VERSION) advisories.push(`Season rainfall outlook: ${weather.seasonalForecast}.`);
 
     return {
       farmSizeHa: ha,
@@ -321,10 +382,13 @@ export class RecommendationService {
       }
     }
 
+    const timeline = await this.timelineFor(options?.seasonId);
     if (this.weatherAdapter) {
       try {
         weather = lat && lng
-          ? await this.weatherAdapter.getRiskByCoords(lat, lng, fallbackUnit)
+          ? timeline
+            ? await this.weatherAdapter.getSeasonRiskByCoords(lat, lng, { name: timeline.seasonName, startsOn: timeline.startsOn, endsOn: timeline.endsOn }, fallbackUnit)
+            : await this.weatherAdapter.getRiskByCoords(lat, lng, fallbackUnit)
           : await this.weatherAdapter.getRisk(fallbackUnit);
       } catch {
         weather = null;
@@ -332,18 +396,20 @@ export class RecommendationService {
     }
 
     // Resolve target crop: from explicit options, or farmer's primary plot crops, or legacy targetCrop
-    const targetCrop = options?.crop || (farmer as any).targetCrop || farms.flatMap(f => f.crops || [])[0] || undefined;
+    // Last season's crops are the previous crops, never this season's target.
+    const targetCrop = options?.crop || (farmer as any).targetCrop || undefined;
+    const previousCrops = [...new Set(farms.flatMap(f => f.crops || []))];
 
     let rates: Record<string, number>;
     let advisories: string[] = [];
 
-    const timeline = await this.timelineFor(options?.seasonId);
     const irrigated = farms.some(f => f.irrigation);
 
-    if (soil || weather || targetCrop || timeline) {
-      const tailored = this.tailorRates(soil, targetCrop, weather, { timeline, irrigated });
+    if (soil || weather || targetCrop || timeline || previousCrops.length) {
+      const tailored = this.tailorRates(soil, targetCrop, weather, { timeline, irrigated, previousCrops, ...(await this.agronomyContext()) });
       rates = tailored.rates;
       advisories = tailored.advisories;
+      if (weather?.dataVersion === SEASONAL_DATA_VERSION) advisories.push(`Season rainfall outlook: ${weather.seasonalForecast}.`);
     } else {
       rates = await this.ratesForRegion(farmer.regionId);
     }

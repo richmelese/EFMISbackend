@@ -150,6 +150,36 @@ describe('RecommendationService', () => {
       expect(advisories.some(a => a.includes('Legume'))).toBe(true);
     });
 
+    describe('last season crop', () => {
+      const crop = (name: string, urea: number, credit = 0, isLegume = false) =>
+        ({ name, rates: { NPSB: 1, UREA: urea }, maxRates: { UREA: 2 }, isLegume, nitrogenCreditPct: credit }) as any;
+      const crops = [crop('Wheat', 1.0), crop('Chickpea', 0.2, 25, true), crop('Teff', 0.8), crop('Lean', 0.3)];
+
+      it('cuts urea by the credit of the previous crop and says why', () => {
+        const { rates, advisories } = service.tailorRates(null, 'Wheat', null, { crops, previousCrops: ['Chickpea'] });
+        expect(rates.UREA).toBe(0.75);
+        expect(rates.NPS_B).toBe(1.0);
+        expect(advisories.some(a => a.includes('Chickpea') && a.includes('25%'))).toBe(true);
+      });
+
+      it('changes nothing when the previous crop has no credit, or no crop is known', () => {
+        expect(service.tailorRates(null, 'Wheat', null, { crops, previousCrops: ['Teff'] }).rates.UREA).toBe(1.0);
+        expect(service.tailorRates(null, 'Wheat', null, { crops, previousCrops: [] }).rates.UREA).toBe(1.0);
+        expect(service.tailorRates(null, 'Wheat', null, { crops, previousCrops: ['Unlisted crop'] }).rates.UREA).toBe(1.0);
+      });
+
+      it('uses the largest credit, not the sum, and never goes below the floor', () => {
+        const many = [...crops, crop('Lentil', 0.2, 40, true)];
+        expect(service.tailorRates(null, 'Wheat', null, { crops: many, previousCrops: ['Chickpea', 'Lentil'] }).rates.UREA).toBe(0.6);
+        const heavy = [crop('Lean', 0.3), crop('Fixer', 0.2, 50, true)];
+        expect(service.tailorRates(null, 'Lean', null, { crops: heavy, previousCrops: ['Fixer'] }).rates.UREA).toBe(0.2);
+      });
+
+      it('does not cut urea again for a legume that already needs little', () => {
+        expect(service.tailorRates(null, 'Chickpea', null, { crops, previousCrops: ['Chickpea'] }).rates.UREA).toBe(0.2);
+      });
+    });
+
     it('scales down chemical fertilizer dosage during severe drought to prevent root burn', () => {
       const weather = {
         unitId: 'REG-OROMIA',

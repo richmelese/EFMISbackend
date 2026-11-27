@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -6,6 +6,7 @@ import { NsisSoilCache } from '../entities/nsis-soil-cache.entity';
 import { NsisSoilProfile } from '../../admin-units/entities/nsis-soil-profile.entity';
 import { AdminUnitsService } from '../../admin-units/admin-units.service';
 import { stamp } from '../../../common/utils/helpers';
+import { AgronomyService } from '../../agronomy/agronomy.service';
 
 export interface SoilProfileDto {
   unitId: string;
@@ -20,7 +21,7 @@ export interface SoilProfileDto {
   soilType?: string;
   dataVersion: string;
   lastUpdated: string;
-  source: 'NSIS_API' | 'NSIS_CACHE' | 'NSIS_SYNTHESIZED';
+  source: 'NSIS_API' | 'NSIS_CACHE' | 'NSIS_SYNTHESIZED' | 'ADMIN_PROFILE';
 }
 
 /** Live soil values change slowly and stay cached; a coordinate that fell back to its unit is looked up live again after a day. */
@@ -36,7 +37,8 @@ export class NsisAdapter {
     private readonly config: ConfigService,
     private readonly adminUnits: AdminUnitsService,
     @InjectRepository(NsisSoilCache) private readonly cacheRepo: Repository<NsisSoilCache>,
-    @InjectRepository(NsisSoilProfile) private readonly legacyProfileRepo: Repository<NsisSoilProfile>
+    @InjectRepository(NsisSoilProfile) private readonly legacyProfileRepo: Repository<NsisSoilProfile>,
+    @Optional() private readonly agronomy?: AgronomyService
   ) {}
 
   /**
@@ -188,6 +190,28 @@ export class NsisAdapter {
   async getProfile(unitId: string): Promise<SoilProfileDto> {
     const isLiveApiConfigured = Boolean(this.config.get('integrations.nsisUrl'));
 
+    // 0. A soil profile set by an admin on this unit or the closest unit above it
+    const admin = await this.agronomy?.soilFor(unitId);
+    if (admin) {
+      const p = admin.profile;
+      const unit = await this.adminUnits.byId(unitId).catch(() => null);
+      return {
+        unitId,
+        unitType: unit?.type || 'UNIT',
+        deficiencies: p.deficiencies,
+        acidity: { acidicAreaPct: p.acidity.acidicAreaPct, averagePh: p.acidity.averagePh },
+        organicMatterPct: p.organicMatterPct,
+        recommendedRatesKgHa: p.recommendedRatesKgHa,
+        confidence: p.confidence,
+        verifiedPct: p.confidence === 'HIGH' ? 90 : p.confidence === 'MEDIUM' ? 75 : 50,
+        soilCores: 0,
+        soilType: p.soilType ?? undefined,
+        dataVersion: `ADMIN-PROFILE (${admin.unitName})`,
+        lastUpdated: admin.updatedAt ?? '',
+        source: 'ADMIN_PROFILE'
+      };
+    }
+
     // 1. Check local cache first
     const cached = await this.cacheRepo.findOne({ where: { unitId } });
     if (cached) {
@@ -247,22 +271,21 @@ export class NsisAdapter {
       };
     }
 
-    // Calibrate deterministic local variation based on unitId string hash
-    const delta = this.unitVariance(unitId);
+    // A unit without its own data inherits the parent's values unchanged.
     const calibrated = await this.saveToCache({
       unitId,
       unitType: unit?.type || 'ZONE',
-      nDeficiencyPct: Math.min(99, Math.max(10, baseline.deficiencies.N + delta.n)),
-      pDeficiencyPct: Math.min(99, Math.max(10, baseline.deficiencies.P + delta.p)),
-      sDeficiencyPct: Math.min(99, Math.max(10, baseline.deficiencies.S + delta.s)),
-      bDeficiencyPct: Math.min(99, Math.max(5, baseline.deficiencies.B + delta.b)),
-      znDeficiencyPct: Math.min(99, Math.max(5, baseline.deficiencies.Zn + delta.zn)),
-      kDeficiencyPct: Math.min(99, Math.max(1, baseline.deficiencies.K + delta.k)),
-      acidicAreaPct: Math.min(99, Math.max(0, baseline.acidity.acidicAreaPct + delta.acid)),
-      avgPh: Math.round((baseline.acidity.averagePh + delta.ph) * 10) / 10,
-      organicMatterPct: Math.round((baseline.organicMatterPct + delta.om) * 10) / 10,
-      recommendedNpsbKgHa: Math.max(40, baseline.recommendedRatesKgHa.NPSB + delta.npsb),
-      recommendedUreaKgHa: Math.max(40, baseline.recommendedRatesKgHa.UREA + delta.urea),
+      nDeficiencyPct: Math.min(99, Math.max(10, baseline.deficiencies.N)),
+      pDeficiencyPct: Math.min(99, Math.max(10, baseline.deficiencies.P)),
+      sDeficiencyPct: Math.min(99, Math.max(10, baseline.deficiencies.S)),
+      bDeficiencyPct: Math.min(99, Math.max(5, baseline.deficiencies.B)),
+      znDeficiencyPct: Math.min(99, Math.max(5, baseline.deficiencies.Zn)),
+      kDeficiencyPct: Math.min(99, Math.max(1, baseline.deficiencies.K)),
+      acidicAreaPct: Math.min(99, Math.max(0, baseline.acidity.acidicAreaPct)),
+      avgPh: Math.round(baseline.acidity.averagePh * 10) / 10,
+      organicMatterPct: Math.round((baseline.organicMatterPct) * 10) / 10,
+      recommendedNpsbKgHa: Math.max(40, baseline.recommendedRatesKgHa.NPSB),
+      recommendedUreaKgHa: Math.max(40, baseline.recommendedRatesKgHa.UREA),
       confidence: baseline.confidence,
       verifiedPct: baseline.verifiedPct,
       soilCores: Math.max(50, Math.round(baseline.soilCores / 4)),
@@ -280,28 +303,6 @@ export class NsisAdapter {
     return row ? this.mapFromCache(row, 'NSIS_CACHE') : null;
   }
 
-  private unitVariance(unitId: string) {
-    let hash = 0;
-    for (let i = 0; i < unitId.length; i++) {
-      hash = (hash << 5) - hash + unitId.charCodeAt(i);
-      hash |= 0;
-    }
-    const seed = Math.abs(hash) % 100;
-    return {
-      n: (seed % 11) - 5,
-      p: ((seed * 3) % 15) - 7,
-      s: ((seed * 7) % 13) - 6,
-      b: ((seed * 2) % 9) - 4,
-      zn: ((seed * 5) % 9) - 4,
-      k: (seed % 5) - 2,
-      acid: ((seed * 4) % 15) - 7,
-      ph: (((seed % 7) - 3) * 0.1),
-      om: (((seed % 5) - 2) * 0.1),
-      npsb: ((seed % 5) - 2) * 5,
-      urea: ((seed * 2 % 5) - 2) * 5
-    };
-  }
-
   private async saveToCache(data: Omit<NsisSoilCache, 'id' | 'createdAt' | 'updatedAt'>): Promise<NsisSoilCache> {
     const id = `NSIS-CACHE-${data.unitId}`;
     const row = this.cacheRepo.create({
@@ -311,7 +312,7 @@ export class NsisAdapter {
     return this.cacheRepo.save(row);
   }
 
-  private mapFromCache(c: NsisSoilCache, source: 'NSIS_API' | 'NSIS_CACHE' | 'NSIS_SYNTHESIZED'): SoilProfileDto {
+  private mapFromCache(c: NsisSoilCache, source: 'NSIS_API' | 'NSIS_CACHE' | 'NSIS_SYNTHESIZED' | 'ADMIN_PROFILE'): SoilProfileDto {
     return {
       unitId: c.unitId,
       unitType: c.unitType,
