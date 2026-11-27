@@ -2,7 +2,7 @@ import * as crypto from 'crypto';
 import sharp from 'sharp';
 import { measureImage, qualityProblems, sniff } from './document-checks';
 
-const CONFIG = { minWidth: 800, minHeight: 600, minBrightness: 40, maxBrightness: 225, minSharpness: 40 };
+const CONFIG = { minWidth: 800, minHeight: 600, minBrightness: 40, maxBrightness: 225, minSharpness: 40, checkQuality: true };
 const m = (over = {}) => ({ width: 1000, height: 800, brightness: 128, sharpness: 500, ...over });
 const noise = (w: number, h: number) => sharp(crypto.randomBytes(w * h * 3), { raw: { width: w, height: h, channels: 3 } });
 const flat = (v: number, w = 900, h = 700) => sharp(Buffer.alloc(w * h * 3, v), { raw: { width: w, height: h, channels: 3 } });

@@ -43,6 +43,8 @@ export interface DocumentChecksConfig {
   minBrightness: number;
   maxBrightness: number;
   minSharpness: number;
+  /** Reject small, dark, bright or blurry images. Off by default; switch on with DOC_CHECK_QUALITY=true. */
+  checkQuality: boolean;
 }
 
 export interface RegistryConfig {
@@ -91,7 +93,8 @@ export default (): AppConfig => {
       minHeight: num(process.env.DOC_MIN_HEIGHT, 600),
       minBrightness: num(process.env.DOC_MIN_BRIGHTNESS, 40),
       maxBrightness: num(process.env.DOC_MAX_BRIGHTNESS, 225),
-      minSharpness: num(process.env.DOC_MIN_SHARPNESS, 40)
+      minSharpness: num(process.env.DOC_MIN_SHARPNESS, 40),
+      checkQuality: bool(process.env.DOC_CHECK_QUALITY, false)
     },
     schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
     kebeleEscalationDays: num(process.env.KEBELE_ESCALATION_DAYS, 7),

@@ -101,10 +101,9 @@ export class FarmerDocumentsService {
         { field: "file", code: "UNREADABLE", message },
       ]);
     }
-    const problems = qualityProblems(
-      measured,
-      this.config.get<DocumentChecksConfig>("documents")!,
-    );
+    const checks = this.config.get<DocumentChecksConfig>("documents")!;
+    // Size, light and sharpness are only enforced when DOC_CHECK_QUALITY=true; a damaged file is always refused above.
+    const problems = checks.checkQuality ? qualityProblems(measured, checks) : [];
     if (problems.length) {
       throw Errors.unprocessable(
         QUALITY_MESSAGES[problems[0]],
