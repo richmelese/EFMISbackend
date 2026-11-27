@@ -15,6 +15,7 @@ import { LogisticsDashboardModule } from '../logistics/dashboard/dashboard.modul
 import { DashboardService } from './dashboard.service';
 import { DaDashboardService } from './da-dashboard.service';
 import { KebeleDashboardService } from './kebele-dashboard.service';
+import { WoredaDashboardService } from './woreda-dashboard.service';
 import { DemandLine } from '../demand/entities/demand-line.entity';
 import { DemandSubmission } from '../demand/entities/demand-submission.entity';
 import { DemandPackage } from '../reviews/packages/entities/demand-package.entity';
@@ -29,6 +30,6 @@ import { DashboardController } from './dashboard.controller';
     LogisticsDashboardModule
   ],
   controllers: [DashboardController],
-  providers: [DashboardService, DaDashboardService, KebeleDashboardService]
+  providers: [DashboardService, DaDashboardService, KebeleDashboardService, WoredaDashboardService]
 })
 export class DashboardModule {}

@@ -133,12 +133,7 @@ export class PackageDecisionDto {
   members?: DecisionMemberDto[];
 }
 
-export class CreatePackageAdjustmentDto {
-  @ApiProperty({ example: 'PKG-MEHER-2026-KEB-01-R1', description: 'The member package (kebele package for a woreda, woreda package for a zone)' })
-  @IsString()
-  @IsNotEmpty()
-  memberPackageId: string;
-
+export class AdjustmentChangeDto {
   @ApiProperty({ example: 'UREA' })
   @IsString()
   @IsNotEmpty()
@@ -148,8 +143,35 @@ export class CreatePackageAdjustmentDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   newQtl: number;
+}
 
-  @ApiProperty({ example: 'Flooding destroyed part of the lowland plots', description: 'Why the quantity changes (mandatory)' })
+export class CreatePackageAdjustmentDto {
+  @ApiProperty({ example: 'PKG-MEHER-2026-KEB-01-R1', description: 'The member package (kebele package for a woreda, woreda package for a zone)' })
+  @IsString()
+  @IsNotEmpty()
+  memberPackageId: string;
+
+  @ApiPropertyOptional({ type: [AdjustmentChangeDto], description: 'One entry per fertilizer type changed; all are saved as one version' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => AdjustmentChangeDto)
+  changes?: AdjustmentChangeDto[];
+
+  @ApiPropertyOptional({ example: 'UREA', description: 'Shortcut for a single change (use `changes` for several)' })
+  @IsOptional()
+  @IsString()
+  fertilizerType?: string;
+
+  @ApiPropertyOptional({ example: 120.5, description: 'Shortcut for a single change: new quantity in quintals' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  newQtl?: number;
+
+  @ApiProperty({ example: 'Flooding destroyed part of the lowland plots', description: 'Why the quantities change (mandatory, one reason for the whole adjustment)' })
   @IsString()
   @MinLength(5)
   @MaxLength(2000)

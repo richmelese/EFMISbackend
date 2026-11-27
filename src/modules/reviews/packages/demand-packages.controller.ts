@@ -96,8 +96,8 @@ export class DemandPackagesController {
 
   @Post(':id/adjustments')
   @RequirePermissions('woreda:review', 'zone:review', 'region:review')
-  @ApiOperation({ summary: "Adjust a waiting member's quantity of one fertilizer type (justification required; versioned and audited)" })
-  @ApiOkResponse({ type: PackageAdjustmentDto })
+  @ApiOperation({ summary: "Adjust a waiting member's quantities of one or more fertilizer types as one version (justification required; audited)" })
+  @ApiOkResponse({ type: [PackageAdjustmentDto] })
   adjust(@Param('id') id: string, @Body() dto: CreatePackageAdjustmentDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.review.adjust(user, id, dto, ctx);
   }

@@ -5,6 +5,7 @@ import { AuthUser } from '../../common/types/auth-user';
 import { DashboardService } from './dashboard.service';
 import { DaDashboardService } from './da-dashboard.service';
 import { KebeleDashboardService } from './kebele-dashboard.service';
+import { WoredaDashboardService } from './woreda-dashboard.service';
 import { CopilotAskDto } from './dto/copilot.dto';
 import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 
@@ -15,7 +16,8 @@ export class DashboardController {
   constructor(
     private readonly svc: DashboardService,
     private readonly da: DaDashboardService,
-    private readonly kebele: KebeleDashboardService
+    private readonly kebele: KebeleDashboardService,
+    private readonly woreda: WoredaDashboardService
   ) {}
 
   @Get('meta')
@@ -55,6 +57,13 @@ export class DashboardController {
   @ApiOperation({ summary: "The kebele officer's own dashboard: review queue, demand, development agents, package status (their kebele only)" })
   kebeleDashboard(@CurrentUser() user: AuthUser) {
     return this.kebele.forOfficer(user);
+  }
+
+  @Version('1')
+  @Get('dashboard/woreda')
+  @ApiOperation({ summary: "The woreda officer's own dashboard: kebele packages waiting, progress per kebele, demand, adjustments, the woreda package (their woreda only)" })
+  woredaDashboard(@CurrentUser() user: AuthUser) {
+    return this.woreda.forOfficer(user);
   }
 
   @Get('dashboard/layout')

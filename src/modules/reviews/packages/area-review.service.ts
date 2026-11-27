@@ -361,7 +361,10 @@ export class AreaReviewService {
   }
 
 
-  async adjust(user: AuthUser, id: string, dto: CreatePackageAdjustmentDto, ctx: RequestContext = {}): Promise<PackageAdjustmentDto> {
+  async adjust(user: AuthUser, id: string, dto: CreatePackageAdjustmentDto, ctx: RequestContext = {}): Promise<PackageAdjustmentDto[]> {
+    const changes = dto.changes?.length ? dto.changes : dto.fertilizerType !== undefined && dto.newQtl !== undefined ? [{ fertilizerType: dto.fertilizerType, newQtl: dto.newQtl }] : [];
+    if (!changes.length) throw Errors.badRequest('Give at least one fertilizer type and its new quantity');
+    if (new Set(changes.map(c => c.fertilizerType)).size !== changes.length) throw Errors.badRequest('Each fertilizer type can appear only once');
     return this.ds.transaction(async m => {
       const pkg = await this.loadReviewPackage(user, id, m, true);
       if (pkg.status !== 'OPEN') throw Errors.conflict(`The package is ${pkg.status}; adjustments are made while it is in review`, { status: pkg.status });
@@ -370,45 +373,54 @@ export class AreaReviewService {
       const child = await m.getRepository(DemandPackage).findOne({ where: { id: dto.memberPackageId }, lock: { mode: 'pessimistic_write' } });
       if (child!.status !== 'SUBMITTED') throw Errors.conflict(`${child!.id} is ${child!.status}; only a member waiting for review can be adjusted`, { status: child!.status });
       const lines = await m.getRepository(DemandPackageLine).find({ where: { packageId: child!.id } });
-      const line = lines.find(l => l.fertilizerType === dto.fertilizerType);
-      if (!line) throw Errors.badRequest(`${child!.id} has no ${dto.fertilizerType} line`);
-      const from = Number(line.finalQtl);
-      const to = roundTo(dto.newQtl, 2);
-      if (to === from) throw Errors.badRequest(`${dto.fertilizerType} is already ${from} qtl`);
+
+      const edits = changes.map(c => {
+        const line = lines.find(l => l.fertilizerType === c.fertilizerType);
+        if (!line) throw Errors.badRequest(`${child!.id} has no ${c.fertilizerType} line`);
+        const from = Number(line.finalQtl);
+        const to = roundTo(c.newQtl, 2);
+        if (to === from) throw Errors.badRequest(`${c.fertilizerType} is already ${from} qtl`);
+        return { line, from, to };
+      });
 
       const before = finalLines(lines);
-      line.adjustedQtl = to;
-      line.finalQtl = to;
-      await m.getRepository(DemandPackageLine).update({ packageId: child!.id, fertilizerType: line.fertilizerType }, { adjustedQtl: to, finalQtl: to });
-      const after = { ...before, [line.fertilizerType]: to };
+      const after = { ...before };
       const last = await m.getRepository(DemandPackageVersion).createQueryBuilder('v')
         .select('MAX(v.version)', 'max').where('v.packageId = :id', { id: child!.id }).getRawOne<{ max: number | null }>();
       const version = (Number(last?.max) || 0) + 1;
-      const changePct = from > 0 ? roundTo(((to - from) / from) * 100, 2) : null;
       const justification = dto.justification.trim();
 
-      const adjustment = await m.getRepository(DemandPackageAdjustment).save(m.getRepository(DemandPackageAdjustment).create({
-        packageId: pkg.id, memberPackageId: child!.id, fertilizerType: line.fertilizerType, fromQtl: from, toQtl: to, changePct, justification,
-        level: pkg.unitType, version, authorId: user.id, authorName: user.name
-      }));
+      const saved: DemandPackageAdjustment[] = [];
+      for (const { line, from, to } of edits) {
+        line.adjustedQtl = to;
+        line.finalQtl = to;
+        await m.getRepository(DemandPackageLine).update({ packageId: child!.id, fertilizerType: line.fertilizerType }, { adjustedQtl: to, finalQtl: to });
+        after[line.fertilizerType] = to;
+        const changePct = from > 0 ? roundTo(((to - from) / from) * 100, 2) : null;
+        saved.push(await m.getRepository(DemandPackageAdjustment).save(m.getRepository(DemandPackageAdjustment).create({
+          packageId: pkg.id, memberPackageId: child!.id, fertilizerType: line.fertilizerType, fromQtl: from, toQtl: to, changePct, justification,
+          level: pkg.unitType, version, authorId: user.id, authorName: user.name
+        })));
+      }
       await m.getRepository(DemandPackageVersion).insert({
-        packageId: child!.id, version, reason: 'ADJUSTMENT', adjustmentId: adjustment.id, linesBefore: before, linesAfter: after,
+        packageId: child!.id, version, reason: 'ADJUSTMENT', adjustmentId: saved[0].id, linesBefore: before, linesAfter: after,
         createdBy: user.id, createdByName: user.name
       });
       await m.getRepository(DemandPackageMember).update({ id: member.id }, {
         lines: after, approvedQtl: roundTo(Object.values(after).reduce((s, q) => s + q, 0), 2)
       });
       await this.audit.record(user, 'PACKAGE_ADJUSTED', child!.id, {
-        old: { [line.fertilizerType]: from }, new: { [line.fertilizerType]: to },
-        packageId: pkg.id, changePct, justification, version, adjustmentId: adjustment.id
+        old: Object.fromEntries(edits.map(e => [e.line.fertilizerType, e.from])),
+        new: Object.fromEntries(edits.map(e => [e.line.fertilizerType, e.to])),
+        packageId: pkg.id, changePct: saved[0].changePct, justification, version, adjustmentId: saved[0].id, adjustmentIds: saved.map(a => a.id)
       }, { ...ctx, unitId: child!.adminUnitId }, m);
       const reviewer = await this.adminUnits.byId(pkg.adminUnitId, m);
       await this.notifications.notify({
         role: OWNER_ROLE[child!.unitType] ?? child!.unitType, unitId: child!.adminUnitId,
-        title: `${reviewer.name} adjusted ${line.fertilizerType}: ${from} → ${to} qtl`, message: justification,
+        title: `${reviewer.name} adjusted ${edits.map(e => `${e.line.fertilizerType}: ${e.from} → ${e.to} qtl`).join(', ')}`, message: justification,
         link: child!.unitType === 'KEBELE' ? '/reviews/kebele' : `/reviews/packages/${child!.id}`, channels: ['IN_APP']
       }, m);
-      return (await this.adjustmentDtos([adjustment], m))[0];
+      return this.adjustmentDtos(saved, m);
     });
   }
 

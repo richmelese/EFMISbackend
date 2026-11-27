@@ -110,8 +110,8 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     const to = Math.round(urea * 0.8 * 100) / 100;
     const r = await adjust(W1, 'ADAMA', { memberPackageId: K1, fertilizerType: 'UREA', newQtl: to, justification: 'Flooding in the lowland plots' });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ packageId: W1, memberPackageId: K1, memberUnitName: 'Wonji Gefersa', fromQtl: urea, toQtl: to, version: 1, level: 'WOREDA' });
-    expect(r.body.changePct).toBeCloseTo(-20, 0);
+    expect(r.body[0]).toMatchObject({ packageId: W1, memberPackageId: K1, memberUnitName: 'Wonji Gefersa', fromQtl: urea, toQtl: to, version: 1, level: 'WOREDA' });
+    expect(r.body[0].changePct).toBeCloseTo(-20, 0);
 
     const k = await pkg(K1);
     expect(k.lines.find((l: any) => l.fertilizerType === 'UREA')).toMatchObject({ adjustedQtl: to, finalQtl: to });
@@ -120,7 +120,7 @@ describe('Area review: woreda & zone package review (e2e)', () => {
     expect(await lastAudit('PACKAGE_ADJUSTED', K1)).toMatchObject({ old: { UREA: urea }, new: { UREA: to }, details: { packageId: W1, justification: 'Flooding in the lowland plots' } });
     expect(child(await pkg(W1), K1).lines.UREA).toBe(to);
 
-    expect((await adjust(W1, 'ADAMA', { memberPackageId: K1, fertilizerType: 'UREA', newQtl: Math.round((to + 1) * 100) / 100, justification: 'Recounted plots: one more quintal' })).body.version).toBe(2);
+    expect((await adjust(W1, 'ADAMA', { memberPackageId: K1, fertilizerType: 'UREA', newQtl: Math.round((to + 1) * 100) / 100, justification: 'Recounted plots: one more quintal' })).body[0].version).toBe(2);
   });
 
   it('hold pauses the package and resume continues it', async () => {
