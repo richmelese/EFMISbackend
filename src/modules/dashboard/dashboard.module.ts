@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { NationalModule } from '../national/national.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Farmer } from '../farmers/entities/farmer.entity';
+import { Farm } from '../farmers/entities/farm.entity';
+import { FarmerDemand } from '../farmers/entities/farmer-demand.entity';
+import { Season } from '../seasons/entities/season.entity';
 import { Region } from '../admin-units/entities/region.entity';
 import { DemandDocument } from '../national/entities/demand-document.entities';
 import { PurchaseOrder, QuotaAdjustmentRequest, QuotaAllocation, QuotaLetter } from '../quota/entities/quota.entities';
@@ -10,17 +13,18 @@ import { FarmersModule } from '../farmers/farmers.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { LogisticsDashboardModule } from '../logistics/dashboard/dashboard.module';
 import { DashboardService } from './dashboard.service';
+import { DaDashboardService } from './da-dashboard.service';
 import { DashboardController } from './dashboard.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Farmer, Region, DemandDocument, QuotaAllocation, QuotaLetter, QuotaAdjustmentRequest, PurchaseOrder, DashboardLayout]),
+    TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, Season, Region, DemandDocument, QuotaAllocation, QuotaLetter, QuotaAdjustmentRequest, PurchaseOrder, DashboardLayout]),
     FarmersModule,
     NationalModule,
     IntegrationsModule,
     LogisticsDashboardModule
   ],
   controllers: [DashboardController],
-  providers: [DashboardService]
+  providers: [DashboardService, DaDashboardService]
 })
 export class DashboardModule {}

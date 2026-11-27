@@ -258,7 +258,7 @@ export class DashboardService {
     return normalized;
   }
 
-  private async upcomingDeadlines(u: AuthUser) {
+  async upcomingDeadlines(u: AuthUser) {
     const qb = this.allocations.createQueryBuilder('a')
       .where("a.approvalStatus = 'PENDING'")
       .andWhere('a.deadlineAt IS NOT NULL')

@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, Version } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Public } from '../../common/decorators';
 import { AuthUser } from '../../common/types/auth-user';
 import { DashboardService } from './dashboard.service';
+import { DaDashboardService } from './da-dashboard.service';
 import { CopilotAskDto } from './dto/copilot.dto';
 import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 
@@ -10,7 +11,10 @@ import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 @ApiBearerAuth()
 @Controller()
 export class DashboardController {
-  constructor(private readonly svc: DashboardService) {}
+  constructor(
+    private readonly svc: DashboardService,
+    private readonly da: DaDashboardService
+  ) {}
 
   @Get('meta')
   @Public()
@@ -35,6 +39,13 @@ export class DashboardController {
   @ApiOperation({ summary: 'Role-based dashboard widgets, deadlines, quick actions, and saved layout (REQ-1.6-001)' })
   dashboard(@CurrentUser() user: AuthUser) {
     return this.svc.dashboard(user);
+  }
+
+  @Version('1')
+  @Get('dashboard/da')
+  @ApiOperation({ summary: "The development agent's own dashboard: totals, what needs attention, demand, recent registrations (their kebele only)" })
+  daDashboard(@CurrentUser() user: AuthUser) {
+    return this.da.forAgent(user);
   }
 
   @Get('dashboard/layout')

@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { AgronomyService } from '../agronomy/agronomy.service';
+import { approvalLevelSql } from './approval-level';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
@@ -298,39 +299,7 @@ export class FarmersService {
   }
 
   async getDerivedApprovalLevel(farmerId: string, m?: EntityManager): Promise<string> {
-    const [row] = await (m ?? this.ds).query(
-      `SELECT COALESCE(
-        (
-          SELECT CASE p.unit_type
-            WHEN 'REGION' THEN 'Region Approved'
-            WHEN 'ZONE' THEN 'Zone Approved'
-            WHEN 'WOREDA' THEN 'Woreda Approved'
-          END
-          FROM demand_package_members pm
-          JOIN demand_packages p ON p.id = pm.package_id AND p.status = 'APPROVED'
-          WHERE pm.farmer_id = $1
-          ORDER BY CASE p.unit_type WHEN 'REGION' THEN 3 WHEN 'ZONE' THEN 2 WHEN 'WOREDA' THEN 1 ELSE 0 END DESC
-          LIMIT 1
-        ),
-        (
-          SELECT CASE ds.status
-            WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
-            WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
-            WHEN 'REJECTED' THEN 'Rejected'
-            WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
-            WHEN 'DRAFT' THEN 'Draft'
-            ELSE 'Pending Kebele Review'
-          END
-          FROM demand_submissions ds
-          LEFT JOIN seasons s ON s.id = ds.season_id
-          WHERE ds.farmer_id = $1
-          ORDER BY coalesce(s.is_current, false) DESC, ds.created_at DESC
-          LIMIT 1
-        ),
-        'Pending Kebele Review'
-      ) as approval_level`,
-      [farmerId]
-    );
+    const [row] = await (m ?? this.ds).query(`SELECT ${approvalLevelSql('$1')} AS approval_level`, [farmerId]);
     return row?.approval_level || 'Pending Kebele Review';
   }
 

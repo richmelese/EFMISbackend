@@ -19,7 +19,7 @@ export function scopeUnitId(baseRole: string, s: Partial<AdministrativeScope>): 
   return s.regionId ?? null;
 }
 
-const ownUnit = (user: AuthUser): string | null => (user.adminUnitId !== undefined ? user.adminUnitId : scopeUnitId(user.role, user));
+export const ownUnit = (user: AuthUser): string | null => (user.adminUnitId !== undefined ? user.adminUnitId : scopeUnitId(user.role, user));
 
 export const pathWithin = (inner: string, outer: string): boolean => inner === outer || inner.startsWith(`${outer}.`);
 
