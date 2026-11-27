@@ -73,7 +73,7 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional() @IsOptional() @IsString() cooperative?: string;
   @ApiPropertyOptional({ example: 'KEB-01' }) @IsOptional() @IsString() kebeleId?: string;
   // First farm (more farms are added on the farmer profile)
-  @ApiProperty({ example: 'NRLAIS-OR-AD-99001-2025' }) @Transform(trim) @IsString() @MinLength(3) @MaxLength(60) landCertNumber: string;
+  @ApiPropertyOptional({ example: 'NRLAIS-OR-AD-99001-2025', description: 'Optional for now; verified in NRLAIS when given' }) @IsOptional() @Transform(trim) @IsString() @MinLength(3) @MaxLength(60) landCertNumber?: string;
   @ApiProperty({ example: 3.75, description: 'Hectares, 2 decimals' }) @Type(() => Number) @IsNumber() farmSizeHa: number;
   @ApiPropertyOptional({ enum: RULES.landTenures }) @IsOptional() @IsIn(RULES.landTenures) landTenure?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() irrigationAccess?: boolean;

@@ -7,7 +7,7 @@ export class GpsViewDto {
 
 export class FarmViewDto {
   @ApiProperty({ example: 'PLOT-2026-04821' }) id: string;
-  @ApiProperty({ example: 'NRLAIS-OR-AD-88492-2024' }) landCertNumber: string;
+  @ApiProperty({ example: 'NRLAIS-OR-AD-88492-2024', nullable: true, type: String }) landCertNumber: string | null;
   @ApiProperty({ enum: ['VERIFIED', 'PENDING'], description: 'PENDING: NRLAIS was unavailable when the farm was added' }) landCertStatus: string;
   @ApiProperty() landCertVerified: boolean;
   @ApiProperty({ example: 3.75 }) sizeHa: number;

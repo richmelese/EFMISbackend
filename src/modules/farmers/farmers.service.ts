@@ -24,7 +24,7 @@ import { AuditService } from '../audit/audit.service';
 import { WorkflowService } from '../workflow/workflow.service';
 import { FAYDA_MESSAGES, FaydaRecord } from '../external/connectors/types';
 import { FarmerVerificationService } from './verification.service';
-import { ageGroupFromDob, ATI_MESSAGES, NO_FAYDA_MESSAGE, normalizeFaydaId } from './verification-rules';
+import { ageGroupFromDob, ATI_MESSAGES, LandCheck, NO_FAYDA_MESSAGE, normalizeFaydaId } from './verification-rules';
 import { HierarchyService } from '../admin-units/hierarchy.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
@@ -645,7 +645,7 @@ export class FarmersService {
       });
       await this.assertGpsInside(k.unitId, input.gps, m);
       await m.getRepository(Farm).insert({
-        id: await this.nextPlotId(m), farmerId: id, landCertNumber: input.landCertNumber, landCertStatus: land.status === 'VERIFIED' ? 'VERIFIED' : 'PENDING',
+        id: await this.nextPlotId(m), farmerId: id, landCertNumber: input.landCertNumber?.trim() || null, landCertStatus: land?.status === 'VERIFIED' ? 'VERIFIED' : 'PENDING',
         sizeHa: input.farmSizeHa, tenure: input.landTenure || null, ...irrigationOf(input.irrigationAccess, input.irrigationType, input.irrigationDetail),
         gpsLat: input.gps?.lat ?? null, gpsLng: input.gps?.lng ?? null, crops: input.crops || [], ...timestamps
       });
@@ -707,7 +707,8 @@ export class FarmersService {
 
   private async identityChecks(user: AuthUser, input: RegisterFarmerDto, kebeleId: string, fullName: string) {
     const faydaId = input.faydaId ? normalizeFaydaId(input.faydaId) : null;
-    const dupCert = await this.findActive('cert', input.landCertNumber);
+    const cert = input.landCertNumber?.trim() || null;
+    const dupCert = cert ? await this.findActive('cert', cert) : null;
     if (dupCert) {
       throw Errors.conflict('Land certificate number is already registered (duplicate registration)', {
         field: 'landCertNumber', existingFarmer: await this.existing(user, dupCert)
@@ -737,10 +738,14 @@ export class FarmersService {
       warnings.push(NO_FAYDA_MESSAGE);
     }
 
-    const { check: land, logId: landLog } = await this.verification.land(input.landCertNumber, { user });
-    logIds.push(landLog);
-    if (land.status === 'NOT_FOUND') throw Errors.unprocessable(land.message, [{ field: 'landCertNumber', message: land.message }]);
-    if (land.status === 'UNAVAILABLE') warnings.push(land.message);
+    let land: LandCheck | null = null;
+    if (cert) {
+      const landResult = await this.verification.land(cert, { user });
+      land = landResult.check;
+      logIds.push(landResult.logId);
+      if (land.status === 'NOT_FOUND') throw Errors.unprocessable(land.message, [{ field: 'landCertNumber', message: land.message }]);
+      if (land.status === 'UNAVAILABLE') warnings.push(land.message);
+    }
 
     const { check: ati, logId: atiLog } = await this.verification.ati({ faydaId, fullName, kebeleId }, { user });
     logIds.push(atiLog);

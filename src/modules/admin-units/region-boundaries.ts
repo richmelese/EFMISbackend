@@ -1,5 +1,6 @@
 import { AreaGeometry, bboxOf, polygonsOf } from '../../common/utils/area-geo';
-import boundaryFile from '../../database/seeds/boundaries/ethiopia-admin1.json';
+import amharaFile from '../../database/seeds/boundaries/amhara-admin1.json';
+import oromiaFile from '../../database/seeds/boundaries/oromia-admin1.json';
 import { backfillAdminUnits } from './admin-unit-backfill';
 
 interface Runner {
@@ -21,7 +22,7 @@ const BOUNDARY_PCODES: Record<string, string[]> = {
 type Feature = { properties: { pcode: string }; geometry: AreaGeometry };
 
 function geometryFor(pcodes: string[]): AreaGeometry {
-  const features = (boundaryFile as unknown as { features: Feature[] }).features;
+  const features = [amharaFile, oromiaFile].flatMap(f => (f as unknown as { features: Feature[] }).features);
   const polygons = pcodes.flatMap(code => {
     const f = features.find(x => x.properties.pcode === code);
     if (!f) throw new Error(`Boundary file has no feature ${code}`);
@@ -43,7 +44,8 @@ export async function applyRegionBoundaries(q: Runner): Promise<void> {
       `INSERT INTO admin_unit_boundaries (unit_id, geometry, min_lng, min_lat, max_lng, max_lat, source)
        SELECT $1::varchar, $2::jsonb, $3, $4, $5, $6, $7 WHERE EXISTS (SELECT 1 FROM admin_units WHERE id = $1::varchar)
        ON CONFLICT (unit_id) DO UPDATE SET geometry = EXCLUDED.geometry, min_lng = EXCLUDED.min_lng, min_lat = EXCLUDED.min_lat,
-         max_lng = EXCLUDED.max_lng, max_lat = EXCLUDED.max_lat, source = EXCLUDED.source, updated_at = now()`,
+         max_lng = EXCLUDED.max_lng, max_lat = EXCLUDED.max_lat, source = EXCLUDED.source, updated_at = now()
+       WHERE admin_unit_boundaries.source NOT LIKE 'Uploaded%'`,
       [unitId, JSON.stringify(geometry), minLng, minLat, maxLng, maxLat, BOUNDARY_SOURCE]
     );
   }

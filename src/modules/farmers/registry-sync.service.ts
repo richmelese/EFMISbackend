@@ -248,6 +248,7 @@ export class FarmerRegistrySyncService {
     const farmUpdates: Array<{ id: string; status: Farm["landCertStatus"] }> =
       [];
     for (const p of farms) {
+      if (!p.landCertNumber) continue;
       const { check } = await this.verification.land(p.landCertNumber, by);
       if (check.status === "VERIFIED") {
         farmUpdates.push({ id: p.id, status: "VERIFIED" });

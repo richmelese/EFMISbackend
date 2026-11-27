@@ -33,8 +33,8 @@ export class Farm {
   farmer?: Farmer;
 
   @Index("uq_farms_land_cert_active", { unique: true, where: "active" })
-  @Column({ type: "varchar", length: 60 })
-  landCertNumber: string;
+  @Column({ type: "varchar", length: 60, nullable: true })
+  landCertNumber: string | null;
 
   /** VERIFIED in NRLAIS, PENDING (NRLAIS unavailable when the farm was registered), NOT_FOUND (a repeated check) */
   @Column({ type: "varchar", length: 20, default: "PENDING" }) landCertStatus:

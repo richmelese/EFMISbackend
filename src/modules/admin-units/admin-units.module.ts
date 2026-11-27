@@ -12,12 +12,13 @@ import { AdminUnitsController } from './admin-units.controller';
 import { AdminUnitsService } from './admin-units.service';
 import { HierarchyService } from './hierarchy.service';
 import { UnitManagementService } from './unit-management.service';
+import { UnitBoundariesService } from './unit-boundaries.service';
 
 @Global()
 @Module({
   imports: [TypeOrmModule.forFeature([AdminUnit, AdminUnitBoundary, Region, Zone, Woreda, Kebele, FertilizerType, NsisSoilProfile])],
   controllers: [AdminUnitsController],
-  providers: [AdminUnitsService, HierarchyService, UnitManagementService],
+  providers: [AdminUnitsService, HierarchyService, UnitManagementService, UnitBoundariesService],
   exports: [AdminUnitsService, HierarchyService, TypeOrmModule]
 })
 export class AdminUnitsModule {}

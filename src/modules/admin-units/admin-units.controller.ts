@@ -19,8 +19,10 @@ import {
 } from './dto/admin-unit.dto';
 import { AdminUnitsService } from './admin-units.service';
 import { UnitManagementService } from './unit-management.service';
+import { BoundaryUploadResult, UnitBoundariesService, UnitBoundaryInfo } from './unit-boundaries.service';
 
 const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+const BOUNDARY_MAX_BYTES = 15 * 1024 * 1024;
 
 @ApiTags('Admin units (REQ-1.7-001)')
 @ApiBearerAuth()
@@ -28,7 +30,8 @@ const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export class AdminUnitsController {
   constructor(
     private readonly units: AdminUnitsService,
-    private readonly management: UnitManagementService
+    private readonly management: UnitManagementService,
+    private readonly boundaries: UnitBoundariesService
   ) {}
 
   @Version('1')
@@ -82,6 +85,53 @@ export class AdminUnitsController {
   ): Promise<ImportResultDto> {
     if (!file?.buffer?.length) throw Errors.badRequest('Attach the CSV file as "file"');
     return this.management.import(user, file.buffer.toString('utf8'), dto.dryRun !== 'false', ctx);
+  }
+
+  @Version('1')
+  @Get(':id/boundary')
+  @ApiOperation({ summary: "A unit's own outline and the closest outline above it" })
+  @ApiOkResponse({ schema: { type: 'object', additionalProperties: true } })
+  unitBoundary(@Param('id') id: string, @CurrentUser() user: AuthUser): Promise<UnitBoundaryInfo> {
+    return this.boundaries.get(user, id);
+  }
+
+  @Version('1')
+  @Post(':id/boundary')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: BOUNDARY_MAX_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary', description: 'GeoJSON Polygon/MultiPolygon (or a one-feature collection), WGS84 longitude/latitude' },
+        dryRun: { type: 'string', enum: ['true', 'false'], default: 'true' }
+      }
+    }
+  })
+  @ApiOperation({ summary: "Upload or replace a unit's outline (dry run by default; audited)" })
+  @ApiOkResponse({ schema: { type: 'object', additionalProperties: true } })
+  uploadBoundary(
+    @Param('id') id: string,
+    @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
+    @Body() dto: ImportAdminUnitsDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ): Promise<BoundaryUploadResult> {
+    if (!file?.buffer?.length) throw Errors.badRequest('Attach the GeoJSON file as "file"');
+    return this.boundaries.upload(user, id, file.buffer.toString('utf8'), file.originalname, dto.dryRun !== 'false', ctx);
+  }
+
+  @Version('1')
+  @Delete(':id/boundary')
+  @HttpCode(200)
+  @RequirePermissions('units:manage')
+  @ApiOperation({ summary: "Remove a unit's own outline (it then uses the closest one above it; audited)" })
+  @ApiOkResponse({ schema: { type: 'object', properties: { id: { type: 'string' }, removed: { type: 'boolean' } } } })
+  removeBoundary(@Param('id') id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext): Promise<{ id: string; removed: boolean }> {
+    return this.boundaries.remove(user, id, ctx);
   }
 
   @Version('1')
