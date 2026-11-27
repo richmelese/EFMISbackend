@@ -29,7 +29,7 @@ const ATTENTION: Record<string, (qb: FarmerQuery) => FarmerQuery> = {
   returnedForRevision: (qb) =>
     qb.andWhere(
       (q) =>
-        `EXISTS ${q.subQuery().select('1').from(DemandSubmission, 'ds').innerJoin(Season, 's', 's.id = ds.seasonId AND s.isCurrent = true').where('ds.farmerId = f.id').andWhere(`ds.status = 'REVISION_REQUESTED'`).getQuery()}`
+        `EXISTS ${q.subQuery().select('1').from(DemandSubmission, 'ds').innerJoin(Season, 's', 's.id = ds.seasonId AND s.isCurrent = true').where('ds.farmerId = f.id').andWhere(`ds.status IN ('REVISION_REQUESTED', 'PARTIALLY_APPROVED')`).getQuery()}`
     ),
   missingFayda: (qb) => qb.andWhere(`f.faydaStatus <> 'VERIFIED_ACTIVE'`),
   missingDocuments: (qb) =>

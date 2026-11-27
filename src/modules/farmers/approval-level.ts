@@ -21,7 +21,8 @@ export const approvalLevelSql = (farmerId: string): string => `COALESCE(
     SELECT CASE ds.status
       WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
       WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
-      WHEN 'REJECTED' THEN 'Rejected'
+      WHEN 'REJECTED' THEN 'Rejected by Kebele'
+      WHEN 'PARTIALLY_APPROVED' THEN 'Partially Approved • Revision Requested'
       WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
       WHEN 'DRAFT' THEN 'Draft'
       ELSE 'Pending Kebele Review'

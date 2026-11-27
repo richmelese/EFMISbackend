@@ -40,7 +40,7 @@ export interface QualityFlag {
   message: string;
 }
 
-export const EDITABLE_LEVELS = ['Pending Kebele Review', 'Returned for Revision', 'Rejected by Kebele'];
+export const EDITABLE_LEVELS = ['Pending Kebele Review', 'Returned for Revision', 'Partially Approved • Revision Requested', 'Rejected by Kebele'];
 export const PENDING_KEBELE = 'Pending Kebele Review';
 const OPEN_REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED'];
 
@@ -268,7 +268,8 @@ export class FarmersService {
              CASE ds.status
                WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
                WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
-               WHEN 'REJECTED' THEN 'Rejected'
+               WHEN 'REJECTED' THEN 'Rejected by Kebele'
+               WHEN 'PARTIALLY_APPROVED' THEN 'Partially Approved • Revision Requested'
                WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
                WHEN 'DRAFT' THEN 'Draft'
                ELSE 'Pending Kebele Review'
@@ -366,7 +367,8 @@ export class FarmersService {
             SELECT CASE ds.status
               WHEN 'KEBELE_APPROVED' THEN 'Kebele Approved'
               WHEN 'REVISION_REQUESTED' THEN 'Returned for Revision'
-              WHEN 'REJECTED' THEN 'Rejected'
+              WHEN 'REJECTED' THEN 'Rejected by Kebele'
+               WHEN 'PARTIALLY_APPROVED' THEN 'Partially Approved • Revision Requested'
               WHEN 'SUBMITTED' THEN 'Pending Kebele Review'
               WHEN 'DRAFT' THEN 'Draft'
               ELSE 'Pending Kebele Review'
