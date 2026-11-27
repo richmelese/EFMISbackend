@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
+import { pointInGeometry, type AreaGeometry } from '../../common/utils/area-geo';
 import { Brackets, DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
@@ -553,6 +554,20 @@ export class FarmersService {
     };
   }
 
+  /** A farm's GPS point must lie inside the closest admin-unit outline at or above the farmer's unit (when one exists). */
+  private async assertGpsInside(unitId: string, gps: { lat: number; lng: number } | null | undefined, m: EntityManager = this.ds.manager): Promise<void> {
+    if (!gps) return;
+    const [row] = (await m.query(
+      `SELECT b.geometry, a.name FROM admin_unit_boundaries b JOIN admin_units a ON a.id = b.unit_id
+       WHERE a.path @> (SELECT path FROM admin_units WHERE id = $1) ORDER BY nlevel(a.path) DESC LIMIT 1`,
+      [unitId]
+    )) as Array<{ geometry: AreaGeometry; name: string }>;
+    if (row && !pointInGeometry(gps.lng, gps.lat, row.geometry)) {
+      const message = `The GPS point is outside ${row.name}. Pick a location inside it.`;
+      throw Errors.unprocessable(message, [{ field: 'gps', message }]);
+    }
+  }
+
   private async assertArea(regionId: string, sizes: number[], field = 'farmSizeHa'): Promise<void> {
     const max = await this.maxFarmSizeHa(regionId);
     const total = round(sizes.reduce((s, x) => s + x, 0));
@@ -628,6 +643,7 @@ export class FarmersService {
         source, clientUuid: input.clientUuid || null, deviceId: input.deviceId || null,
         ...timestamps
       });
+      await this.assertGpsInside(k.unitId, input.gps, m);
       await m.getRepository(Farm).insert({
         id: await this.nextPlotId(m), farmerId: id, landCertNumber: input.landCertNumber, landCertStatus: land.status === 'VERIFIED' ? 'VERIFIED' : 'PENDING',
         sizeHa: input.farmSizeHa, tenure: input.landTenure || null, ...irrigationOf(input.irrigationAccess, input.irrigationType, input.irrigationDetail),
@@ -784,6 +800,7 @@ export class FarmersService {
     if (data.landTenure !== undefined) farmSet.tenure = data.landTenure;
     if (data.irrigationAccess !== undefined) Object.assign(farmSet, irrigationOf(data.irrigationAccess, data.irrigationType, data.irrigationDetail));
     if (data.crops) farmSet.crops = data.crops;
+    await this.assertGpsInside(f.adminUnitId, data.gps, m);
     if (data.gps) Object.assign(farmSet, { gpsLat: data.gps.lat, gpsLng: data.gps.lng });
     if (Object.keys(farmSet).length) {
       const farms = (await this.farmsOf([f.id], m)).get(f.id)!;
@@ -857,6 +874,7 @@ export class FarmersService {
     }
     const { check: land } = await this.verification.land(dto.landCertNumber, { user, farmerId: f.id });
     if (land.status === 'NOT_FOUND') throw Errors.unprocessable(land.message, [{ field: 'landCertNumber', message: land.message }]);
+    await this.assertGpsInside(f.adminUnitId, dto.gps);
     await this.ds.transaction(async m => {
       const farm: Partial<Farm> = {
         id: await this.nextPlotId(m), farmerId: f.id, landCertNumber: dto.landCertNumber, landCertStatus: land.status === 'VERIFIED' ? 'VERIFIED' : 'PENDING', sizeHa: dto.sizeHa,
@@ -893,6 +911,7 @@ export class FarmersService {
     if (dto.irrigationDetail !== undefined) set.irrigationDetail = dto.irrigationDetail || null;
     if (dto.irrigation === false) Object.assign(set, { irrigationType: null, irrigationDetail: null });
     else if (dto.irrigation && !(dto.irrigationType ?? farm.irrigationType)) set.irrigationType = 'Other';
+    await this.assertGpsInside(f.adminUnitId, dto.gps);
     if (dto.gps) Object.assign(set, { gpsLat: dto.gps.lat, gpsLng: dto.gps.lng });
     if (dto.crops) set.crops = dto.crops;
     if (set.sizeHa !== undefined) {
