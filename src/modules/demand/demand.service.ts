@@ -157,7 +157,10 @@ export class DemandService implements OnModuleInit {
     }
 
     const farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });
-    const recommendation = await this.recommendations.calculateForFarmer(farmer.id, { seasonId: season.id });
+    // The crop chosen on the form is the one the recommendation (and the farmer record) use.
+    const crop = dto.targetCrop?.trim() || undefined;
+    const recommendation = await this.recommendations.calculateForFarmer(farmer.id, { seasonId: season.id, crop, waitMs: 8000 });
+    if (crop && crop !== farmer.targetCrop) await this.farmersRepo.update({ id: farmer.id }, { targetCrop: crop });
     const recMap = new Map<string, number>(
       recommendation.recommendations.map(r => [r.fertilizerType, r.recommendedQtl])
     );
@@ -226,7 +229,7 @@ export class DemandService implements OnModuleInit {
       this.setTotals(submission, allLines);
       await m.getRepository(DemandSubmission).save(submission);
 
-      await this.syncCurrentDemand(farmer.id, season.id, allLines, evalResult.lineFlags, m);
+      await this.syncCurrentDemand(farmer.id, season.id, allLines, evalResult.lineFlags, m, recommendation.basis);
 
       if (status === 'SUBMITTED') {
         await this.handleSubmissionWorkflow(submission!, farmer, m, user);
@@ -261,7 +264,7 @@ export class DemandService implements OnModuleInit {
 
       if (dto.lines) {
         const farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });
-        const recommendation = await this.recommendations.calculateForFarmer(farmer.id, { seasonId: sub.seasonId });
+        const recommendation = await this.recommendations.calculateForFarmer(farmer.id, { seasonId: sub.seasonId, waitMs: 8000 });
         const recMap = new Map<string, number>(
           recommendation.recommendations.map(r => [r.fertilizerType, r.recommendedQtl])
         );
@@ -288,7 +291,7 @@ export class DemandService implements OnModuleInit {
         const allLines = await this.replaceLines(sub.id, normalizedLines, evalResult.lineFlags, m);
         this.setTotals(sub, allLines);
 
-        await this.syncCurrentDemand(farmer.id, sub.seasonId, allLines, evalResult.lineFlags, m);
+        await this.syncCurrentDemand(farmer.id, sub.seasonId, allLines, evalResult.lineFlags, m, recommendation.basis);
       }
 
       if (sub.status === 'SUBMITTED') {
@@ -365,7 +368,8 @@ export class DemandService implements OnModuleInit {
     seasonId: string,
     lines: Array<{ fertilizerType: string; requestedQtl: number; recommendedQtl: number; approvedQtl?: number | null }>,
     lineFlags: Record<string, unknown[] | undefined>,
-    m: EntityManager
+    m: EntityManager,
+    basis: Record<string, any> | null = null
   ): Promise<void> {
     const season = await m.getRepository(Season).findOne({ where: { id: seasonId } });
     if (!season?.isCurrent) return;
@@ -381,7 +385,9 @@ export class DemandService implements OnModuleInit {
           recommendedQtl: l.recommendedQtl,
           approvedQtl: l.approvedQtl ?? null,
           status: lineFlags[l.fertilizerType]?.length ? 'FLAGGED_ANOMALY' : 'PENDING_REVIEW',
-          reviewComment: null
+          reviewComment: null,
+          basis,
+          recommendedAt: basis ? new Date() : null
         })
       )
     );

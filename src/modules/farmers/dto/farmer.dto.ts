@@ -44,6 +44,18 @@ export class FarmInputDto {
   @ApiPropertyOptional({ type: [String], description: 'Crops grown in the previous season' }) @IsOptional() @IsArray() @IsString({ each: true }) crops?: string[];
 }
 
+/** An additional farm given while registering (the first farm is the main registration body). */
+export class ExtraFarmDto {
+  @ApiPropertyOptional({ example: 'NRLAIS-OR-AD-99002-2025', description: 'Optional; verified in NRLAIS when given' }) @IsOptional() @Transform(trim) @IsString() @MinLength(3) @MaxLength(60) landCertNumber?: string;
+  @ApiProperty({ example: 1.25, description: 'Hectares, 2 decimals' }) @Type(() => Number) @IsNumber() sizeHa: number;
+  @ApiPropertyOptional({ enum: RULES.landTenures }) @IsOptional() @IsIn(RULES.landTenures) tenure?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() irrigation?: boolean;
+  @ApiPropertyOptional({ enum: IRRIGATION_TYPES }) @IsOptional() @IsIn(IRRIGATION_TYPES) irrigationType?: string;
+  @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @MaxLength(120) irrigationDetail?: string;
+  @ApiPropertyOptional({ type: () => GpsDto }) @IsOptional() @ValidateNested() @Type(() => GpsDto) gps?: GpsDto;
+  @ApiPropertyOptional({ type: [String], description: 'Crops grown in the previous season' }) @IsOptional() @IsArray() @IsString({ each: true }) crops?: string[];
+}
+
 /** Farm edit (the land certificate is fixed: remove the farm and add a new one instead). */
 export class UpdateFarmDto extends PartialType(OmitType(FarmInputDto, ['landCertNumber'] as const)) {
   @ApiPropertyOptional({ description: 'Optimistic concurrency: the farm version last read by the client' })
@@ -88,6 +100,8 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional({ example: 7.5 }) @IsOptional() @Type(() => Number) @IsNumber() @Min(0) reqNpsb?: number;
   @ApiPropertyOptional({ example: 9 }) @IsOptional() @Type(() => Number) @IsNumber() @Min(0) reqUrea?: number;
   @ApiPropertyOptional({ type: GpsDto }) @IsOptional() @ValidateNested() @Type(() => GpsDto) gps?: GpsDto;
+  @ApiPropertyOptional({ type: [ExtraFarmDto], description: 'More farms of the same farmer; the recommendation uses the total size' })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ExtraFarmDto) extraFarms?: ExtraFarmDto[];
   @ApiPropertyOptional({ type: Object, example: { fayda: true, land: false, ati: false }, description: 'Checks the officer confirmed by hand instead of the registry (recorded as manual, under their name)' })
   @IsOptional() @IsObject() manualChecks?: { fayda?: boolean; land?: boolean; ati?: boolean };
   @ApiPropertyOptional() @IsOptional() @IsBoolean() consent?: boolean;

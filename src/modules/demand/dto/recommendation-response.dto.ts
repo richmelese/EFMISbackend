@@ -81,5 +81,8 @@ export class AgronomicRecommendationDto {
 
   @ApiPropertyOptional({ example: 'NSIS_CACHE', description: 'Data source used for soil and weather resolution' })
   soilSource?: string;
+
+  @ApiPropertyOptional({ type: Object, description: 'What the numbers were calculated from (crop, soil and weather source, season, date)' })
+  basis?: Record<string, unknown>;
 }
 

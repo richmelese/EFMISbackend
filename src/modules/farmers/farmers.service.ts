@@ -209,7 +209,7 @@ export class FarmersService {
       season: f.season || (await this.activeSeasonName(f.id)),
       demands: lines.map(d => ({
         type: d.type, requestedQtl: d.requestedQtl, recommendedQtl: d.recommendedQtl, approvedQtl: d.approvedQtl,
-        status: d.status, reviewComment: d.reviewComment || undefined
+        status: d.status, reviewComment: d.reviewComment || undefined, basis: d.basis ?? null, recommendedAt: stamp(d.recommendedAt)
       })),
       submissionDate: f.submissionDate,
       daName: f.daName,
@@ -428,14 +428,14 @@ export class FarmersService {
     return this.manyToFrontend(await qb.getMany());
   }
 
-  async recommendation(farmSizeHa: unknown, kebeleId?: string, crop?: string, lat?: string | number, lon?: string | number, seasonId?: string, previousCrops?: string[]) {
+  async recommendation(farmSizeHa: unknown, kebeleId?: string, crop?: string, lat?: string | number, lon?: string | number, seasonId?: string, previousCrops?: string[], irrigated?: boolean) {
     const ha = Number(farmSizeHa) || 0;
     const coords =
       lat !== undefined && lon !== undefined && !isNaN(Number(lat)) && !isNaN(Number(lon))
         ? { lat: Number(lat), lon: Number(lon) }
         : undefined;
 
-    const res = await this.recommendations.previewRecommendation(ha, kebeleId, crop, coords, seasonId, previousCrops);
+    const res = await this.recommendations.previewRecommendation(ha, kebeleId, crop, coords, seasonId, previousCrops, { irrigated });
     return {
       ...res,
       anomalyThresholdPct: await this.anomalyThreshold()
@@ -502,6 +502,17 @@ export class FarmersService {
     const f = await this.getScoped(user, id);
     await this.audit.record(user, 'SENSITIVE_DATA_VIEWED', f.id, { record: 'FARMER' }, { ...ctx, unitId: f.adminUnitId });
     return this.toFrontend(f);
+  }
+
+  /** Recalculates the recommended amounts with the same calculation as the form, and keeps what it was based on. */
+  async recalculateDemand(user: AuthUser, id: string, ctx: RequestContext) {
+    const f = await this.getScoped(user, id);
+    this.assertEditable(f);
+    await this.ds.transaction(async m => {
+      await this.refreshDemands(f.id, m);
+      await this.audit.record(user, 'FARMER_DEMAND_RECALCULATED', f.id, null, { ...ctx, unitId: f.adminUnitId }, m);
+    });
+    return this.toFrontend(await this.getScoped(user, id));
   }
 
   async history(user: AuthUser, id: string) {
@@ -598,15 +609,21 @@ export class FarmersService {
     assertInScope(user, { regionId: k.regionId, zoneId: k.zoneId, woredaId: k.woredaId, kebeleId, path: k.path }, 'kebele');
     const maxHa = await this.maxFarmSizeHa(k.regionId);
     input.farmSizeHa = round(input.farmSizeHa);
+    for (const f of input.extraFarms ?? []) f.sizeHa = round(f.sizeHa);
+    const extras = input.extraFarms ?? [];
+    const totalHa = round(input.farmSizeHa + extras.reduce((s, f) => s + f.sizeHa, 0));
 
     const fullName = [input.firstName, input.middleName, input.lastName].filter(Boolean).join(' ').trim();
     const errors: Array<{ field: string; message: string }> = [];
     if (fullName.length < RULES.minFarmerNameLength) errors.push({ field: 'firstName', message: 'Farmer name must be provided (minimum 3 characters)' });
     if (!RULES.phoneRegex.test(input.phone || '')) errors.push({ field: 'phone', message: 'Phone number must be valid Ethiopian format (09XXXXXXXX or 07XXXXXXXX)' });
     if (input.phoneSecondary && !RULES.phoneRegex.test(input.phoneSecondary)) errors.push({ field: 'phoneSecondary', message: 'Secondary phone must be valid Ethiopian format' });
-    if (!(input.farmSizeHa > 0) || input.farmSizeHa > maxHa) {
-      errors.push({ field: 'farmSizeHa', message: `Farm size must be greater than zero and at most ${maxHa} ha for ${k.region}` });
+    if (!(input.farmSizeHa > 0) || totalHa > maxHa) {
+      errors.push({ field: 'farmSizeHa', message: `Farm size must be greater than zero and at most ${maxHa} ha in total for ${k.region}` });
     }
+    extras.forEach((f, i) => {
+      if (!(f.sizeHa > 0)) errors.push({ field: `extraFarms[${i}].sizeHa`, message: 'Farm size must be greater than zero' });
+    });
     if (errors.length) throw Errors.unprocessable('Farmer registration validation failed', errors);
 
     const checks = await this.identityChecks(user, input, k.unitId, fullName);
@@ -619,11 +636,17 @@ export class FarmersService {
       ? input.demands
       : [{ type: 'NPSB', requestedQtl: input.reqNpsb }, { type: 'UREA', requestedQtl: input.reqUrea }].filter(d => d.requestedQtl !== undefined && d.requestedQtl !== null);
     await this.assertFertilizerCodes(demandInput);
-    const rates = await this.recommendations.ratesForRegion(k.regionId);
+    // The same calculation the form shows (crop, soil and weather at the farm, last season's crops), kept with its basis.
+    const regionRates = await this.recommendations.ratesForRegion(k.regionId);
+    const rec = await this.recommendations.previewRecommendation(
+      totalHa, k.unitId, input.targetCrop, (() => { const g = [input.gps, ...extras.map(f => f.gps)].find(x => !!x); return g ? { lat: g.lat, lon: g.lng } : undefined; })(),
+      season, [...new Set([...(input.crops ?? []), ...extras.flatMap(f => f.crops ?? [])])], { irrigated: !!input.irrigationAccess || extras.some(f => !!f.irrigation), waitMs: 8000 }
+    );
+    const recommendedAt = new Date();
     const lines = demandInput.map(d => {
-      const recommended = this.recommendations.recommendedQtl(rates, d.type, input.farmSizeHa);
+      const recommended = rec.recommendedQtl[d.type === 'NPS_B' ? 'NPSB' : d.type] ?? this.recommendations.recommendedQtl(regionRates, d.type, totalHa);
       const requested = Number(d.requestedQtl);
-      return { type: d.type, requestedQtl: round(requested), recommendedQtl: recommended, approvedQtl: null, status: this.classifyDemand(requested, recommended, threshold) };
+      return { type: d.type, requestedQtl: round(requested), recommendedQtl: recommended, approvedQtl: null, status: this.classifyDemand(requested, recommended, threshold), basis: rec.basis as unknown as Record<string, any>, recommendedAt };
     });
     const anomalies = lines.filter(l => l.status === 'FLAGGED_ANOMALY');
     const at = input.clientTimestamp ? parseStamp(input.clientTimestamp) : null;
@@ -663,6 +686,14 @@ export class FarmersService {
         sizeHa: input.farmSizeHa, tenure: input.landTenure || null, ...irrigationOf(input.irrigationAccess, input.irrigationType, input.irrigationDetail),
         gpsLat: input.gps?.lat ?? null, gpsLng: input.gps?.lng ?? null, crops: input.crops || [], ...timestamps
       });
+      for (const [i, f] of extras.entries()) {
+        await this.assertGpsInside(k.unitId, f.gps, m);
+        await m.getRepository(Farm).insert({
+          id: await this.nextPlotId(m), farmerId: id, landCertNumber: f.landCertNumber?.trim() || null, landCertStatus: checks.extraLands[i]?.status === 'VERIFIED' ? 'VERIFIED' : 'PENDING',
+          sizeHa: f.sizeHa, tenure: f.tenure || null, ...irrigationOf(f.irrigation, f.irrigationType, f.irrigationDetail),
+          gpsLat: f.gps?.lat ?? null, gpsLng: f.gps?.lng ?? null, crops: f.crops || [], ...timestamps
+        });
+      }
       if (lines.length) {
         await m.getRepository(FarmerDemand).insert(lines.map(l => ({ ...l, farmerId: id })));
         const seasonRow = await m.getRepository(Season).findOne({
@@ -722,6 +753,18 @@ export class FarmersService {
   private async identityChecks(user: AuthUser, input: RegisterFarmerDto, kebeleId: string, fullName: string) {
     const faydaId = input.faydaId ? normalizeFaydaId(input.faydaId) : null;
     const cert = input.landCertNumber?.trim() || null;
+    const extraCerts = (input.extraFarms ?? []).map(f => f.landCertNumber?.trim() || null);
+    const given = [cert, ...extraCerts].filter((c): c is string => !!c);
+    const repeated = given.find((c, i) => given.indexOf(c) !== i);
+    if (repeated) throw Errors.unprocessable(`The land certificate ${repeated} is used on more than one farm`, [{ field: 'landCertNumber', message: 'Each farm needs its own land certificate' }]);
+    for (const [i, c] of extraCerts.entries()) {
+      const dupExtra = c ? await this.findActive('cert', c) : null;
+      if (dupExtra) {
+        throw Errors.conflict('Land certificate number is already registered (duplicate registration)', {
+          field: `extraFarms[${i}].landCertNumber`, existingFarmer: await this.existing(user, dupExtra)
+        });
+      }
+    }
     const dupCert = cert ? await this.findActive('cert', cert) : null;
     if (dupCert) {
       throw Errors.conflict('Land certificate number is already registered (duplicate registration)', {
@@ -772,6 +815,20 @@ export class FarmersService {
       if (land.status === 'UNAVAILABLE') warnings.push(land.message);
     }
 
+    const extraLands: Array<LandCheck | null> = [];
+    for (const [i, c] of extraCerts.entries()) {
+      if (manual.land === true) {
+        if (c) logIds.push(await this.verification.manual('NRLAIS', c, { user }));
+        extraLands.push({ status: 'VERIFIED', registeredAreaHa: input.extraFarms![i].sizeHa });
+      } else if (c) {
+        const r = await this.verification.land(c, { user });
+        logIds.push(r.logId);
+        if (r.check.status === 'NOT_FOUND') throw Errors.unprocessable(r.check.message, [{ field: `extraFarms[${i}].landCertNumber`, message: r.check.message }]);
+        if (r.check.status === 'UNAVAILABLE' && !warnings.includes(r.check.message)) warnings.push(r.check.message);
+        extraLands.push(r.check);
+      } else extraLands.push(null);
+    }
+
     let ati: AtiCheck;
     if (manual.ati === true) {
       logIds.push(await this.verification.manual('ATI', faydaId ? `fayda:${faydaId}` : `name:${fullName}@${kebeleId}`, { user }));
@@ -789,7 +846,7 @@ export class FarmersService {
     }
     if (ati.status === 'UNAVAILABLE') warnings.push(ati.message);
 
-    return { faydaStatus, faydaRecord, land, ati, logIds, warnings };
+    return { faydaStatus, faydaRecord, land, extraLands, ati, logIds, warnings };
   }
 
 
@@ -802,17 +859,24 @@ export class FarmersService {
 
   private async refreshDemands(farmerId: string, m: EntityManager, lines?: Array<{ type: string; requestedQtl: number }>): Promise<void> {
     const area = round((await this.farmsOf([farmerId], m)).get(farmerId)!.reduce((s, x) => s + x.sizeHa, 0));
-    const farmer = await m.getRepository(Farmer).findOne({ where: { id: farmerId }, select: ['id', 'regionId'] });
-    const rates = await this.recommendations.ratesForRegion(farmer?.regionId);
+    const farmer = await m.getRepository(Farmer).findOne({ where: { id: farmerId }, select: ['id', 'regionId', 'kebeleId', 'adminUnitId', 'targetCrop', 'season'] });
+    const regionRates = await this.recommendations.ratesForRegion(farmer?.regionId);
+    const farms = (await this.farmsOf([farmerId], m)).get(farmerId)!;
+    const withGps = farms.find(x => x.gpsLat != null && x.gpsLng != null);
+    const calculated = await this.recommendations.previewRecommendation(
+      area, farmer?.kebeleId || farmer?.adminUnitId, farmer?.targetCrop, withGps ? { lat: Number(withGps.gpsLat), lon: Number(withGps.gpsLng) } : undefined,
+      farmer?.season || (await this.settings.currentSeason()), [...new Set(farms.flatMap(x => x.crops || []))], { irrigated: farms.some(x => x.irrigation), waitMs: 8000 }
+    );
+    const basis = JSON.stringify(calculated.basis);
     const current = lines || (await this.demandsOf(farmerId, m)).map(d => ({ type: d.type, requestedQtl: d.requestedQtl }));
     const threshold = await this.anomalyThreshold();
     for (const d of current) {
-      const rec = this.recommendations.recommendedQtl(rates, d.type, area);
+      const rec = calculated.recommendedQtl[d.type === 'NPS_B' ? 'NPSB' : d.type] ?? this.recommendations.recommendedQtl(regionRates, d.type, area);
       await m.query(
-        `INSERT INTO farmer_demands (farmer_id, type, requested_qtl, recommended_qtl, approved_qtl, status) VALUES ($1, $2, $3, $4, NULL, $5)
+        `INSERT INTO farmer_demands (farmer_id, type, requested_qtl, recommended_qtl, approved_qtl, status, basis, recommended_at) VALUES ($1, $2, $3, $4, NULL, $5, $6::jsonb, now())
          ON CONFLICT (farmer_id, type) DO UPDATE SET requested_qtl = EXCLUDED.requested_qtl, recommended_qtl = EXCLUDED.recommended_qtl,
-         approved_qtl = NULL, status = EXCLUDED.status, review_comment = NULL`,
-        [farmerId, d.type, round(d.requestedQtl), rec, this.classifyDemand(Number(d.requestedQtl), rec, threshold)]
+         approved_qtl = NULL, status = EXCLUDED.status, review_comment = NULL, basis = EXCLUDED.basis, recommended_at = EXCLUDED.recommended_at`,
+        [farmerId, d.type, round(d.requestedQtl), rec, this.classifyDemand(Number(d.requestedQtl), rec, threshold), basis]
       );
     }
   }

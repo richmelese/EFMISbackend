@@ -18,6 +18,8 @@ export interface WeatherRiskDto {
   dataVersion: string;
   lastUpdated: string;
   source: "WEATHER_API" | "WEATHER_CACHE" | "WEATHER_SYNTHESIZED";
+  /** The season outlook is still being fetched: these numbers are the unit's own risk and may change on the next request */
+  provisional?: boolean;
 }
 
 /** A seasonal outlook is revised about once a month, so a week-old answer is still good. */
@@ -55,6 +57,7 @@ export class WeatherAdapter {
     lon: number,
     season: { name: string; startsOn: string; endsOn: string },
     fallbackUnitId?: string,
+    waitMs: number = SEASON_WAIT_MS,
   ): Promise<WeatherRiskDto> {
     const window = remainingWindow(season.startsOn, season.endsOn, new Date());
     if (!window) return this.getRiskByCoords(lat, lon, fallbackUnitId);
@@ -88,8 +91,9 @@ export class WeatherAdapter {
           return null;
         }
       })();
-      const quick = await Promise.race([lookup, new Promise<"SLOW">((resolve) => setTimeout(() => resolve("SLOW"), SEASON_WAIT_MS))]);
+      const quick = await Promise.race([lookup, new Promise<"SLOW">((resolve) => setTimeout(() => resolve("SLOW"), waitMs))]);
       if (quick && quick !== "SLOW") return quick;
+      if (quick === "SLOW" && !cached) return { ...(await this.getRiskByCoords(lat, lon, fallbackUnitId)), provisional: true };
     }
 
     if (cached) return this.mapFromCache(cached, "WEATHER_CACHE");

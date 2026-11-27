@@ -110,6 +110,7 @@ export class FarmersController {
   @ApiQuery({ name: "lon", required: false, type: Number })
   @ApiQuery({ name: "seasonId", required: false, type: String, description: "Season id or name; defaults to the current season" })
   @ApiQuery({ name: "previousCrops", required: false, type: String, description: "Crops grown last season, comma separated" })
+  @ApiQuery({ name: "irrigated", required: false, type: Boolean, description: "The farm has irrigation: rainfall and drought do not adjust the rates" })
   recommendation(
     @Query("farmSizeHa") farmSizeHa?: string,
     @Query("kebeleId") kebeleId?: string,
@@ -117,10 +118,11 @@ export class FarmersController {
     @Query("lat") lat?: string,
     @Query("lon") lon?: string,
     @Query("seasonId") seasonId?: string,
-    @Query("previousCrops") previousCrops?: string
+    @Query("previousCrops") previousCrops?: string,
+    @Query("irrigated") irrigated?: string
   ) {
     const previous = (previousCrops ?? "").split(",").map((c) => c.trim()).filter(Boolean).slice(0, 20);
-    return this.farmers.recommendation(farmSizeHa, kebeleId, crop, lat, lon, seasonId, previous);
+    return this.farmers.recommendation(farmSizeHa, kebeleId, crop, lat, lon, seasonId, previous, irrigated === "true");
   }
 
   @Post("lookup")
@@ -261,6 +263,22 @@ export class FarmersController {
     @ReqCtx() ctx: RequestContext,
   ) {
     return this.farmers.update(user, id, dto, ctx);
+  }
+
+  @Post(":id/recalculate-demand")
+  @HttpCode(200)
+  @RequirePermissions("farmers:update")
+  @ApiOperation({
+    summary:
+      "Recalculate the recommended amounts of this farmer's demand lines from the current farm size, crop, GPS, soil and season weather (audited)",
+  })
+  @ApiOkResponse({ type: FarmerViewDto })
+  recalculateDemand(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext,
+  ) {
+    return this.farmers.recalculateDemand(user, id, ctx);
   }
 
   @Post(":id/farms")

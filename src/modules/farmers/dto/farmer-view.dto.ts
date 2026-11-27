@@ -27,6 +27,8 @@ export class DemandLineViewDto {
   @ApiProperty({ nullable: true, type: Number }) approvedQtl: number | null;
   @ApiProperty({ example: 'PENDING_REVIEW' }) status: string;
   @ApiPropertyOptional() reviewComment?: string;
+  @ApiPropertyOptional({ type: Object, nullable: true, description: 'What the recommended amount was calculated from' }) basis?: Record<string, any> | null;
+  @ApiPropertyOptional({ nullable: true, type: String }) recommendedAt?: string | null;
 }
 
 export class QualityFlagDto {

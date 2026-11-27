@@ -18,6 +18,19 @@ import { AgronomyService } from '../agronomy/agronomy.service';
 import type { Crop } from '../agronomy/entities/crop.entity';
 import { seasonTimeline, SeasonTimeline, timelineAdvisories, timingFor } from './season-timeline';
 
+export interface RecommendationBasis {
+  crop: string | null;
+  previousCrops: string[];
+  irrigated: boolean;
+  season: string | null;
+  soilSource: string | null;
+  soilVersion: string | null;
+  weatherSource: string | null;
+  droughtRisk: string | null;
+  outlook: string | null;
+  calculatedAt: string;
+}
+
 /** The urea rate never drops below this because of last season's crop. */
 export const MIN_UREA_AFTER_CREDIT_QTL = 0.2;
 
@@ -280,7 +293,8 @@ export class RecommendationService {
     crop?: string | null,
     coords?: { lat: number; lon: number },
     seasonRef?: string | null,
-    previousCrops?: string[]
+    previousCrops?: string[],
+    opts?: { irrigated?: boolean; waitMs?: number }
   ): Promise<{
     farmSizeHa: number;
     regionId: string | null;
@@ -290,6 +304,10 @@ export class RecommendationService {
     advisories?: string[];
     recommendedQtl: Record<string, number>;
     timing?: Record<string, string>;
+    /** True while the season outlook is still being fetched: ask again in a few seconds for the final numbers */
+    provisional: boolean;
+    /** What the numbers were calculated from, to be stored with a saved request */
+    basis: RecommendationBasis;
   }> {
     const ha = Math.max(0, farmSizeHa);
     const unitId = kebeleId || 'REG-OROMIA';
@@ -312,7 +330,7 @@ export class RecommendationService {
       try {
         weather = coords
           ? timeline
-            ? await this.weatherAdapter.getSeasonRiskByCoords(coords.lat, coords.lon, { name: timeline.seasonName, startsOn: timeline.startsOn, endsOn: timeline.endsOn }, unitId)
+            ? await this.weatherAdapter.getSeasonRiskByCoords(coords.lat, coords.lon, { name: timeline.seasonName, startsOn: timeline.startsOn, endsOn: timeline.endsOn }, unitId, opts?.waitMs)
             : await this.weatherAdapter.getRiskByCoords(coords.lat, coords.lon, unitId)
           : await this.weatherAdapter.getRisk(unitId);
       } catch {
@@ -320,10 +338,12 @@ export class RecommendationService {
       }
     }
 
-    const { rates, advisories } = this.tailorRates(soil, crop, weather, { timeline, previousCrops, ...(await this.agronomyContext()) });
+    const { rates, advisories } = this.tailorRates(soil, crop, weather, { timeline, previousCrops, irrigated: opts?.irrigated, ...(await this.agronomyContext()) });
     if (weather?.dataVersion === SEASONAL_DATA_VERSION) advisories.push(`Season rainfall outlook: ${weather.seasonalForecast}.`);
 
     return {
+      provisional: !!weather?.provisional,
+      basis: this.basisOf(soil, weather, crop, previousCrops, timeline, !!opts?.irrigated),
       farmSizeHa: ha,
       regionId: soil?.unitId || (kebeleId ? kebeleId : null),
       crop: crop || undefined,
@@ -337,7 +357,23 @@ export class RecommendationService {
     };
   }
 
-  async calculateForFarmer(farmerId: string, options?: { crop?: string; seasonId?: string }): Promise<AgronomicRecommendationDto> {
+  /** What a recommendation was calculated from; stored with a saved request so the same number can be explained later. */
+  basisOf(soil: SoilProfileDto | null, weather: WeatherRiskDto | null, crop: string | null | undefined, previousCrops: string[] | undefined, timeline: SeasonTimeline | null, irrigated: boolean): RecommendationBasis {
+    return {
+      crop: crop || null,
+      previousCrops: previousCrops ?? [],
+      irrigated,
+      season: timeline?.seasonName ?? null,
+      soilSource: soil?.source ?? null,
+      soilVersion: soil?.dataVersion ?? null,
+      weatherSource: weather?.dataVersion ?? null,
+      droughtRisk: weather?.droughtRisk ?? null,
+      outlook: weather?.seasonalForecast ?? null,
+      calculatedAt: new Date().toISOString()
+    };
+  }
+
+  async calculateForFarmer(farmerId: string, options?: { crop?: string; seasonId?: string; waitMs?: number }): Promise<AgronomicRecommendationDto> {
     const farmer = await this.farmersRepo.findOne({
       where: { id: farmerId, deleted: false }
     });
@@ -387,7 +423,7 @@ export class RecommendationService {
       try {
         weather = lat && lng
           ? timeline
-            ? await this.weatherAdapter.getSeasonRiskByCoords(lat, lng, { name: timeline.seasonName, startsOn: timeline.startsOn, endsOn: timeline.endsOn }, fallbackUnit)
+            ? await this.weatherAdapter.getSeasonRiskByCoords(lat, lng, { name: timeline.seasonName, startsOn: timeline.startsOn, endsOn: timeline.endsOn }, fallbackUnit, options?.waitMs)
             : await this.weatherAdapter.getRiskByCoords(lat, lng, fallbackUnit)
           : await this.weatherAdapter.getRisk(fallbackUnit);
       } catch {
@@ -430,6 +466,7 @@ export class RecommendationService {
       droughtRisk: weather?.droughtRisk,
       rainfallAnomalyPct: weather?.rainfallAnomalyPct,
       soilSource: soil?.source,
+      basis: this.basisOf(soil, weather, targetCrop, previousCrops, timeline, irrigated) as unknown as Record<string, unknown>,
       season: timeline ?? undefined,
       advisories: advisories.length ? advisories : undefined,
       rates,

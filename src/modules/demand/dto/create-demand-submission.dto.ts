@@ -60,6 +60,11 @@ export class CreateDemandSubmissionDto {
   @IsString()
   notes?: string;
 
+  @ApiPropertyOptional({ example: 'Teff', description: 'Main crop this season; saved on the farmer and used for the recommendation' })
+  @IsOptional()
+  @IsString()
+  targetCrop?: string;
+
   @ApiPropertyOptional({ enum: DEMAND_SUBMISSION_STATUSES, default: 'DRAFT', required: false })
   @IsOptional()
   @IsIn(DEMAND_SUBMISSION_STATUSES)

@@ -26,7 +26,7 @@ export interface SoilProfileDto {
 
 /** Live soil values change slowly and stay cached; a coordinate that fell back to its unit is looked up live again after a day. */
 export const LIVE_SOIL_DATA_VERSION = 'ISRIC-SoilGrids-2.0';
-export const COORD_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000;
+export const COORD_FALLBACK_TTL_MS = 30 * 60 * 1000;
 
 @Injectable()
 export class NsisAdapter {

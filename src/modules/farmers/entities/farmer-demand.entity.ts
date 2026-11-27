@@ -21,4 +21,7 @@ export class FarmerDemand {
   @Column({ type: 'double precision', nullable: true }) approvedQtl: number | null;
   @Column({ type: 'varchar', length: 30, default: 'PENDING_REVIEW' }) status: string;
   @Column({ type: 'text', nullable: true }) reviewComment: string | null;
+  /** What the recommended amount was calculated from (crop, soil and weather source, season, date) */
+  @Column({ type: 'jsonb', nullable: true }) basis: Record<string, any> | null;
+  @Column({ type: 'timestamptz', nullable: true }) recommendedAt: Date | null;
 }
