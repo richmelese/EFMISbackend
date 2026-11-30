@@ -6,6 +6,8 @@ import { DashboardService } from './dashboard.service';
 import { DaDashboardService } from './da-dashboard.service';
 import { KebeleDashboardService } from './kebele-dashboard.service';
 import { WoredaDashboardService } from './woreda-dashboard.service';
+import { ZoneDashboardService } from './zone-dashboard.service';
+import { RegionDashboardService } from './region-dashboard.service';
 import { CopilotAskDto } from './dto/copilot.dto';
 import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 
@@ -17,7 +19,9 @@ export class DashboardController {
     private readonly svc: DashboardService,
     private readonly da: DaDashboardService,
     private readonly kebele: KebeleDashboardService,
-    private readonly woreda: WoredaDashboardService
+    private readonly woreda: WoredaDashboardService,
+    private readonly zone: ZoneDashboardService,
+    private readonly region: RegionDashboardService
   ) {}
 
   @Get('meta')
@@ -64,6 +68,20 @@ export class DashboardController {
   @ApiOperation({ summary: "The woreda officer's own dashboard: kebele packages waiting, progress per kebele, demand, adjustments, the woreda package (their woreda only)" })
   woredaDashboard(@CurrentUser() user: AuthUser) {
     return this.woreda.forOfficer(user);
+  }
+
+  @Version('1')
+  @Get('dashboard/zone')
+  @ApiOperation({ summary: "The zone officer's own dashboard: woreda packages waiting, progress per woreda, demand, adjustments, the zone package (their zone only)" })
+  zoneDashboard(@CurrentUser() user: AuthUser) {
+    return this.zone.forOfficer(user);
+  }
+
+  @Version('1')
+  @Get('dashboard/region')
+  @ApiOperation({ summary: "The regional officer's own dashboard: zone packages waiting, progress per zone, demand, adjustments, regional submission to MoA (their region only)" })
+  regionDashboard(@CurrentUser() user: AuthUser) {
+    return this.region.forOfficer(user);
   }
 
   @Get('dashboard/layout')
