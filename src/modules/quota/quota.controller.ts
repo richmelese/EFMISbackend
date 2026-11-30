@@ -54,6 +54,14 @@ export class QuotaController {
     return this.runs.simulateRun(dto, user);
   }
 
+  @Get('arrears')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Scoped credit-arrears drill-down (Region -> Zone -> Woreda -> Kebele -> Farmer)' })
+  @ApiQuery({ name: 'unitId', required: false })
+  arrears(@CurrentUser() user: AuthUser, @Query('unitId') unitId?: string) {
+    return this.quota.arrearsDrilldown(user, unitId);
+  }
+
   @Get('regions')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Current regional quota table' })

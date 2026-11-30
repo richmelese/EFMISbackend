@@ -606,4 +606,167 @@ export class QuotaService {
     });
     return this.amendmentToFrontend((await this.amendments.findOneBy({ id: m0.id }))!);
   }
+
+  /** Scoped credit-arrears drill-down: National -> Region -> Zone -> Woreda -> Kebele -> Farmer. */
+  async arrearsDrilldown(user: AuthUser, unitId?: string) {
+    const national = isNational(user);
+    const userScopeId =
+      user.adminUnitId ||
+      user.kebeleId ||
+      user.woredaId ||
+      user.zoneId ||
+      user.regionId ||
+      null;
+    const targetUnitId = unitId || (national ? null : userScopeId);
+
+    if (!targetUnitId) {
+      const rows: Array<{
+        id: string;
+        name: string;
+        code: string;
+        regionArrearsEtb: number;
+        farmerArrearsEtb: number;
+        farmersWithArrears: string;
+        totalFarmers: string;
+      }> = await this.ds.query(`
+        SELECT
+          r.id,
+          r.name,
+          r.code,
+          COALESCE(r.credit_arrears_etb, 0) AS "regionArrearsEtb",
+          COALESCE(SUM(f.credit_arrears_etb), 0) AS "farmerArrearsEtb",
+          COUNT(f.id) FILTER (WHERE COALESCE(f.credit_arrears_etb, 0) > 0) AS "farmersWithArrears",
+          COUNT(f.id) AS "totalFarmers"
+        FROM regions r
+        LEFT JOIN farmers f ON f.region_id = r.id AND f.deleted = false
+        GROUP BY r.id, r.name, r.code, r.credit_arrears_etb, r.sort
+        ORDER BY COALESCE(r.credit_arrears_etb, 0) DESC, r.sort ASC
+      `);
+      return {
+        level: 'NATIONAL' as const,
+        currentUnit: null,
+        breadcrumb: [{ id: null as string | null, name: 'All Regions', type: 'NATIONAL' }],
+        units: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          code: r.code,
+          type: 'REGION',
+          regionArrearsETB: round(Number(r.regionArrearsEtb) || 0, 2),
+          farmerArrearsETB: round(Number(r.farmerArrearsEtb) || 0, 2),
+          farmersWithArrears: Number(r.farmersWithArrears) || 0,
+          totalFarmers: Number(r.totalFarmers) || 0
+        })),
+        farmers: []
+      };
+    }
+
+    const [unit] = (await this.ds.query(
+      `SELECT id, name, type, parent_id AS "parentId", path::text AS path FROM admin_units WHERE id = $1`,
+      [targetUnitId]
+    )) as Array<{ id: string; name: string; type: string; parentId: string | null; path: string }>;
+    if (!unit) throw Errors.notFound('Admin unit');
+
+    if (!national) {
+      if (!userScopeId) throw Errors.forbidden('No administrative unit assigned to your account');
+      const allowed = await this.ds.query(
+        `SELECT 1 FROM admin_units u, admin_units s WHERE u.id = $1 AND s.id = $2 AND u.path <@ s.path`,
+        [targetUnitId, userScopeId]
+      );
+      if (allowed.length === 0) {
+        throw Errors.forbidden('You can only inspect credit arrears within your own administrative scope');
+      }
+    }
+
+    const ancestors = (await this.ds.query(
+      `SELECT id, name, type FROM admin_units WHERE path @> $1::ltree AND type <> 'COUNTRY' ORDER BY nlevel(path) ASC`,
+      [unit.path]
+    )) as Array<{ id: string; name: string; type: string }>;
+
+    const breadcrumb: Array<{ id: string | null; name: string; type: string }> = [
+      ...(national ? [{ id: null, name: 'All Regions', type: 'NATIONAL' }] : []),
+      ...ancestors
+    ];
+
+    if (unit.type === 'KEBELE') {
+      const farmers = (await this.ds.query(
+        `SELECT
+          id,
+          name,
+          fayda_id AS "faydaId",
+          phone,
+          COALESCE(credit_arrears_etb, 0) AS "creditArrearsETB",
+          credit_score AS "creditScore",
+          telebirr_phone AS "telebirrPhone"
+        FROM farmers
+        WHERE kebele_id = $1 AND deleted = false
+        ORDER BY COALESCE(credit_arrears_etb, 0) DESC, name ASC
+        LIMIT 200`,
+        [unit.id]
+      )) as Array<{
+        id: string;
+        name: string;
+        faydaId: string | null;
+        phone: string | null;
+        creditArrearsETB: number;
+        creditScore: number | null;
+        telebirrPhone: string | null;
+      }>;
+      return {
+        level: 'KEBELE' as const,
+        currentUnit: { id: unit.id, name: unit.name, type: unit.type },
+        breadcrumb,
+        units: [],
+        farmers: farmers.map((f) => ({
+          ...f,
+          creditArrearsETB: round(Number(f.creditArrearsETB) || 0, 2)
+        }))
+      };
+    }
+
+    const farmerColMap: Record<string, string> = {
+      REGION: 'zone_id',
+      ZONE: 'woreda_id',
+      WOREDA: 'kebele_id'
+    };
+    const farmerCol = farmerColMap[unit.type] ?? 'kebele_id';
+    const childRows = (await this.ds.query(
+      `SELECT
+        u.id,
+        u.name,
+        u.type,
+        COALESCE(SUM(f.credit_arrears_etb), 0) AS "farmerArrearsEtb",
+        COUNT(f.id) FILTER (WHERE COALESCE(f.credit_arrears_etb, 0) > 0) AS "farmersWithArrears",
+        COUNT(f.id) AS "totalFarmers"
+      FROM admin_units u
+      LEFT JOIN farmers f ON f.${farmerCol} = u.id AND f.deleted = false
+      WHERE u.parent_id = $1 AND u.active = true
+      GROUP BY u.id, u.name, u.type
+      ORDER BY COALESCE(SUM(f.credit_arrears_etb), 0) DESC, u.name ASC`,
+      [unit.id]
+    )) as Array<{
+      id: string;
+      name: string;
+      type: string;
+      farmerArrearsEtb: number;
+      farmersWithArrears: string;
+      totalFarmers: string;
+    }>;
+
+    return {
+      level: unit.type,
+      currentUnit: { id: unit.id, name: unit.name, type: unit.type },
+      breadcrumb,
+      units: childRows.map((u) => ({
+        id: u.id,
+        name: u.name,
+        code: null,
+        type: u.type,
+        regionArrearsETB: null as number | null,
+        farmerArrearsETB: round(Number(u.farmerArrearsEtb) || 0, 2),
+        farmersWithArrears: Number(u.farmersWithArrears) || 0,
+        totalFarmers: Number(u.totalFarmers) || 0
+      })),
+      farmers: []
+    };
+  }
 }

@@ -8486,6 +8486,42 @@
         ]
       }
     },
+    "/api/quota/arrears": {
+      "get": {
+        "operationId": "QuotaController_arrears",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Scoped credit-arrears drill-down (Region -> Zone -> Woreda -> Kebele -> Farmer)",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
     "/api/quota/regions": {
       "get": {
         "operationId": "QuotaController_regions",
