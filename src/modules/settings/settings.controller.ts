@@ -22,7 +22,8 @@ const EDITABLE = [
   'systemMetadata',
   'maxFarmSizeHa',
   'procurementWindows',
-  'logisticsThresholds'
+  'logisticsThresholds',
+  'quotaWeights'
 ];
 
 @ApiTags('Settings')
@@ -56,6 +57,17 @@ export class SettingsController {
       const sum = Math.round(arr.reduce((s, n) => s + n, 0) * 100) / 100;
       if (Math.abs(sum - 100) > 0.01) {
         throw Errors.unprocessable(`procurementWindows percentages must sum to 100 (got ${sum})`);
+      }
+    }
+    if (key === 'quotaWeights') {
+      const w = dto.value;
+      const vals = w && typeof w === 'object' ? [w.historical, w.soilIndex, w.arrearsPenalty] : [];
+      if (vals.length !== 3 || vals.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) {
+        throw Errors.unprocessable('quotaWeights must contain non-negative numbers for historical, soilIndex, and arrearsPenalty');
+      }
+      const sum = Math.round(vals.reduce((s, n) => s + n, 0) * 100) / 100;
+      if (Math.abs(sum - 100) > 0.01) {
+        throw Errors.unprocessable(`quotaWeights percentages must sum to 100 (got ${sum})`);
       }
     }
     const old = await this.settings.get(key);

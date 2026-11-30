@@ -12,6 +12,7 @@ import { DemandDocument } from "../national/entities/demand-document.entities";
 import { DemandTotal } from "../aggregation/entities/demand-total.entity";
 import { NsisSoilProfile } from "../admin-units/entities/nsis-soil-profile.entity";
 import { Region } from "../admin-units/entities/region.entity";
+import { seasonFromName } from "../seasons/season-calendar";
 import { RULES } from "../../common/constants/rules";
 import { AuthUser, RequestContext } from "../../common/types/auth-user";
 import { Errors } from "../../common/utils/errors";
@@ -115,9 +116,10 @@ export class QuotaRunsService {
 
   async buildRegionInputs(seasonCode?: string): Promise<QuotaRegionInput[]> {
     const season = seasonCode || (await this.settings.currentSeason());
+    const demandSeasonId = seasonFromName(season)?.id || season;
     const regs = await this.regions.find({ order: { sort: "ASC" } });
     const totals = await this.demandTotals.find({
-      where: { seasonId: season, stage: "REGION_APPROVED" },
+      where: { seasonId: demandSeasonId, stage: "REGION_APPROVED" },
     });
     const soils = await this.soilProfiles.find();
     const soilMap = new Map<string, NsisSoilProfile>(
@@ -169,15 +171,22 @@ export class QuotaRunsService {
 
   private async nationalTotal(seasonCode?: string): Promise<number> {
     const season = seasonCode || (await this.settings.currentSeason());
+    const seasonName = seasonFromName(season)?.name || season;
     const doc = await this.demandDocs.findOne({
-      where: { season },
+      where: { season: seasonName },
       order: { version: "DESC" },
     });
-    if (doc?.content?.netImportRequirement?.totalNetImportMT) {
-      return Number(doc.content.netImportRequirement.totalNetImportMT);
+    const netReq =
+      doc?.content?.netImportRequirement?.netImportRequirementMT ??
+      doc?.content?.netImportRequirement?.totalNetImportMT;
+    if (netReq !== undefined && netReq !== null) {
+      return Number(netReq);
     }
-    if (doc?.content?.nationalDemand?.totalDemandMT) {
-      return Number(doc.content.nationalDemand.totalDemandMT);
+    const grossReq =
+      doc?.content?.nationalDemand?.grossMT ??
+      doc?.content?.nationalDemand?.totalDemandMT;
+    if (grossReq !== undefined && grossReq !== null) {
+      return Number(grossReq);
     }
     const s = await this.aggregation.nationalSummary(season);
     return s.grossNationalDemandMT || s.nationalTargetMT || 2350000;
