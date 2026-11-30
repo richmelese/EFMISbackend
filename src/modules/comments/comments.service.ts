@@ -4,6 +4,7 @@ import { EntityManager, ILike, In, Repository } from 'typeorm';
 import { Comment } from './entities/comment.entity';
 import { User } from '../users/entities/user.entity';
 import { AuthUser } from '../../common/types/auth-user';
+import { Errors } from '../../common/utils/errors';
 import { stamp } from '../../common/utils/helpers';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -19,7 +20,7 @@ export class CommentsService {
 
   toFrontend(c: Comment) {
     const created = stamp(c.createdAt)!;
-    return { id: c.id, author: c.authorName, text: c.text, time: created.slice(11, 16), createdAt: created, parentId: c.parentId, mentions: c.mentions || [] };
+    return { id: c.id, userId: c.userId, author: c.authorName, text: c.text, time: created.slice(11, 16), createdAt: created, parentId: c.parentId, mentions: c.mentions || [] };
   }
 
   async list(scopeType: string, scopeId: string) {
@@ -54,5 +55,28 @@ export class CommentsService {
       await this.notifications.notify({ userId: m.id, title: `${user.name} mentioned you`, message: text.slice(0, 200), link: `/${scopeType.toLowerCase()}/${scopeId}` }, manager);
     }
     return this.toFrontend(saved);
+  }
+
+  async update(user: AuthUser, scopeType: string, scopeId: string, commentId: number, text: string) {
+    const c = await this.repo.findOneBy({ id: commentId, scopeType, scopeId });
+    if (!c) throw Errors.notFound('Comment');
+    if (c.userId !== user.id) throw Errors.forbidden('You can only edit your own comments');
+    c.text = text;
+    const saved = await this.repo.save(c);
+    return this.toFrontend(saved);
+  }
+
+  async remove(user: AuthUser, scopeType: string, scopeId: string, commentId: number) {
+    const c = await this.repo.findOneBy({ id: commentId, scopeType, scopeId });
+    if (!c) throw Errors.notFound('Comment');
+    if (c.userId !== user.id) throw Errors.forbidden('You can only delete your own comments');
+    await this.repo.delete({ scopeType, scopeId, parentId: c.id });
+    await this.repo.delete({ id: c.id });
+    return { deleted: true };
+  }
+
+  async removeByScope(scopeType: string, scopeId: string, manager?: EntityManager) {
+    const repo = manager ? manager.getRepository(Comment) : this.repo;
+    await repo.delete({ scopeType, scopeId });
   }
 }

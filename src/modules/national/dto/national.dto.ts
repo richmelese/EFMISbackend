@@ -1,12 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { Transform } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
+  IsArray,
   IsIn,
   IsNumber,
   IsOptional,
   IsString,
   Min,
   MinLength,
+  ValidateNested,
 } from "class-validator";
 import { SignatureDto } from "../../../common/dto/signature.dto";
 
@@ -49,6 +51,16 @@ export class MinutesQueryDto {
   format?: string;
 }
 
+/** POST /national/ftwg/sessions/:id/action-items */
+export class CreateActionItemDto {
+  @ApiProperty() @IsString() @MinLength(3) description: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() assignee?: string;
+  @ApiPropertyOptional({ example: "2026-09-30" })
+  @IsOptional()
+  @IsString()
+  dueDate?: string;
+}
+
 /** POST /national/ftwg/sessions */
 export class CreateFtwgSessionDto {
   @ApiProperty({ example: "Meher 2026 national demand endorsement" })
@@ -57,6 +69,12 @@ export class CreateFtwgSessionDto {
   title: string;
   @ApiPropertyOptional() @IsOptional() @IsString() agenda?: string;
   @ApiPropertyOptional({ example: "FTWG-SESSION-MEHER-2026" }) @IsOptional() @IsString() id?: string;
+  @ApiPropertyOptional({ type: [CreateActionItemDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateActionItemDto)
+  actionItems?: CreateActionItemDto[];
 }
 
 /** POST /national/ftwg/sessions/:id/vote — accepts favor/oppose/opposed/abstain in any case */
@@ -83,16 +101,6 @@ export class CloseFtwgSessionDto {
   decision?: string;
 }
 
-/** POST /national/ftwg/sessions/:id/action-items */
-export class CreateActionItemDto {
-  @ApiProperty() @IsString() @MinLength(3) description: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() assignee?: string;
-  @ApiPropertyOptional({ example: "2026-09-30" })
-  @IsOptional()
-  @IsString()
-  dueDate?: string;
-}
-
 /** PATCH /national/ftwg/action-items/:itemId */
 export class UpdateActionItemDto {
   @ApiProperty({ enum: ["OPEN", "IN_PROGRESS", "DONE", "COMPLETED"] })
@@ -111,6 +119,22 @@ export class AddSessionCommentDto {
   @IsOptional()
   @IsNumber()
   parentId?: number;
+}
+
+/** PATCH /national/ftwg/sessions/:id/comments/:commentId */
+export class UpdateSessionCommentDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  text: string;
+}
+
+/** POST /national/documents */
+export class CreateDemandDocumentDto {
+  @ApiPropertyOptional({ description: "FTWG session ID that endorsed this demand" })
+  @IsOptional()
+  @IsString()
+  ftwgSessionId?: string;
 }
 
 /** POST /national/documents/:id/sign */

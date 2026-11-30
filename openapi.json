@@ -2512,7 +2512,7 @@
                   "file": {
                     "type": "string",
                     "format": "binary",
-                    "description": "CSV: type,name,parent[,id,code,name_am,name_om,sort] (UNION, PC, CITY_ADMIN, SPECIAL_WOREDA)"
+                    "description": "CSV: type,name,parent[,id,code,name_am,name_om,sort] (REGION, UNION, PC, CITY_ADMIN, SPECIAL_WOREDA)"
                   },
                   "dryRun": {
                     "type": "string",
@@ -2545,6 +2545,148 @@
           }
         ],
         "summary": "Import unions, PCs, city administrations and special woredas from CSV (dry run by default; all-or-nothing)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      }
+    },
+    "/api/v1/admin-units/{id}/boundary": {
+      "get": {
+        "operationId": "AdminUnitsController_unitBoundary_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A unit's own outline and the closest outline above it",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      },
+      "post": {
+        "operationId": "AdminUnitsController_uploadBoundary_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "GeoJSON Polygon/MultiPolygon (or a one-feature collection), WGS84 longitude/latitude"
+                  },
+                  "dryRun": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "default": "true"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload or replace a unit's outline (dry run by default; audited)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminUnitsController_removeBoundary_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a unit's own outline (it then uses the closest one above it; audited)",
         "tags": [
           "Admin units (REQ-1.7-001)"
         ]
@@ -2625,6 +2767,48 @@
           }
         ],
         "summary": "Edit names, code or order (audited old/new)",
+        "tags": [
+          "Admin units (REQ-1.7-001)"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminUnitsController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Permanently delete a deactivated unit and everything beneath it (refused while users or records reference any of them; audited)",
         "tags": [
           "Admin units (REQ-1.7-001)"
         ]
@@ -3634,6 +3818,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "previousCrops",
+            "required": false,
+            "in": "query",
+            "description": "Crops grown last season, comma separated",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "irrigated",
+            "required": false,
+            "in": "query",
+            "description": "The farm has irrigation: rainfall and drought do not adjust the rates",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -4031,6 +4233,42 @@
           }
         ],
         "summary": "Accept (apply to the record, audited) or reject a change Fayda or ATI reported",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/recalculate-demand": {
+      "post": {
+        "operationId": "FarmersController_recalculateDemand",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerViewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recalculate the recommended amounts of this farmer's demand lines from the current farm size, crop, GPS, soil and season weather (audited)",
         "tags": [
           "Farmers (REQ-1.1)"
         ]
@@ -5869,7 +6107,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PackageAdjustmentDto"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PackageAdjustmentDto"
+                  }
                 }
               }
             }
@@ -5880,7 +6121,7 @@
             "bearer": []
           }
         ],
-        "summary": "Adjust a waiting member's quantity of one fertilizer type (justification required; versioned and audited)",
+        "summary": "Adjust a waiting member's quantities of one or more fertilizer types as one version (justification required; audited)",
         "tags": [
           "Demand Packages (REQ-1.2-001, REQ-1.2-003, REQ-1.2-004)"
         ]
@@ -7442,6 +7683,33 @@
         "tags": [
           "National Validation (REQ-1.3)"
         ]
+      },
+      "delete": {
+        "operationId": "NationalController_deleteSession",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an FTWG review session",
+        "tags": [
+          "National Validation (REQ-1.3)"
+        ]
       }
     },
     "/api/national/ftwg/sessions/{id}/vote": {
@@ -7715,6 +7983,88 @@
         ]
       }
     },
+    "/api/national/ftwg/sessions/{id}/comments/{commentId}": {
+      "patch": {
+        "operationId": "NationalController_updateComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSessionCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit own comment in FTWG session discussion",
+        "tags": [
+          "National Validation (REQ-1.3)"
+        ]
+      },
+      "delete": {
+        "operationId": "NationalController_deleteComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete own comment in FTWG session discussion",
+        "tags": [
+          "National Validation (REQ-1.3)"
+        ]
+      }
+    },
     "/api/national/documents": {
       "get": {
         "operationId": "NationalController_listDocuments",
@@ -7747,6 +8097,16 @@
       "post": {
         "operationId": "NationalController_createDocument",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDemandDocumentDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "",
@@ -12933,6 +13293,106 @@
         ]
       }
     },
+    "/api/v1/dashboard/da": {
+      "get": {
+        "operationId": "DashboardController_daDashboard_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The development agent's own dashboard: totals, what needs attention, demand, recent registrations (their kebele only)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
+    "/api/v1/dashboard/kebele": {
+      "get": {
+        "operationId": "DashboardController_kebeleDashboard_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The kebele officer's own dashboard: review queue, demand, development agents, package status (their kebele only)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
+    "/api/v1/dashboard/woreda": {
+      "get": {
+        "operationId": "DashboardController_woredaDashboard_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The woreda officer's own dashboard: kebele packages waiting, progress per kebele, demand, adjustments, the woreda package (their woreda only)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
+    "/api/v1/dashboard/zone": {
+      "get": {
+        "operationId": "DashboardController_zoneDashboard_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The zone officer's own dashboard: woreda packages waiting, progress per woreda, demand, adjustments, the zone package (their zone only)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
+    "/api/v1/dashboard/region": {
+      "get": {
+        "operationId": "DashboardController_regionDashboard_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The regional officer's own dashboard: zone packages waiting, progress per zone, demand, adjustments, regional submission to MoA (their region only)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
     "/api/dashboard/layout": {
       "get": {
         "operationId": "DashboardController_getLayout",
@@ -16243,6 +16703,365 @@
           "Logistics · Security incidents"
         ]
       }
+    },
+    "/api/v1/agronomy/crops": {
+      "get": {
+        "operationId": "AgronomyController_crops_v1",
+        "parameters": [
+          {
+            "name": "all",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Crops (active only unless all=true)",
+        "tags": [
+          "Agronomy"
+        ]
+      },
+      "post": {
+        "operationId": "AgronomyController_createCrop_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CropBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a crop (audited)",
+        "tags": [
+          "Agronomy"
+        ]
+      }
+    },
+    "/api/v1/agronomy/crops/{id}": {
+      "patch": {
+        "operationId": "AgronomyController_updateCrop_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CropBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit, deactivate or reactivate a crop (audited)",
+        "tags": [
+          "Agronomy"
+        ]
+      }
+    },
+    "/api/v1/agronomy/fertilizers": {
+      "get": {
+        "operationId": "AgronomyController_fertilizers_v1",
+        "parameters": [
+          {
+            "name": "all",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Fertilizer types (active only unless all=true)",
+        "tags": [
+          "Agronomy"
+        ]
+      },
+      "post": {
+        "operationId": "AgronomyController_createFertilizer_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FertilizerCreateBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FertilizerType"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a fertilizer type (audited)",
+        "tags": [
+          "Agronomy"
+        ]
+      }
+    },
+    "/api/v1/agronomy/fertilizers/{code}": {
+      "patch": {
+        "operationId": "AgronomyController_updateFertilizer_v1",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FertilizerBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FertilizerType"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit, deactivate or reactivate a fertilizer type (NPSB and UREA cannot be switched off)",
+        "tags": [
+          "Agronomy"
+        ]
+      }
+    },
+    "/api/v1/agronomy/soil": {
+      "get": {
+        "operationId": "AgronomyController_soilList_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Units that have their own soil profile",
+        "tags": [
+          "Agronomy"
+        ]
+      }
+    },
+    "/api/v1/agronomy/soil/{unitId}": {
+      "get": {
+        "operationId": "AgronomyController_soilGet_v1",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A unit soil profile and the one that applies to it (own, inherited or default)",
+        "tags": [
+          "Agronomy"
+        ]
+      },
+      "post": {
+        "operationId": "AgronomyController_soilUpload_v1",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Soil profile JSON"
+                  },
+                  "dryRun": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "default": "true"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload or replace a unit soil profile (dry run by default; audited)",
+        "tags": [
+          "Agronomy"
+        ]
+      },
+      "delete": {
+        "operationId": "AgronomyController_soilRemove_v1",
+        "parameters": [
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a unit own soil profile (it then inherits from above; audited)",
+        "tags": [
+          "Agronomy"
+        ]
+      }
     }
   },
   "info": {
@@ -18302,6 +19121,7 @@
           },
           "landCertNumber": {
             "type": "string",
+            "nullable": true,
             "example": "NRLAIS-OR-AD-88492-2024"
           },
           "landCertStatus": {
@@ -18400,6 +19220,16 @@
           },
           "reviewComment": {
             "type": "string"
+          },
+          "basis": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "What the recommended amount was calculated from"
+          },
+          "recommendedAt": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -19502,15 +20332,9 @@
         "properties": {
           "type": {
             "type": "string",
-            "enum": [
-              "NPS",
-              "NPSB",
-              "UREA",
-              "DAP",
-              "NPK_ZN",
-              "OTHER"
-            ],
-            "example": "NPSB"
+            "pattern": "^[A-Z][A-Z0-9_]{1,19}$",
+            "example": "NPSB",
+            "description": "Code of an active fertilizer type (Admin > Agronomy)"
           },
           "requestedQtl": {
             "type": "number",
@@ -19543,6 +20367,61 @@
         "required": [
           "lat",
           "lng"
+        ]
+      },
+      "ExtraFarmDto": {
+        "type": "object",
+        "properties": {
+          "landCertNumber": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 60,
+            "example": "NRLAIS-OR-AD-99002-2025",
+            "description": "Optional; verified in NRLAIS when given"
+          },
+          "sizeHa": {
+            "type": "number",
+            "example": 1.25,
+            "description": "Hectares, 2 decimals"
+          },
+          "tenure": {
+            "type": "string",
+            "enum": [
+              "Owner",
+              "Tenant",
+              "Sharecropper",
+              "Other"
+            ]
+          },
+          "irrigation": {
+            "type": "boolean"
+          },
+          "irrigationType": {
+            "type": "string",
+            "enum": [
+              "River",
+              "Dam",
+              "Well",
+              "Other"
+            ]
+          },
+          "irrigationDetail": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "gps": {
+            "$ref": "#/components/schemas/GpsDto"
+          },
+          "crops": {
+            "description": "Crops grown in the previous season",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sizeHa"
         ]
       },
       "RegisterFarmerDto": {
@@ -19625,7 +20504,8 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 60,
-            "example": "NRLAIS-OR-AD-99001-2025"
+            "example": "NRLAIS-OR-AD-99001-2025",
+            "description": "Optional for now; verified in NRLAIS when given"
           },
           "farmSizeHa": {
             "type": "number",
@@ -19686,6 +20566,23 @@
           "gps": {
             "$ref": "#/components/schemas/GpsDto"
           },
+          "extraFarms": {
+            "maxItems": 10,
+            "description": "More farms of the same farmer; the recommendation uses the total size",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraFarmDto"
+            }
+          },
+          "manualChecks": {
+            "type": "object",
+            "example": {
+              "fayda": true,
+              "land": false,
+              "ati": false
+            },
+            "description": "Checks the officer confirmed by hand instead of the registry (recorded as manual, under their name)"
+          },
           "consent": {
             "type": "boolean"
           },
@@ -19706,7 +20603,6 @@
         "required": [
           "firstName",
           "phone",
-          "landCertNumber",
           "farmSizeHa"
         ]
       },
@@ -20130,6 +21026,23 @@
           },
           "gps": {
             "$ref": "#/components/schemas/GpsDto"
+          },
+          "extraFarms": {
+            "maxItems": 10,
+            "description": "More farms of the same farmer; the recommendation uses the total size",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraFarmDto"
+            }
+          },
+          "manualChecks": {
+            "type": "object",
+            "example": {
+              "fayda": true,
+              "land": false,
+              "ati": false
+            },
+            "description": "Checks the officer confirmed by hand instead of the registry (recorded as manual, under their name)"
           },
           "consent": {
             "type": "boolean"
@@ -20619,6 +21532,11 @@
             "type": "string",
             "example": "NSIS_CACHE",
             "description": "Data source used for soil and weather resolution"
+          },
+          "basis": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the numbers were calculated from (crop, soil and weather source, season, date)"
           }
         },
         "required": [
@@ -20637,15 +21555,9 @@
         "properties": {
           "fertilizerType": {
             "type": "string",
-            "enum": [
-              "UREA",
-              "DAP",
-              "NPS_B",
-              "NPK_ZN",
-              "NPSB",
-              "NPS"
-            ],
-            "example": "UREA"
+            "pattern": "^[A-Z][A-Z0-9_]{1,19}$",
+            "example": "UREA",
+            "description": "Code of a fertilizer type set up in Admin > Agronomy"
           },
           "requestedQtl": {
             "type": "number",
@@ -20696,6 +21608,11 @@
           "notes": {
             "type": "string",
             "example": "Need additional urea for maize plot"
+          },
+          "targetCrop": {
+            "type": "string",
+            "example": "Teff",
+            "description": "Main crop this season; saved on the farmer and used for the recommendation"
           },
           "status": {
             "type": "string",
@@ -22736,14 +23653,9 @@
           "package"
         ]
       },
-      "CreatePackageAdjustmentDto": {
+      "AdjustmentChangeDto": {
         "type": "object",
         "properties": {
-          "memberPackageId": {
-            "type": "string",
-            "example": "PKG-MEHER-2026-KEB-01-R1",
-            "description": "The member package (kebele package for a woreda, woreda package for a zone)"
-          },
           "fertilizerType": {
             "type": "string",
             "example": "UREA"
@@ -22753,19 +23665,51 @@
             "minimum": 0,
             "example": 120.5,
             "description": "New quantity in quintals"
+          }
+        },
+        "required": [
+          "fertilizerType",
+          "newQtl"
+        ]
+      },
+      "CreatePackageAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "memberPackageId": {
+            "type": "string",
+            "example": "PKG-MEHER-2026-KEB-01-R1",
+            "description": "The member package (kebele package for a woreda, woreda package for a zone)"
+          },
+          "changes": {
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "One entry per fertilizer type changed; all are saved as one version",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentChangeDto"
+            }
+          },
+          "fertilizerType": {
+            "type": "string",
+            "example": "UREA",
+            "description": "Shortcut for a single change (use `changes` for several)"
+          },
+          "newQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 120.5,
+            "description": "Shortcut for a single change: new quantity in quintals"
           },
           "justification": {
             "type": "string",
             "minLength": 5,
             "maxLength": 2000,
             "example": "Flooding destroyed part of the lowland plots",
-            "description": "Why the quantity changes (mandatory)"
+            "description": "Why the quantities change (mandatory, one reason for the whole adjustment)"
           }
         },
         "required": [
           "memberPackageId",
-          "fertilizerType",
-          "newQtl",
           "justification"
         ]
       },
@@ -23511,10 +24455,10 @@
             "enum": [
               "DRAFT",
               "SUBMITTED",
-              "PENDING_APPROVAL",
               "ACKNOWLEDGED",
               "WITHDRAWN",
               "RETURNED",
+              "PENDING_APPROVAL",
               "RECEIVED",
               "DELIVERY_FAILED"
             ],
@@ -24018,6 +24962,25 @@
           }
         }
       },
+      "CreateActionItemDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 3
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string",
+            "example": "2026-09-30"
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
       "CreateFtwgSessionDto": {
         "type": "object",
         "properties": {
@@ -24032,6 +24995,12 @@
           "id": {
             "type": "string",
             "example": "FTWG-SESSION-MEHER-2026"
+          },
+          "actionItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateActionItemDto"
+            }
           }
         },
         "required": [
@@ -24067,25 +25036,6 @@
           }
         }
       },
-      "CreateActionItemDto": {
-        "type": "object",
-        "properties": {
-          "description": {
-            "type": "string",
-            "minLength": 3
-          },
-          "assignee": {
-            "type": "string"
-          },
-          "dueDate": {
-            "type": "string",
-            "example": "2026-09-30"
-          }
-        },
-        "required": [
-          "description"
-        ]
-      },
       "UpdateActionItemDto": {
         "type": "object",
         "properties": {
@@ -24118,6 +25068,27 @@
         "required": [
           "text"
         ]
+      },
+      "UpdateSessionCommentDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "CreateDemandDocumentDto": {
+        "type": "object",
+        "properties": {
+          "ftwgSessionId": {
+            "type": "string",
+            "description": "FTWG session ID that endorsed this demand"
+          }
+        }
       },
       "SignDocumentDto": {
         "type": "object",
@@ -27224,6 +28195,179 @@
         "required": [
           "resolution"
         ]
+      },
+      "CropBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "example": "Teff"
+          },
+          "nameAm": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "nameOm": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "isLegume": {
+            "type": "boolean"
+          },
+          "nitrogenCreditPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "example": 20,
+            "description": "Percent of urea the next crop saves after this one (0-50)"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "sort": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rates": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "NPSB": 1,
+              "UREA": 0.8
+            }
+          },
+          "maxRates": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "UREA": 0.9
+            }
+          }
+        }
+      },
+      "FertilizerCreateBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,19}$",
+            "example": "DAP"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160,
+            "example": "DAP (18-46-0)"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 40,
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 12,
+            "nullable": true,
+            "example": "#059669"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          },
+          "sort": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      },
+      "FertilizerType": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "sort": {
+            "type": "number"
+          },
+          "builtIn": {
+            "type": "boolean",
+            "description": "NPSB and urea cannot be switched off."
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "unit",
+          "color",
+          "description",
+          "active",
+          "sort",
+          "builtIn"
+        ]
+      },
+      "FertilizerBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 40,
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 12,
+            "nullable": true,
+            "example": "#059669"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          },
+          "sort": {
+            "type": "number",
+            "minimum": 0
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
       }
     }
   }

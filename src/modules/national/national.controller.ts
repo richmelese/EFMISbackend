@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -24,6 +25,7 @@ import {
   AddSessionCommentDto,
   CloseFtwgSessionDto,
   CreateActionItemDto,
+  CreateDemandDocumentDto,
   CreateFtwgSessionDto,
   ExportQueryDto,
   FtwgVoteDto,
@@ -32,6 +34,7 @@ import {
   SignDocumentDto,
   UpdateActionItemDto,
   UpdateCarryOverDto,
+  UpdateSessionCommentDto,
 } from "./dto/national.dto";
 
 @ApiTags("National Validation (REQ-1.3)")
@@ -144,6 +147,17 @@ export class NationalController {
     return this.national.ftwgSession(id, user);
   }
 
+  @Delete("ftwg/sessions/:id")
+  @RequirePermissions("ftwg:manage")
+  @ApiOperation({ summary: "Delete an FTWG review session" })
+  deleteSession(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext,
+  ) {
+    return this.national.deleteSession(user, id, ctx);
+  }
+
   @Post("ftwg/sessions/:id/vote")
   @HttpCode(200)
   @RequirePermissions("ftwg:vote")
@@ -223,6 +237,29 @@ export class NationalController {
     return this.national.addSessionComment(user, id, dto.text, dto.parentId);
   }
 
+  @Patch("ftwg/sessions/:id/comments/:commentId")
+  @RequirePermissions("ftwg:participate")
+  @ApiOperation({ summary: "Edit own comment in FTWG session discussion" })
+  updateComment(
+    @Param("id") id: string,
+    @Param("commentId", ParseIntPipe) commentId: number,
+    @Body() dto: UpdateSessionCommentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.national.updateSessionComment(user, id, commentId, dto.text);
+  }
+
+  @Delete("ftwg/sessions/:id/comments/:commentId")
+  @RequirePermissions("ftwg:participate")
+  @ApiOperation({ summary: "Delete own comment in FTWG session discussion" })
+  deleteComment(
+    @Param("id") id: string,
+    @Param("commentId", ParseIntPipe) commentId: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.national.deleteSessionComment(user, id, commentId);
+  }
+
   @Get("documents")
   @RequirePermissions("national:read", "ftwg:participate")
   @ApiOperation({ summary: "List demand documents (newest first)" })
@@ -245,8 +282,12 @@ export class NationalController {
     summary:
       "Generate a new demand document and start the sequential signing workflow",
   })
-  createDocument(@CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
-    return this.national.createDocument(user, ctx);
+  createDocument(
+    @Body() dto: CreateDemandDocumentDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext,
+  ) {
+    return this.national.createDocument(user, ctx, dto?.ftwgSessionId);
   }
 
   @Get("documents/:id")

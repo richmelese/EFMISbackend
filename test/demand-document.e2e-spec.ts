@@ -21,6 +21,17 @@ describe('Formal Demand Document & Sequential Digital Signing (Stage D e2e - REQ
     tok.ATI_DG = await t.loginAsUser('mandefro.nigussie@ati.gov.et');
     tok.MOA_MINISTER = await t.loginAsUser('melesse.mekonnen@moa.gov.et');
     tok.AMHARA = await t.loginAsUser(SEED_USERS.AMHARA_REGION);
+
+    // Ensure an FTWG session is closed with CONSENSUS_REACHED before document generation
+    const ftwg = await api('post', '/national/ftwg/sessions', 'FTWG_CHAIR')
+      .send({ title: 'Meher 2026 Consensus Gate Check', agenda: 'Endorse demand before document generation' })
+      .expect(201);
+    await api('post', `/national/ftwg/sessions/${ftwg.body.id}/vote`, 'FTWG_CHAIR')
+      .send({ vote: 'FAVOR', comment: 'Endorsed for document generation' })
+      .expect(200);
+    await api('post', `/national/ftwg/sessions/${ftwg.body.id}/close`, 'FTWG_CHAIR')
+      .send({})
+      .expect(200);
   });
 
   afterAll(async () => {

@@ -15,7 +15,15 @@ class UpdateSettingDto {
   @IsString() @MinLength(5) justification: string;
 }
 
-const EDITABLE = ['anomalyThresholdPct', 'kebeleEscalationDays', 'quotaRequestDeadline', 'systemMetadata'];
+const EDITABLE = [
+  'anomalyThresholdPct',
+  'kebeleEscalationDays',
+  'quotaRequestDeadline',
+  'systemMetadata',
+  'maxFarmSizeHa',
+  'procurementWindows',
+  'logisticsThresholds'
+];
 
 @ApiTags('Settings')
 @ApiBearerAuth()
@@ -40,6 +48,16 @@ export class SettingsController {
   @ApiOperation({ summary: 'Update a configurable threshold (audited, justification required)' })
   async update(@Param('key') key: string, @Body() dto: UpdateSettingDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     if (!EDITABLE.includes(key)) throw Errors.badRequest(`Editable settings: ${EDITABLE.join(', ')}`);
+    if (key === 'procurementWindows') {
+      const arr = dto.value;
+      if (!Array.isArray(arr) || arr.length !== 3 || arr.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) {
+        throw Errors.unprocessable('procurementWindows must be an array of 3 non-negative numbers');
+      }
+      const sum = Math.round(arr.reduce((s, n) => s + n, 0) * 100) / 100;
+      if (Math.abs(sum - 100) > 0.01) {
+        throw Errors.unprocessable(`procurementWindows percentages must sum to 100 (got ${sum})`);
+      }
+    }
     const old = await this.settings.get(key);
     const value = key === 'systemMetadata' ? { ...(old || {}), ...dto.value } : dto.value;
     await this.ds.transaction(async m => {

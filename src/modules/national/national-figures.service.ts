@@ -9,6 +9,7 @@ import { AuthUser } from "../../common/types/auth-user";
 import { Errors } from "../../common/utils/errors";
 import { round, stamp } from "../../common/utils/helpers";
 import { AggregationService } from "../aggregation/aggregation.service";
+import { SettingsService } from "../settings/settings.service";
 
 export interface CarryOverUpdate {
   stockMT?: number;
@@ -35,6 +36,7 @@ export class NationalFiguresService {
     @InjectRepository(CarryOverStock)
     private readonly stocks: Repository<CarryOverStock>,
     private readonly aggregation: AggregationService,
+    private readonly settings: SettingsService,
   ) {}
 
   private async queryWarehouseTiers(): Promise<{
@@ -187,6 +189,41 @@ export class NationalFiguresService {
     };
   }
 
+  private async procurementScheduleFor(net: number) {
+    const raw = await this.settings.get<number[]>("procurementWindows", [40, 35, 25]);
+    const pcts =
+      Array.isArray(raw) && raw.length === 3 && raw.every((n) => typeof n === "number" && n >= 0)
+        ? raw
+        : [40, 35, 25];
+    const [p1, p2, p3] = pcts;
+    return [
+      {
+        window: 1,
+        label: `Window 1: Early Tender (${p1}%)`,
+        pct: p1,
+        targetDate: "Q1 (Nov–Dec)",
+        mt: Number(((net * p1) / 100).toFixed(2)),
+        status: "SCHEDULED",
+      },
+      {
+        window: 2,
+        label: `Window 2: Main Shipment (${p2}%)`,
+        pct: p2,
+        targetDate: "Q2 (Jan–Feb)",
+        mt: Number(((net * p2) / 100).toFixed(2)),
+        status: "PLANNED",
+      },
+      {
+        window: 3,
+        label: `Window 3: Reserve Top-Up (${p3}%)`,
+        pct: p3,
+        targetDate: "Q3 (Mar–Apr)",
+        mt: Number(((net * p3) / 100).toFixed(2)),
+        status: "CONTINGENCY",
+      },
+    ];
+  }
+
   async netImport(seasonId?: string) {
     const summary = await this.aggregation.nationalSummary(seasonId);
     const co = await this.carryOver();
@@ -230,40 +267,8 @@ export class NationalFiguresService {
           netImportMT: Math.max(0, round(g.OTHER - usableOther, 2)),
         },
       },
-      suggestedProcurementSchedule: [
-        {
-          window: "Window 1 (Urgent / Meher Basal & Top-Dressing)",
-          sharePct: 40,
-          mt: Math.round(net * 0.4),
-        },
-        {
-          window: "Window 2 (Main Season Distribution)",
-          sharePct: 35,
-          mt: Math.round(net * 0.35),
-        },
-        {
-          window: "Window 3 (Late Top-Dressing & Buffer Stock)",
-          sharePct: 25,
-          mt: Math.round(net * 0.25),
-        },
-      ],
-      procurementPhasing: [
-        {
-          window: "Window 1 (Urgent / Meher Basal & Top-Dressing)",
-          sharePct: 40,
-          mt: Math.round(net * 0.4),
-        },
-        {
-          window: "Window 2 (Main Season Distribution)",
-          sharePct: 35,
-          mt: Math.round(net * 0.35),
-        },
-        {
-          window: "Window 3 (Late Top-Dressing & Buffer Stock)",
-          sharePct: 25,
-          mt: Math.round(net * 0.25),
-        },
-      ],
+      suggestedProcurementSchedule: await this.procurementScheduleFor(net),
+      procurementPhasing: await this.procurementScheduleFor(net),
       reconciliation: summary.reconciliation,
       dataCompleteness: summary.dataCompleteness,
     };

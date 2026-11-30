@@ -277,6 +277,18 @@ export class NationalService {
     const items = await m
       .getRepository(FtwgActionItem)
       .find({ where: { sessionId: id }, order: { id: "ASC" } });
+    const [{ cnt }] = await m.query(
+      `SELECT count(*)::int AS cnt FROM users u LEFT JOIN roles r ON r.id = u.role WHERE u.active = true AND (u.role IN ('FTWG', 'FTWG_CHAIR') OR r.base_role = 'FTWG')`,
+    );
+    const eligibleMembers = Number(cnt || 0);
+    const minVotesRequired = Math.max(1, Math.ceil(eligibleMembers * 0.5));
+    const totalCast =
+      s.baseInFavor + s.baseOpposed + s.baseAbstain + votes.length;
+    const quorumMet = totalCast >= minVotesRequired;
+    const participationPct =
+      eligibleMembers > 0
+        ? Math.min(100, Math.round((totalCast / eligibleMembers) * 100))
+        : 100;
     return {
       id: s.id,
       title: s.title,
@@ -288,6 +300,10 @@ export class NationalService {
       inFavor: s.baseInFavor + count("FAVOR"),
       opposed: s.baseOpposed + count("OPPOSE"),
       abstain: s.baseAbstain + count("ABSTAIN"),
+      eligibleMembers,
+      minVotesRequired,
+      quorumMet,
+      participationPct,
       voted: !!mine,
       myVote: mine ? mine.vote : null,
       votes: votes.map((v) => ({
@@ -326,9 +342,46 @@ export class NationalService {
       await m
         .getRepository(FtwgSession)
         .insert({ id, title: dto.title, agenda: dto.agenda || null });
+      if (dto.actionItems?.length) {
+        const repo = m.getRepository(FtwgActionItem);
+        await repo.save(
+          dto.actionItems.map((item) =>
+            repo.create({
+              sessionId: id,
+              description: item.description,
+              assignee: item.assignee || null,
+              dueDate: item.dueDate || null,
+            }),
+          ),
+        );
+      }
       await this.audit.record(user, "FTWG_SESSION_OPENED", id, null, ctx, m);
     });
     return this.ftwgSession(id, user);
+  }
+
+  async deleteSession(
+    user: AuthUser,
+    sessionId: string,
+    ctx: RequestContext,
+  ) {
+    await this.ds.transaction(async (m) => {
+      const s = await m.getRepository(FtwgSession).findOneBy({ id: sessionId });
+      if (!s) throw Errors.notFound("FTWG session");
+      await m.getRepository(FtwgVote).delete({ sessionId });
+      await m.getRepository(FtwgActionItem).delete({ sessionId });
+      await this.comments.removeByScope("FTWG", sessionId, m);
+      await m.getRepository(FtwgSession).delete({ id: sessionId });
+      await this.audit.record(
+        user,
+        "FTWG_SESSION_DELETED",
+        sessionId,
+        { title: s.title },
+        ctx,
+        m,
+      );
+    });
+    return { deleted: true, id: sessionId };
   }
 
   async castVote(
@@ -385,11 +438,22 @@ export class NationalService {
         .getOne();
       const s = await this.ftwgSession(sessionId, user, m);
       if (s.status !== "OPEN") throw Errors.conflict("Session already closed");
-      const outcome =
-        decision ||
-        (s.inFavor > s.opposed
-          ? "CONSENSUS_REACHED: national demand endorsed"
-          : "NO_CONSENSUS: returned to MoA for revision");
+      if (!s.quorumMet) {
+        throw Errors.conflict(
+          `At least 50% of FTWG members (${s.minVotesRequired} of ${s.eligibleMembers}) must vote before closing this session`,
+        );
+      }
+      const prefix = s.inFavor > s.opposed ? "CONSENSUS_REACHED" : "NO_CONSENSUS";
+      const defaultNote =
+        s.inFavor > s.opposed
+          ? "national demand endorsed"
+          : "returned to MoA for revision";
+      const note = decision?.trim();
+      const outcome = note
+        ? note.startsWith("CONSENSUS_REACHED") || note.startsWith("NO_CONSENSUS")
+          ? note
+          : `${prefix}: ${note}`
+        : `${prefix}: ${defaultNote}`;
       await m
         .getRepository(FtwgSession)
         .update(
@@ -475,6 +539,31 @@ export class NationalService {
       parentId,
     );
     return comment;
+  }
+
+  async updateSessionComment(
+    user: AuthUser,
+    sessionId: string,
+    commentId: number,
+    text: string,
+  ) {
+    const session = await this.ds
+      .getRepository(FtwgSession)
+      .findOneBy({ id: sessionId });
+    if (!session) throw Errors.notFound("FTWG session");
+    return this.comments.update(user, "FTWG", sessionId, commentId, text);
+  }
+
+  async deleteSessionComment(
+    user: AuthUser,
+    sessionId: string,
+    commentId: number,
+  ) {
+    const session = await this.ds
+      .getRepository(FtwgSession)
+      .findOneBy({ id: sessionId });
+    if (!session) throw Errors.notFound("FTWG session");
+    return this.comments.remove(user, "FTWG", sessionId, commentId);
   }
 
   async addActionItem(
@@ -643,7 +732,11 @@ export class NationalService {
     return this.scopeDocument(user, await this.docToFrontend(d));
   }
 
-  async createDocument(user: AuthUser, ctx: RequestContext) {
+  async createDocument(
+    user: AuthUser,
+    ctx: RequestContext,
+    ftwgSessionId?: string,
+  ) {
     const meta = await this.settings.get<any>("systemMetadata", {});
     const summary = await this.aggregation.nationalSummary();
     const net = await this.figures.netImport();
@@ -658,6 +751,22 @@ export class NationalService {
         throw Errors.conflict(
           `Document ${open.id} is still in the signing workflow`,
         );
+      const ftwgRepo = m.getRepository(FtwgSession);
+      const ftwgSession = ftwgSessionId
+        ? await ftwgRepo.findOneBy({ id: ftwgSessionId })
+        : await ftwgRepo.findOne({
+            where: { status: "CLOSED" },
+            order: { closedAt: "DESC" },
+          });
+      if (
+        !ftwgSession ||
+        ftwgSession.status !== "CLOSED" ||
+        !ftwgSession.decision?.startsWith("CONSENSUS_REACHED")
+      ) {
+        throw Errors.conflict(
+          "An FTWG session must be closed with CONSENSUS_REACHED before generating the formal Demand Document",
+        );
+      }
       const year = new Date().getFullYear();
       const count = await docs.count();
       const docNo = `MOA/DEMAND/${year}/${String(count + 1).padStart(4, "0")}`;
@@ -676,7 +785,7 @@ export class NationalService {
         supportingEvidence: [
           "NSIS soil overlay analysis",
           "5-year uptake trend analysis",
-          "FTWG consensus session minutes",
+          `FTWG consensus session: ${ftwgSession.title} (${ftwgSession.id})`,
         ],
         procurementSchedule: net.suggestedProcurementSchedule,
         proclamation: meta.proclamationRef ?? null,
