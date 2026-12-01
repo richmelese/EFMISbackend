@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
-import { DataSource, Repository } from "typeorm";
+import { DataSource, In, Repository } from "typeorm";
 import {
   QuotaAdjustmentRequest,
   QuotaAllocation,
@@ -219,13 +219,28 @@ export class QuotaRunsService {
     const total = Number(q.totalMT) || (await this.nationalTotal(season));
     const result = await this.compute(w, total, season);
 
+    const approvedReqs = await this.requests.find({
+      where: { status: In(["APPROVED", "PARTIALLY_APPROVED", "APPEAL_APPROVED"]) },
+    });
+    const deltaByRegion = new Map<string, number>();
+    for (const req of approvedReqs) {
+      const amt = Number(req.decisionMt || 0);
+      if (!amt) continue;
+      const signed = req.direction === "DECREASE" ? -amt : amt;
+      deltaByRegion.set(req.regionId, (deltaByRegion.get(req.regionId) ?? 0) + signed);
+    }
+    const regionsWithDelta = result.regions.map((r) => ({
+      ...r,
+      adjustmentDeltaMT: round(deltaByRegion.get(r.regionId) ?? 0, 2),
+    }));
+
     if (user && !isNational(user)) {
-      const scoped = result.regions.filter((r) =>
+      const scoped = regionsWithDelta.filter((r) =>
         unitVisible(user, { regionId: r.regionId }),
       );
       return { ...result, regions: scoped };
     }
-    return result;
+    return { ...result, regions: regionsWithDelta };
   }
 
   async simulateRun(dto: CreateQuotaRunDto, user: AuthUser) {
@@ -660,6 +675,14 @@ export class QuotaRunsService {
       );
     if (!user.regionId)
       throw Errors.badRequest("Your account is not attached to a region");
+    const ongoing = await this.requests.findOne({
+      where: { regionId: user.regionId, status: In(PENDING_REQUEST) },
+    });
+    if (ongoing) {
+      throw Errors.conflict(
+        `You currently have a pending adjustment request (${ongoing.id}). Wait for a decision before submitting a new one.`,
+      );
+    }
     const id = shortId("QAR");
     const body = {
       direction: dto.direction,

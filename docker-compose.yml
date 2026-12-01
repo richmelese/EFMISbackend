@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: efmis_dev_password
       POSTGRES_DB: efmis
     ports:
-      - "55433:5432"
+      - "15433:5432"
     volumes:
       - efmis_pgdata:/var/lib/postgresql/data
       - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
