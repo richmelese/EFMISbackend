@@ -129,6 +129,19 @@ export class QuotaLettersService {
           }
         }
 
+        // The letter must show the quota as it stands now: the run snapshot plus any approved adjustments
+        // (e.g. a regional appeal), which are already included in the region's current quota.
+        const effective = Number(r.quotaAllocationMt);
+        if (Number.isFinite(effective) && effective > 0 && Math.abs(effective - q) > 1e-9) {
+          q = effective;
+          npsb = Math.round(q * RULES.productSplit.NPSB);
+          urea = Math.round(q * RULES.productSplit.UREA);
+          other = Math.max(0, q - npsb - urea);
+          w1 = Math.round(q * 0.40);
+          w2 = Math.round(q * 0.35);
+          w3 = Math.max(0, q - w1 - w2);
+        }
+
         const content = {
           letterhead: 'Federal Democratic Republic of Ethiopia - Ministry of Agriculture',
           mandate: 'Statutory Allocation under Proclamation No. 1078/2018',

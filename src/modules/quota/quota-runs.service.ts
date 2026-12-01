@@ -243,10 +243,37 @@ export class QuotaRunsService {
       const signed = req.direction === "DECREASE" ? -amt : amt;
       deltaByRegion.set(req.regionId, (deltaByRegion.get(req.regionId) ?? 0) + signed);
     }
-    const regionsWithDelta = result.regions.map((r) => ({
-      ...r,
-      adjustmentDeltaMT: round(deltaByRegion.get(r.regionId) ?? 0, 2),
-    }));
+    // Approved adjustments (e.g. a regional appeal) are part of the quota now: fold them into the
+    // region's quota, product split and delivery windows, and keep the engine figure as baseQuotaMT.
+    const regionsWithDelta = result.regions.map((r) => {
+      const delta = round(deltaByRegion.get(r.regionId) ?? 0, 2);
+      if (!delta) return { ...r, adjustmentDeltaMT: 0 };
+      const quota = Math.max(0, round(r.provisionalQuotaMT + delta, 2));
+      const split = (total: number) => {
+        const a = Math.round(total * 0.4);
+        const b = Math.round(total * 0.35);
+        return { window1MT: a, window2MT: b, window3MT: Math.max(0, total - a - b) };
+      };
+      const npsbMT = Math.round(quota * RULES.productSplit.NPSB);
+      const ureaMT = Math.round(quota * RULES.productSplit.UREA);
+      const otherMT = Math.max(0, quota - npsbMT - ureaMT);
+      return {
+        ...r,
+        baseQuotaMT: r.provisionalQuotaMT,
+        adjustmentDeltaMT: delta,
+        provisionalQuotaMT: quota,
+        changeVsCurrentMT: r.changeVsCurrentMT + delta,
+        npsbMT,
+        ureaMT,
+        otherMT,
+        deliveryWindows: split(quota),
+        byFertilizer: {
+          NPSB: { totalMT: npsbMT, ...split(npsbMT) },
+          UREA: { totalMT: ureaMT, ...split(ureaMT) },
+          OTHER: { totalMT: otherMT, ...split(otherMT) },
+        },
+      };
+    });
 
     if (user && !isNational(user)) {
       const scoped = regionsWithDelta.filter((r) =>
@@ -323,8 +350,11 @@ export class QuotaRunsService {
     }));
   }
 
-  runToFrontend(r: QuotaRun) {
+  runToFrontend(r: QuotaRun, approvedAdjustmentMT = 0) {
+    // Approved appeals count towards the runs that are (or will be) the live baseline
+    const live = r.status === "PROVISIONAL" || r.status === "PUBLISHED";
     return {
+      approvedAdjustmentMT: live ? round(approvedAdjustmentMT, 2) : 0,
       id: r.id,
       season: r.season,
       algorithmVersion: r.algorithmVersion,
@@ -383,13 +413,15 @@ export class QuotaRunsService {
 
   async listRuns() {
     const rows = await this.runs.find({ order: { createdAt: "DESC" } });
-    return rows.map((r) => this.runToFrontend(r));
+    const adj = Array.from((await this.approvedDeltasByRegion()).values()).reduce((a, b) => a + b, 0);
+    return rows.map((r) => this.runToFrontend(r, adj));
   }
 
   async getRun(id: string) {
     const r = await this.runs.findOneBy({ id });
     if (!r) throw Errors.notFound("Quota run");
-    return this.runToFrontend(r);
+    const adj = Array.from((await this.approvedDeltasByRegion()).values()).reduce((a, b) => a + b, 0);
+    return this.runToFrontend(r, adj);
   }
 
   async compareRuns(
@@ -462,6 +494,21 @@ export class QuotaRunsService {
     };
   }
 
+  /** Net approved adjustment (MT) per region: the engine's own numbers never include these. */
+  private async approvedDeltasByRegion(em?: import("typeorm").EntityManager): Promise<Map<string, number>> {
+    const repo = em ? em.getRepository(QuotaAdjustmentRequest) : this.requests;
+    const approved = await repo.find({
+      where: { status: In(["APPROVED", "PARTIALLY_APPROVED", "APPEAL_APPROVED"]) },
+    });
+    const out = new Map<string, number>();
+    for (const req of approved) {
+      const amt = Number(req.decisionMt || 0);
+      if (!amt) continue;
+      out.set(req.regionId, (out.get(req.regionId) ?? 0) + (req.direction === "DECREASE" ? -amt : amt));
+    }
+    return out;
+  }
+
   async publishRun(
     user: AuthUser,
     id: string,
@@ -493,8 +540,10 @@ export class QuotaRunsService {
         { status: "SUPERSEDED" },
       );
       await runRepo.update({ id: run.id }, { status: "PUBLISHED" });
+      // Publishing must not wipe out adjustments that were already approved (e.g. a region's appeal)
+      const deltas = await this.approvedDeltasByRegion(m);
       for (const r of results.regions as any[]) {
-        const q: number = r.provisionalQuotaMT;
+        const q: number = Math.max(0, round(r.provisionalQuotaMT + (deltas.get(r.regionId) ?? 0), 2));
         const npsb = Math.round(q * RULES.productSplit.NPSB),
           urea = Math.round(q * RULES.productSplit.UREA);
         await m
@@ -1021,7 +1070,7 @@ export class QuotaRunsService {
     const m = await this.meetings.findOneBy({ id });
     if (!m) throw Errors.notFound("Quota meeting");
     const existing = (m.attendees || []).some(
-      (a) => a.userId === user.id || (a.name === user.name && a.role === user.role),
+      (a) => (Boolean(a.userId) && a.userId === user.id) || (a.name === user.name && a.role === user.role),
     );
     const status = m.status === "SCHEDULED" ? "IN_SESSION" : m.status;
     if (!existing) {
