@@ -224,10 +224,36 @@ export class NationalFiguresService {
     ];
   }
 
+  /** Total regional quota allocated for the season (null when nothing is allocated yet). */
+  private async allocatedQuota(season: string, seasonCode: string) {
+    try {
+      const rows: Array<{ npsb: string; urea: string; other: string; n: string }> =
+        await this.ds.query(
+          `SELECT COALESCE(SUM(npsb_mt),0) AS npsb, COALESCE(SUM(urea_mt),0) AS urea,
+                  COALESCE(SUM(other_mt),0) AS other, COUNT(*) AS n
+           FROM quota_allocations
+           WHERE level = 'REGION' AND (season = $1 OR season = $2)`,
+          [season, seasonCode],
+        );
+      const r = rows[0];
+      if (!r || Number(r.n) === 0) return null;
+      const npsb = Number(r.npsb) || 0;
+      const urea = Number(r.urea) || 0;
+      const other = Number(r.other) || 0;
+      return { NPSB: npsb, UREA: urea, OTHER: other, total: round(npsb + urea + other, 2) };
+    } catch {
+      return null;
+    }
+  }
+
   async netImport(seasonId?: string) {
     const summary = await this.aggregation.nationalSummary(seasonId);
     const co = await this.carryOver();
-    const gross = summary.grossNationalDemandMT;
+    const demand = summary.grossNationalDemandMT;
+    const quota = await this.allocatedQuota(summary.season, summary.seasonCode);
+    // Before allocation: demand is the base. After allocation: the (adjusted) quota is the base.
+    const basis: "DEMAND" | "QUOTA" = quota && quota.total > 0 ? "QUOTA" : "DEMAND";
+    const gross = basis === "QUOTA" ? quota!.total : demand;
     const usable = Object.fromEntries(
       co.byFertilizer.map((f) => [f.type.toUpperCase(), f.usableMT]),
     ) as Record<string, number>;
@@ -239,13 +265,27 @@ export class NationalFiguresService {
       round(co.totalUsableMT - usableNpsb - usableUrea, 2),
     );
     const net = Math.max(0, round(gross - co.totalUsableMT, 2));
-    const g = summary.byFertilizer;
+    const g =
+      basis === "QUOTA"
+        ? { NPSB: quota!.NPSB, UREA: quota!.UREA, OTHER: quota!.OTHER }
+        : summary.byFertilizer;
 
     return {
       season: summary.season,
       seasonCode: summary.seasonCode,
+      basis,
+      basisLabel:
+        basis === "QUOTA"
+          ? "Final (based on allocated quota)"
+          : "Estimated (based on demand)",
       formula:
-        "Net Import Requirement = max(0, Gross National Demand - Usable Carry-Over Stock)",
+        basis === "QUOTA"
+          ? "Net Import Requirement = max(0, Total Allocated Quota - Usable Carry-Over Stock)"
+          : "Net Import Requirement = max(0, Gross National Demand - Usable Carry-Over Stock)",
+      demandMT: demand,
+      allocatedQuotaMT: quota ? quota.total : null,
+      unmetDemandMT: quota ? Math.max(0, round(demand - quota.total, 2)) : null,
+      baseMT: gross,
       grossNationalDemandMT: gross,
       usableCarryOverMT: co.totalUsableMT,
       excludedExpiredSubstandardMT: co.totalExpiredSubstandardMT,
