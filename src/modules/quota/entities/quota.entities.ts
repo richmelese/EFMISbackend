@@ -122,6 +122,18 @@ export class PurchaseOrder {
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }
 
+export interface MeetingPoll {
+  id: string;
+  question: string;
+  options: Array<{ id: string; text: string }>;
+  status: 'DRAFT' | 'OPEN' | 'CLOSED';
+  multiple?: boolean;
+  /** userId -> chosen option ids */
+  votes: Record<string, string[]>;
+  createdBy: string;
+  createdAt: string;
+}
+
 @Entity('quota_meetings')
 export class QuotaMeeting {
   @PrimaryColumn({ type: 'varchar', length: 40 }) id: string;
@@ -131,6 +143,11 @@ export class QuotaMeeting {
   @Column({ type: 'varchar', length: 20, default: 'SCHEDULED' }) status: string;
   @Column({ type: 'timestamptz', nullable: true }) scheduledAt: Date | null;
   @Column({ type: 'timestamptz', nullable: true }) concludedAt: Date | null;
+  @Column({ type: 'varchar', length: 12, default: 'ALL' }) scope: string;
+  @Column({ type: 'varchar', length: 40, nullable: true }) targetRegionId: string | null;
+  /** People/groups invited to this meeting (chosen when scheduling). */
+  @Column({ type: 'jsonb', default: () => `'[]'` }) polls: MeetingPoll[];
+  @Column({ type: 'jsonb', default: () => `'[]'` }) invitees: Array<Record<string, unknown>>;
   @Column({ type: 'jsonb', default: () => `'[]'` }) attendees: Array<{ userId?: string; name: string; role: string; regionId?: string; joinedAt?: string }>;
   @Column({ type: 'jsonb', default: () => `'[]'` }) agreedAdjustments: Array<{ requestId?: string; regionId: string; agreedMT: number; note: string }>;
   @Column({ type: 'text', nullable: true }) minutes: string | null;

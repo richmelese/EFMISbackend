@@ -6,6 +6,7 @@ import {
   QuotaAllocation,
   QuotaLetter,
   QuotaMeeting,
+  MeetingPoll,
   QuotaRun,
 } from "./entities/quota.entities";
 import { DemandDocument } from "../national/entities/demand-document.entities";
@@ -36,6 +37,8 @@ import { SettingsService } from "../settings/settings.service";
 import { HierarchyService } from "../admin-units/hierarchy.service";
 import { AggregationService } from "../aggregation/aggregation.service";
 import { CommentsService } from "../comments/comments.service";
+import { LiveKitService } from "../livekit/livekit.service";
+import { User } from "../users/entities/user.entity";
 import {
   QuotaEngineService,
   QuotaRegionInput,
@@ -45,6 +48,9 @@ import {
   AdjustmentDecisionDto,
   AppealDto,
   ConcludeQuotaMeetingDto,
+  CreateMeetingPollDto,
+  UpdateMeetingPollDto,
+  VoteMeetingPollDto,
   CreateAdjustmentRequestDto,
   CreateQuotaMeetingDto,
   CreateQuotaRunDto,
@@ -52,6 +58,12 @@ import {
   UpdateQuotaMeetingDto,
   UpdateQuotaWeightsDto,
 } from "./dto/quota.dto";
+
+const MEETING_STAKEHOLDER_ROLES = ["MOA", "REGIONAL_BUREAU_HEAD", "REGIONAL_EXPERT", "EABC", "FTWG", "ATI", "ADMIN"];
+const cleanInvitees = (v: unknown): Array<Record<string, unknown>> =>
+  Array.isArray(v)
+    ? v.filter((i): i is Record<string, unknown> => !!i && typeof i === "object" && typeof (i as any).name === "string")
+    : [];
 
 const PENDING_REQUEST = ["SUBMITTED", "UNDER_REVIEW", "APPEALED"];
 
@@ -79,6 +91,8 @@ export class QuotaRunsService {
     private readonly hierarchy: HierarchyService,
     private readonly aggregation: AggregationService,
     private readonly comments: CommentsService,
+    private readonly livekit: LiveKitService,
+    @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
 
   getWeights(): Promise<QuotaWeights> {
@@ -953,9 +967,10 @@ export class QuotaRunsService {
           season: dto.season,
           title: dto.title,
           agenda: dto.agenda,
-          meetingUrl:
-            dto.meetingUrl ||
-            "https://teams.microsoft.com/l/meetup-join/efmis-national-quota-consensus",
+          meetingUrl: dto.meetingUrl || null,
+          scope: dto.scope === "BILATERAL" ? "BILATERAL" : "ALL",
+          targetRegionId: dto.scope === "BILATERAL" ? dto.targetRegionId || null : null,
+          invitees: cleanInvitees(dto.targetAttendees),
           status: "SCHEDULED",
           scheduledAt: (() => {
             if (!dto.scheduledAt) return new Date();
@@ -964,6 +979,7 @@ export class QuotaRunsService {
           })(),
           attendees: [
             {
+              userId: user.id,
               name: user.name,
               role: user.role,
               regionId: user.regionId || undefined,
@@ -1005,13 +1021,14 @@ export class QuotaRunsService {
     const m = await this.meetings.findOneBy({ id });
     if (!m) throw Errors.notFound("Quota meeting");
     const existing = (m.attendees || []).some(
-      (a) => a.name === user.name && a.role === user.role,
+      (a) => a.userId === user.id || (a.name === user.name && a.role === user.role),
     );
     const status = m.status === "SCHEDULED" ? "IN_SESSION" : m.status;
     if (!existing) {
       const attendees = [
         ...(m.attendees || []),
         {
+          userId: user.id,
           name: user.name,
           role: user.role,
           regionId: user.regionId || undefined,
@@ -1026,6 +1043,141 @@ export class QuotaRunsService {
       m.status = status;
     }
     return m;
+  }
+
+  // ---------------- Meeting polls ----------------
+
+  private canManagePolls(user: AuthUser) {
+    return (user.permissions ?? []).includes("quota:generate");
+  }
+
+  /** Read-modify-write of the polls list under a row lock so simultaneous votes are never lost. */
+  private async mutatePolls<T>(id: string, fn: (m: QuotaMeeting, polls: MeetingPoll[]) => T): Promise<T> {
+    return this.ds.transaction(async (em) => {
+      const repo = em.getRepository(QuotaMeeting);
+      const m = await repo.findOne({ where: { id }, lock: { mode: "pessimistic_write" } });
+      if (!m) throw Errors.notFound("Quota meeting");
+      const polls = [...(m.polls || [])];
+      const result = fn(m, polls);
+      await repo.update({ id }, { polls });
+      return result;
+    });
+  }
+
+  private pollView(p: MeetingPoll, userId: string) {
+    const counts: Record<string, number> = {};
+    for (const ids of Object.values(p.votes || {})) for (const o of ids) counts[o] = (counts[o] || 0) + 1;
+    return {
+      id: p.id,
+      question: p.question,
+      status: p.status,
+      multiple: Boolean(p.multiple),
+      options: p.options.map((o) => ({ id: o.id, text: o.text, votes: counts[o.id] || 0 })),
+      totalVotes: Object.keys(p.votes || {}).length,
+      myVote: (p.votes || {})[userId] ?? [],
+      createdAt: p.createdAt,
+    };
+  }
+
+  async listPolls(user: AuthUser, id: string) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound("Quota meeting");
+    const manager = this.canManagePolls(user);
+    return (m.polls || [])
+      .filter((p) => manager || p.status !== "DRAFT")
+      .map((p) => this.pollView(p, user.id));
+  }
+
+  async createPoll(user: AuthUser, id: string, dto: CreateMeetingPollDto) {
+    const options = dto.options.filter(Boolean).map((text) => ({ id: shortId("OPT"), text }));
+    if (options.length < 2) throw Errors.conflict("A poll needs at least two options");
+    return this.mutatePolls(id, (m, polls) => {
+      if (m.status === "CONCLUDED") throw Errors.conflict("Meeting already concluded");
+      const poll: MeetingPoll = {
+        id: shortId("POLL"),
+        question: dto.question,
+        options,
+        status: "DRAFT",
+        multiple: Boolean(dto.multiple),
+        votes: {},
+        createdBy: user.name,
+        createdAt: new Date().toISOString(),
+      };
+      polls.push(poll);
+      return this.pollView(poll, user.id);
+    });
+  }
+
+  async updatePoll(user: AuthUser, id: string, pollId: string, dto: UpdateMeetingPollDto) {
+    return this.mutatePolls(id, (m, polls) => {
+      if (m.status === "CONCLUDED") throw Errors.conflict("Meeting already concluded");
+      const p = polls.find((x) => x.id === pollId);
+      if (!p) throw Errors.notFound("Poll");
+      if (dto.question || dto.options) {
+        if (p.status !== "DRAFT") throw Errors.conflict("Only draft polls can be edited");
+        if (dto.question) p.question = dto.question;
+        if (dto.options) p.options = dto.options.filter(Boolean).map((text) => ({ id: shortId("OPT"), text }));
+      }
+      if (dto.status) p.status = dto.status;
+      return this.pollView(p, user.id);
+    });
+  }
+
+  async deletePoll(user: AuthUser, id: string, pollId: string) {
+    return this.mutatePolls(id, (m, polls) => {
+      const i = polls.findIndex((x) => x.id === pollId);
+      if (i < 0) throw Errors.notFound("Poll");
+      polls.splice(i, 1);
+      return { success: true, id: pollId };
+    });
+  }
+
+  async votePoll(user: AuthUser, id: string, pollId: string, dto: VoteMeetingPollDto) {
+    return this.mutatePolls(id, (m, polls) => {
+      if (m.status === "CONCLUDED") throw Errors.conflict("Meeting already concluded");
+      const p = polls.find((x) => x.id === pollId);
+      if (!p) throw Errors.notFound("Poll");
+      if (p.status !== "OPEN") throw Errors.conflict("This poll is not open for voting");
+      const valid = new Set(p.options.map((o) => o.id));
+      const chosen = Array.from(new Set(dto.optionIds));
+      if (chosen.some((o) => !valid.has(o))) throw Errors.conflict("Unknown poll option");
+      if (!p.multiple && chosen.length > 1) throw Errors.conflict("Choose only one option");
+      p.votes = { ...(p.votes || {}), [user.id]: chosen };
+      return this.pollView(p, user.id);
+    });
+  }
+
+  /** Active institutional user accounts that can be invited to a meeting (no users:manage needed). */
+  async listStakeholderUsers() {
+    const rows = await this.users.find({
+      where: { active: true, role: In(MEETING_STAKEHOLDER_ROLES) },
+      order: { fullName: "ASC" },
+    });
+    return rows.map((u) => ({
+      id: u.id,
+      name: u.fullName,
+      email: u.email,
+      role: u.role,
+      regionId: u.regionId,
+      title: u.title,
+    }));
+  }
+
+  /** Issues a LiveKit token for the meeting room and records the caller as present. */
+  async issueMeetingToken(user: AuthUser, id: string) {
+    const m = await this.meetings.findOneBy({ id });
+    if (!m) throw Errors.notFound("Quota meeting");
+    if (m.status === "CONCLUDED") throw Errors.conflict("Meeting already concluded");
+    if (!this.livekit.isConfigured()) return { configured: false as const };
+    const issued = await this.livekit.createRoomToken({
+      roomName: m.id,
+      identity: user.id,
+      name: user.name,
+      metadata: { role: user.role, regionId: user.regionId },
+      isAdmin: isNational(user),
+    });
+    await this.joinMeeting(user, id);
+    return { configured: true as const, ...issued };
   }
 
   async generateMeetingMinutes(user: AuthUser, id: string) {
@@ -1125,6 +1277,7 @@ export class QuotaRunsService {
     if (dto.season) m.season = dto.season;
     if (dto.agenda) m.agenda = dto.agenda;
     if (dto.meetingUrl) m.meetingUrl = dto.meetingUrl;
+    if (dto.targetAttendees !== undefined) m.invitees = cleanInvitees(dto.targetAttendees);
     if (dto.scheduledAt) m.scheduledAt = new Date(dto.scheduledAt);
 
     await this.meetings.save(m);
@@ -1147,15 +1300,17 @@ export class QuotaRunsService {
     if (!m) throw Errors.notFound('Quota meeting');
 
     const attendees = [...(m.attendees || [])];
-    const idx = attendees.findIndex(
-      (a) =>
-        (a.name.toLowerCase() === dto.name.toLowerCase() && a.role === dto.role) ||
-        (Boolean(dto.regionId) && a.regionId === dto.regionId),
+    const idx = attendees.findIndex((a) =>
+      dto.userId && a.userId
+        ? a.userId === dto.userId
+        : (a.name.toLowerCase() === dto.name.toLowerCase() && a.role === dto.role) ||
+          (!dto.userId && Boolean(dto.regionId) && a.regionId === dto.regionId),
     );
 
     if (dto.present) {
       if (idx < 0) {
         attendees.push({
+          userId: dto.userId,
           name: dto.name,
           role: dto.role,
           regionId: dto.regionId || undefined,

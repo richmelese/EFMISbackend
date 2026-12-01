@@ -169,7 +169,9 @@ describe('QuotaRunsService (Stage A - REQ-1.4-001/005)', () => {
       mockSettings,
       mockHierarchy,
       mockAggregation,
-      mockComments
+      mockComments,
+      { isConfigured: () => false, createRoomToken: jest.fn() } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any
     );
   });
 

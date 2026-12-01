@@ -10,7 +10,7 @@ import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
 import {
   AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, BulkCreateChildAllocationsDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
-  CreateLettersDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
+  CreateLettersDto, CreateMeetingPollDto, UpdateMeetingPollDto, VoteMeetingPollDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
 @ApiTags('Quota Allocation (REQ-1.4)')
@@ -173,6 +173,57 @@ export class QuotaController {
   @ApiOperation({ summary: 'List virtual quota allocation meetings' })
   listMeetings(@CurrentUser() user: AuthUser, @Query('season') season?: string) {
     return this.runs.listMeetings(user, season);
+  }
+
+  @Get('meetings/stakeholders')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Invitable stakeholder user accounts for meetings' })
+  meetingStakeholders() {
+    return this.runs.listStakeholderUsers();
+  }
+
+  @Get('meetings/:id/polls')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Polls prepared for a meeting (drafts visible to organisers only)' })
+  listPolls(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.runs.listPolls(user, id);
+  }
+
+  @Post('meetings/:id/polls')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Prepare a poll for a meeting' })
+  createPoll(@Param('id') id: string, @Body() dto: CreateMeetingPollDto, @CurrentUser() user: AuthUser) {
+    return this.runs.createPoll(user, id, dto);
+  }
+
+  @Patch('meetings/:id/polls/:pollId')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Edit a draft poll, or launch / close it' })
+  updatePoll(@Param('id') id: string, @Param('pollId') pollId: string, @Body() dto: UpdateMeetingPollDto, @CurrentUser() user: AuthUser) {
+    return this.runs.updatePoll(user, id, pollId, dto);
+  }
+
+  @Delete('meetings/:id/polls/:pollId')
+  @RequirePermissions('quota:generate')
+  @ApiOperation({ summary: 'Delete a poll' })
+  deletePoll(@Param('id') id: string, @Param('pollId') pollId: string, @CurrentUser() user: AuthUser) {
+    return this.runs.deletePoll(user, id, pollId);
+  }
+
+  @Post('meetings/:id/polls/:pollId/vote')
+  @HttpCode(200)
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Cast or change your vote on an open poll' })
+  votePoll(@Param('id') id: string, @Param('pollId') pollId: string, @Body() dto: VoteMeetingPollDto, @CurrentUser() user: AuthUser) {
+    return this.runs.votePoll(user, id, pollId, dto);
+  }
+
+  @Post('meetings/:id/token')
+  @HttpCode(200)
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'LiveKit room token for a quota meeting' })
+  meetingToken(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.runs.issueMeetingToken(user, id);
   }
 
   @Get('meetings/:id')

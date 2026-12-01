@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsPositive, IsString, Max, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsPositive, IsString, Max, Min, MinLength, ValidateNested } from 'class-validator';
 import { RULES } from '../../../common/constants/rules';
 import { SignatureDto } from '../../../common/dto/signature.dto';
 
@@ -64,6 +64,8 @@ export class CreateQuotaMeetingDto {
   @ApiPropertyOptional({ example: '2026-08-15T09:00:00.000Z' }) @IsOptional() @IsString() scheduledAt?: string;
   @ApiPropertyOptional({ example: 'https://teams.microsoft.com/l/meetup-join/...' }) @IsOptional() @IsString() meetingUrl?: string;
   @ApiPropertyOptional() @IsOptional() targetAttendees?: any;
+  @ApiPropertyOptional({ enum: ['ALL', 'BILATERAL'] }) @IsOptional() @IsString() scope?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() targetRegionId?: string;
 }
 
 export class UpdateQuotaMeetingDto {
@@ -79,7 +81,28 @@ export class UpdateQuotaMeetingDto {
   @ApiPropertyOptional() @IsOptional() targetAttendees?: any;
 }
 
+export class CreateMeetingPollDto {
+  @ApiProperty({ example: 'Do we adopt the proposed delivery phasing?' }) @Transform(trim) @IsString() @MinLength(3) question: string;
+  @ApiProperty({ example: ['Yes', 'No', 'Abstain'] })
+  @IsArray() @ArrayMinSize(2) @ArrayMaxSize(10)
+  @Transform(({ value }) => (Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)) : value))
+  @IsString({ each: true }) @MinLength(1, { each: true })
+  options: string[];
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() multiple?: boolean;
+}
+
+export class UpdateMeetingPollDto {
+  @ApiPropertyOptional({ enum: ['OPEN', 'CLOSED'] }) @IsOptional() @IsIn(['OPEN', 'CLOSED']) status?: 'OPEN' | 'CLOSED';
+  @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @MinLength(3) question?: string;
+  @ApiPropertyOptional() @IsOptional() @IsArray() @ArrayMinSize(2) @ArrayMaxSize(10) @IsString({ each: true }) options?: string[];
+}
+
+export class VoteMeetingPollDto {
+  @ApiProperty({ example: ['opt-1'] }) @IsArray() @ArrayMinSize(1) @IsString({ each: true }) optionIds: string[];
+}
+
 export class ToggleAttendeeAttendanceDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() userId?: string;
   @ApiProperty() @IsString() name: string;
   @ApiProperty() @IsString() role: string;
   @ApiPropertyOptional() @IsOptional() @IsString() regionId?: string;

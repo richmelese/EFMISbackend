@@ -11,6 +11,8 @@ import { QuotaEngineService } from './quota-engine.service';
 import { QuotaRunsService } from './quota-runs.service';
 import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
+import { LiveKitModule } from '../livekit/livekit.module';
+import { User } from '../users/entities/user.entity';
 import { QuotaController } from './quota.controller';
 
 @Module({
@@ -27,9 +29,11 @@ import { QuotaController } from './quota.controller';
       DemandTotal,
       NsisSoilProfile,
       Region,
-      OutboxMessage
+      OutboxMessage,
+      User
     ]),
-    NationalModule
+    NationalModule,
+    LiveKitModule
   ],
   controllers: [QuotaController],
   providers: [QuotaEngineService, QuotaRunsService, QuotaService, QuotaLettersService],
