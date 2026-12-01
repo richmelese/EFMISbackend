@@ -1,8 +1,11 @@
+import { DEFAULT_SHARE, shareFromAmounts, shareFromDemand, splitTotal } from './product-split';
+import { DemandTotal } from '../aggregation/entities/demand-total.entity';
+import { seasonFromName } from '../seasons/season-calendar';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import PDFDocument from 'pdfkit';
-import { PurchaseOrder, QuotaAllocation, QuotaLetter, QuotaRun } from './entities/quota.entities';
+import { PurchaseOrder, QuotaAdjustmentRequest, QuotaAllocation, QuotaLetter, QuotaRun } from './entities/quota.entities';
 import { Region } from '../admin-units/entities/region.entity';
 import { DemandDocument } from '../national/entities/demand-document.entities';
 import { Signature } from '../signatures/entities/signature.entity';
@@ -113,6 +116,7 @@ export class QuotaLettersService {
         let w2 = Math.round(q * 0.35);
         let w3 = Math.max(0, q - w1 - w2);
 
+        const baseShare = shareFromAmounts(npsb, urea, other) ?? DEFAULT_SHARE;
         const runRows = (quotaRun?.results?.regions || quotaRun?.results?.rows) as any[];
         if (runRows) {
           const match = runRows.find((row: any) => row.regionId === r.id || row.code === r.code);
@@ -131,16 +135,22 @@ export class QuotaLettersService {
 
         // The letter must show the quota as it stands now: the run snapshot plus any approved adjustments
         // (e.g. a regional appeal), which are already included in the region's current quota.
+        const runShare = shareFromAmounts(npsb, urea, other) ?? baseShare;
         const effective = Number(r.quotaAllocationMt);
         if (Number.isFinite(effective) && effective > 0 && Math.abs(effective - q) > 1e-9) {
           q = effective;
-          npsb = Math.round(q * RULES.productSplit.NPSB);
-          urea = Math.round(q * RULES.productSplit.UREA);
-          other = Math.max(0, q - npsb - urea);
+          ({ NPSB: npsb, UREA: urea, OTHER: other } = splitTotal(q, runShare));
           w1 = Math.round(q * 0.40);
           w2 = Math.round(q * 0.35);
           w3 = Math.max(0, q - w1 - w2);
         }
+
+        // Split by what the region actually requested (saved runs may still hold the old fixed 58/38/4 split)
+        const demandRows = await m.getRepository(DemandTotal).find({
+          where: { seasonId: seasonFromName(season)?.id || season, unitId: r.id, stage: 'REGION_APPROVED' }
+        });
+        const demandShare = shareFromDemand(demandRows);
+        if (demandShare) ({ NPSB: npsb, UREA: urea, OTHER: other } = splitTotal(q, demandShare));
 
         const content = {
           letterhead: 'Federal Democratic Republic of Ethiopia - Ministry of Agriculture',
@@ -335,7 +345,7 @@ export class QuotaLettersService {
 <div class="meta"><span>Ref: ${esc(l.controlNo)}</span><span>Date: ${esc(l.createdAt)}</span></div>
 <p>To: ${esc(c.to)}</p><p><b>Subject: ${esc(c.subject)}</b></p><p>${esc(c.introduction)}</p>
 <h3>1. Quota Breakdown</h3>
-<table><tr><th>Fertilizer</th><th>Quantity (MT)</th></tr>${['NPSB', 'UREA', 'OTHER'].map(k => `<tr><td>${k}</td><td>${esc(Number(tq[k] ?? 0).toLocaleString('en-US'))}</td></tr>`).join('')}
+<table><tr><th>Fertilizer</th><th>Quantity (MT)</th></tr>${['NPSB', 'UREA', 'OTHER'].filter(k => k !== 'OTHER' || Number(tq[k] ?? 0) > 0).map(k => `<tr><td>${k}</td><td>${esc(Number(tq[k] ?? 0).toLocaleString('en-US'))}</td></tr>`).join('')}
 <tr><th>Total</th><th>${esc(Number(tq.totalMT ?? 0).toLocaleString('en-US'))}</th></tr></table>
 <h3>2. Mandated 3-Month Delivery Schedule</h3>
 <ul>
@@ -425,7 +435,7 @@ export class QuotaLettersService {
       { name: 'NPS / NPSB Complex', mt: Number(tq.NPSB || 0), modality: 'ICB International Tender' },
       { name: 'Granular Urea (46% N)', mt: Number(tq.UREA || 0), modality: 'ICB & Framework Agreement' },
       { name: 'Specialized Blends & Other', mt: Number(tq.OTHER || 0), modality: 'Selective / Domestic' }
-    ];
+    ].filter((f) => f.mt > 0 || f.name.startsWith('NPS') || f.name.startsWith('Granular'));
 
     for (const r of fertRows) {
       const rowY = pdf.y;
@@ -586,21 +596,48 @@ export class QuotaLettersService {
     const regions = await this.regions.find({ order: { sort: 'ASC' } });
 
     const regionalTotal = regions.reduce((s, r) => s + (Number(r.quotaAllocationMt) || 0), 0);
-    const totalRequirement = (net.netImportRequirementMT && net.netImportRequirementMT > 0)
+    const baseRequirement = (net.netImportRequirementMT && net.netImportRequirementMT > 0)
       ? net.netImportRequirementMT
       : (regionalTotal || 2350000);
 
-    const ureaMT = Math.round(totalRequirement * 0.4);
-    const npsbMT = Math.round(totalRequirement * 0.6);
-    const otherMT = Math.max(0, totalRequirement - ureaMT - npsbMT);
+    // Approved appeals/adjustments give regions more (or less) quota, and that must be procured too
+    const approved = await this.ds.getRepository(QuotaAdjustmentRequest).find({
+      where: { status: In(['APPROVED', 'PARTIALLY_APPROVED', 'APPEAL_APPROVED']) }
+    });
+    const adjustmentMT = approved.reduce((sum, a) => {
+      const amt = Number(a.decisionMt || 0);
+      return sum + (a.direction === 'DECREASE' ? -amt : amt);
+    }, 0);
+    const totalRequirement = Math.max(0, Math.round((baseRequirement + adjustmentMT) * 100) / 100);
 
-    const schedule = (net.suggestedProcurementSchedule && net.suggestedProcurementSchedule.length > 0 && (net.suggestedProcurementSchedule[0]?.mt ?? 0) > 0)
+    // Product split follows what the regions actually requested (weighted by their quotas)
+    const demandRows = await this.ds.getRepository(DemandTotal).find({
+      where: { seasonId: seasonFromName(season)?.id || season, stage: 'REGION_APPROVED' }
+    });
+    let wN = 0, wU = 0, wO = 0, wT = 0;
+    for (const r of regions) {
+      const q = Number(r.quotaAllocationMt) || 0;
+      const sh = q > 0 ? shareFromDemand(demandRows.filter(t => t.unitId === r.id)) : null;
+      if (!sh) continue;
+      wN += q * sh.NPSB; wU += q * sh.UREA; wO += q * sh.OTHER; wT += q;
+    }
+    const nationalShare = wT > 0 ? { NPSB: wN / wT, UREA: wU / wT, OTHER: wO / wT } : { NPSB: 0.6, UREA: 0.4, OTHER: 0 };
+    const { UREA: ureaMT, NPSB: npsbMT, OTHER: otherMT } = splitTotal(totalRequirement, nationalShare);
+
+    const baseSchedule = (net.suggestedProcurementSchedule && net.suggestedProcurementSchedule.length > 0 && (net.suggestedProcurementSchedule[0]?.mt ?? 0) > 0)
       ? net.suggestedProcurementSchedule
       : [
-          { window: 'Window 1 (Urgent / Meher Basal & Top-Dressing)', sharePct: 40, mt: Math.round(totalRequirement * 0.4) },
-          { window: 'Window 2 (Main Season Distribution)', sharePct: 35, mt: Math.round(totalRequirement * 0.35) },
-          { window: 'Window 3 (Late Top-Dressing & Buffer Stock)', sharePct: 25, mt: Math.max(0, totalRequirement - Math.round(totalRequirement * 0.4) - Math.round(totalRequirement * 0.35)) }
+          { window: 'Window 1 (Urgent / Meher Basal & Top-Dressing)', sharePct: 40, mt: 0 },
+          { window: 'Window 2 (Main Season Distribution)', sharePct: 35, mt: 0 },
+          { window: 'Window 3 (Late Top-Dressing & Buffer Stock)', sharePct: 25, mt: 0 }
         ];
+    // Keep each window's share, applied to the corrected total
+    const schedule = baseSchedule.map((w: any, i: number, all: any[]) => {
+      const mt = i < all.length - 1
+        ? Math.round(totalRequirement * (Number(w.sharePct) / 100))
+        : Math.max(0, totalRequirement - all.slice(0, -1).reduce((sum: number, x: any) => sum + Math.round(totalRequirement * (Number(x.sharePct) / 100)), 0));
+      return { ...w, mt };
+    });
 
     const fertilizerPayload = {
       NPSB: { grossMT: npsbMT, netImportMT: npsbMT, usableCarryOverMT: 0 },
@@ -617,6 +654,8 @@ export class QuotaLettersService {
         grossNationalDemand: { totalMT: net.grossNationalDemandMT || totalRequirement, byFertilizer: summary.byFertilizer || { NPSB: npsbMT, UREA: ureaMT, OTHER: otherMT } },
         netImportRequirement: { totalMT: totalRequirement, byFertilizer: fertilizerPayload },
         netImportRequirementMT: totalRequirement,
+        baseNetImportMT: baseRequirement,
+        approvedAdjustmentMT: adjustmentMT,
         byFertilizer: fertilizerPayload,
         regionalQuotaSummary: regions.map(r => ({ regionId: r.id, region: r.name, quotaMT: r.quotaAllocationMt })),
         procurementSchedule: schedule,
@@ -643,9 +682,9 @@ export class QuotaLettersService {
           poId: id,
           controlNo,
           season,
-          netImportRequirementMT: net.netImportRequirementMT,
-          byFertilizer: net.byFertilizer,
-          procurementSchedule: net.suggestedProcurementSchedule,
+          netImportRequirementMT: totalRequirement,
+          byFertilizer: fertilizerPayload,
+          procurementSchedule: schedule,
           procurementModality: modality,
           priority,
           action: 'INITIATE_IMPORT_TENDERS'
@@ -653,9 +692,9 @@ export class QuotaLettersService {
         dedupeKey: `PURCHASE-ORDER-${id}`
       }, m);
 
-      await this.audit.record(user, 'PROCUREMENT_REQUEST_TRANSMITTED', id, { controlNo, netImportMT: net.netImportRequirementMT, signatureId: signature.id }, ctx, m);
+      await this.audit.record(user, 'PROCUREMENT_REQUEST_TRANSMITTED', id, { controlNo, netImportMT: totalRequirement, signatureId: signature.id }, ctx, m);
       await this.notifications.notify({
-        role: 'EABC', title: 'New procurement request from MoA', message: `${controlNo}: net import ${fmtMT(net.netImportRequirementMT)} (${priority})`,
+        role: 'EABC', title: 'New procurement request from MoA', message: `${controlNo}: net import ${fmtMT(totalRequirement)} (${priority})`,
         link: `/procurement/requests/${id}`, channels: ['IN_APP', 'EMAIL']
       }, m);
       return { id, signature };

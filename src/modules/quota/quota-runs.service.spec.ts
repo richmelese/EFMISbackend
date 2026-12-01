@@ -70,6 +70,7 @@ describe('QuotaRunsService (Stage A - REQ-1.4-001/005)', () => {
     };
 
     mockRequestsRepo = {
+      find: jest.fn().mockResolvedValue([]),
       createQueryBuilder: jest.fn().mockReturnValue({
         select: jest.fn().mockReturnThis(),
         addSelect: jest.fn().mockReturnThis(),
@@ -205,14 +206,31 @@ describe('QuotaRunsService (Stage A - REQ-1.4-001/005)', () => {
       expect(res.procurementSchedule.window1MT + res.procurementSchedule.window2MT + res.procurementSchedule.window3MT).toBe(1400000);
     });
 
-    it('scopes results for regional bureau head users', async () => {
-      const regionalUser = {
-        name: 'Amhara Head',
-        role: 'REGIONAL_BUREAU_HEAD',
-        regionId: 'REG-AMHARA',
-        permissions: ['quota:read']
-      } as unknown as AuthUser;
+    const regionalUser = {
+      name: 'Amhara Head',
+      role: 'REGIONAL_BUREAU_HEAD',
+      regionId: 'REG-AMHARA',
+      permissions: ['quota:read']
+    } as unknown as AuthUser;
 
+    it('shows a regional head nothing until a run is published', async () => {
+      mockRunsRepo.findOne.mockResolvedValueOnce(null);
+      const res = await service.provisional({ historical: 60, soilIndex: 25, arrearsPenalty: 15, totalMT: 1400000 }, regionalUser);
+      expect(res.regions).toHaveLength(0);
+    });
+
+    it('shows a regional head only their own region from the published run', async () => {
+      mockRunsRepo.findOne.mockResolvedValueOnce({
+        id: 'RUN-1',
+        status: 'PUBLISHED',
+        results: {
+          nationalTotalMT: 1400000,
+          regions: [
+            { regionId: 'REG-AMHARA', provisionalQuotaMT: 600000 },
+            { regionId: 'REG-OROMIA', provisionalQuotaMT: 800000 }
+          ]
+        }
+      });
       const res = await service.provisional({ historical: 60, soilIndex: 25, arrearsPenalty: 15, totalMT: 1400000 }, regionalUser);
       expect(res.regions).toHaveLength(1);
       expect(res.regions[0].regionId).toBe('REG-AMHARA');

@@ -48,7 +48,7 @@ export class QuotaController {
   }
 
   @Post('runs/simulate')
-  @RequirePermissions('quota:read')
+  @RequirePermissions('quota:generate')
   @ApiOperation({ summary: 'Ephemeral simulation of provisional quota runs without persisting (REQ-1.4-001/003)' })
   simulateRun(@Body() dto: CreateQuotaRunDto, @CurrentUser() user: AuthUser) {
     return this.runs.simulateRun(dto, user);
@@ -79,12 +79,12 @@ export class QuotaController {
   @Get('runs')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Quota runs (newest first)' })
-  listRuns() {
-    return this.runs.listRuns();
+  listRuns(@CurrentUser() user: AuthUser) {
+    return this.runs.listRuns(user);
   }
 
   @Get('runs/compare')
-  @RequirePermissions('quota:read')
+  @RequirePermissions('quota:generate')
   @ApiOperation({ summary: 'Compare runs side by side (?ids=RUN1,RUN2 or ?runA=...&runB=...)' })
   @ApiQuery({ name: 'ids', required: false })
   @ApiQuery({ name: 'runA', required: false })
@@ -96,8 +96,8 @@ export class QuotaController {
   @Get('runs/:id')
   @RequirePermissions('quota:read')
   @ApiOperation({ summary: 'Quota run detail' })
-  getRun(@Param('id') id: string) {
-    return this.runs.getRun(id);
+  getRun(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.runs.getRun(id, user);
   }
 
   @Post('runs/:id/publish')

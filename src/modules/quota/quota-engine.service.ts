@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { RULES } from '../../common/constants/rules';
 import { Errors } from '../../common/utils/errors';
 import { round } from '../../common/utils/helpers';
+import { ProductShare, splitTotal } from './product-split';
 
 export const ALGORITHM_VERSION = 'EFMIS-QA-1.0';
 
@@ -21,6 +22,8 @@ export interface QuotaRegionInput {
   quotaAllocationMt: number;
   isLiveDemand?: boolean;
   fallbackHistorical?: boolean;
+  /** How this region's demand splits across products; defaults to the national planning split. */
+  productShare?: ProductShare;
 }
 
 export interface FertilizerWindowBreakdown {
@@ -94,6 +97,7 @@ export class QuotaEngineService {
           arrearsAdjusted: Math.round((total * weights.arrearsPenalty * R) / 100)
         },
         share,
+        productShare: r.productShare,
         currentQuotaMT: r.quotaAllocationMt,
         floorApplied: null as 'MIN' | 'MAX' | null
       };
@@ -114,9 +118,7 @@ export class QuotaEngineService {
 
     const rows = work.map(({ share, ...r }) => {
       const quota = Math.round(share * total);
-      const npsbMT = Math.round(quota * split.NPSB);
-      const ureaMT = Math.round(quota * split.UREA);
-      const otherMT = Math.max(0, quota - npsbMT - ureaMT);
+      const { NPSB: npsbMT, UREA: ureaMT, OTHER: otherMT } = splitTotal(quota, r.productShare ?? split);
 
       // Agronomic 3-month delivery windows (REQ-1.4-005): 40% basal, 35% main, 25% late/buffer
       const w1 = Math.round(quota * 0.40);

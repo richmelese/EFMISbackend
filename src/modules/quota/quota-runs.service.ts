@@ -15,6 +15,7 @@ import { NsisSoilProfile } from "../admin-units/entities/nsis-soil-profile.entit
 import { Region } from "../admin-units/entities/region.entity";
 import { seasonFromName } from "../seasons/season-calendar";
 import { RULES } from "../../common/constants/rules";
+import { DEFAULT_SHARE, shareFromAmounts, shareFromDemand, splitDelta, splitTotal } from "./product-split";
 import { AuthUser, RequestContext } from "../../common/types/auth-user";
 import { Errors } from "../../common/utils/errors";
 import {
@@ -174,6 +175,8 @@ export class QuotaRunsService {
         quotaAllocationMt: Number(r.quotaAllocationMt) || 0,
         isLiveDemand,
         fallbackHistorical,
+        // Split by what the region actually asked for (e.g. no "other" blends if it only requested NPSB and Urea)
+        productShare: shareFromDemand(regTotals) ?? undefined,
       };
     });
   }
@@ -230,8 +233,13 @@ export class QuotaRunsService {
       typeof q.season === "string" && q.season
         ? q.season
         : await this.settings.currentSeason();
-    const total = Number(q.totalMT) || (await this.nationalTotal(season));
-    const result = await this.compute(w, total, season);
+    // Regions only see quotas the Ministry has published. Until then they get nothing, and after that
+    // the published figures (not a live recalculation).
+    const regional = Boolean(user && !isNational(user));
+    const total = regional ? 0 : Number(q.totalMT) || (await this.nationalTotal(season));
+    const result = regional
+      ? await this.publishedResult(season, w)
+      : await this.compute(w, total, season);
 
     const approvedReqs = await this.requests.find({
       where: { status: In(["APPROVED", "PARTIALLY_APPROVED", "APPEAL_APPROVED"]) },
@@ -254,9 +262,9 @@ export class QuotaRunsService {
         const b = Math.round(total * 0.35);
         return { window1MT: a, window2MT: b, window3MT: Math.max(0, total - a - b) };
       };
-      const npsbMT = Math.round(quota * RULES.productSplit.NPSB);
-      const ureaMT = Math.round(quota * RULES.productSplit.UREA);
-      const otherMT = Math.max(0, quota - npsbMT - ureaMT);
+      const share =
+        shareFromAmounts(r.npsbMT, r.ureaMT, r.otherMT) ?? DEFAULT_SHARE;
+      const { NPSB: npsbMT, UREA: ureaMT, OTHER: otherMT } = splitTotal(quota, share);
       return {
         ...r,
         baseQuotaMT: r.provisionalQuotaMT,
@@ -282,6 +290,27 @@ export class QuotaRunsService {
       return { ...result, regions: scoped };
     }
     return { ...result, regions: regionsWithDelta };
+  }
+
+  private async publishedResult(season: string, w: QuotaWeights) {
+    const run = await this.runs.findOne({
+      where: { status: "PUBLISHED", season },
+      order: { createdAt: "DESC" },
+    });
+    if (!run) return this.engine.compute(w, 0, []);
+    return run.results as unknown as ReturnType<QuotaEngineService["compute"]>;
+  }
+
+  /** What a user may see of a run: regions only get published runs, limited to their own region. */
+  private scopeRun<T extends { results?: any }>(user: AuthUser | undefined, run: T): T {
+    if (!user || isNational(user) || !run.results?.regions) return run;
+    return {
+      ...run,
+      results: {
+        ...run.results,
+        regions: (run.results.regions as any[]).filter((r) => unitVisible(user, { regionId: r.regionId })),
+      },
+    };
   }
 
   async simulateRun(dto: CreateQuotaRunDto, user: AuthUser) {
@@ -344,8 +373,8 @@ export class QuotaRunsService {
     );
     return rows.map((r) => ({
       ...this.hierarchy.regionToFrontend(r),
-      npsbMT: Math.round(r.quotaAllocationMt * RULES.productSplit.NPSB),
-      ureaMT: Math.round(r.quotaAllocationMt * RULES.productSplit.UREA),
+      npsbMT: Math.round(r.quotaAllocationMt * DEFAULT_SHARE.NPSB),
+      ureaMT: Math.round(r.quotaAllocationMt * DEFAULT_SHARE.UREA),
       pendingAdjustmentRequests: byRegion[r.id] || 0,
     }));
   }
@@ -411,17 +440,18 @@ export class QuotaRunsService {
     };
   }
 
-  async listRuns() {
-    const rows = await this.runs.find({ order: { createdAt: "DESC" } });
+  async listRuns(user?: AuthUser) {
+    let rows = await this.runs.find({ order: { createdAt: "DESC" } });
+    if (user && !isNational(user)) rows = rows.filter((r) => r.status === "PUBLISHED");
     const adj = Array.from((await this.approvedDeltasByRegion()).values()).reduce((a, b) => a + b, 0);
-    return rows.map((r) => this.runToFrontend(r, adj));
+    return rows.map((r) => this.scopeRun(user, this.runToFrontend(r, adj)));
   }
 
-  async getRun(id: string) {
+  async getRun(id: string, user?: AuthUser) {
     const r = await this.runs.findOneBy({ id });
-    if (!r) throw Errors.notFound("Quota run");
+    if (!r || (user && !isNational(user) && r.status !== "PUBLISHED")) throw Errors.notFound("Quota run");
     const adj = Array.from((await this.approvedDeltasByRegion()).values()).reduce((a, b) => a + b, 0);
-    return this.runToFrontend(r, adj);
+    return this.scopeRun(user, this.runToFrontend(r, adj));
   }
 
   async compareRuns(
@@ -544,8 +574,20 @@ export class QuotaRunsService {
       const deltas = await this.approvedDeltasByRegion(m);
       for (const r of results.regions as any[]) {
         const q: number = Math.max(0, round(r.provisionalQuotaMT + (deltas.get(r.regionId) ?? 0), 2));
-        const npsb = Math.round(q * RULES.productSplit.NPSB),
-          urea = Math.round(q * RULES.productSplit.UREA);
+        // Split by what the region requested; fall back to the run's own split
+        const demandRows = await m.getRepository(DemandTotal).find({
+          where: {
+            seasonId: seasonFromName(run.season)?.id || run.season,
+            unitId: r.regionId,
+            stage: "REGION_APPROVED",
+          },
+        });
+        const { NPSB: npsb, UREA: urea, OTHER: other } = splitTotal(
+          q,
+          shareFromDemand(demandRows) ??
+            shareFromAmounts(r.npsbMT, r.ureaMT, r.otherMT) ??
+            DEFAULT_SHARE,
+        );
         await m
           .getRepository(Region)
           .update({ id: r.regionId }, { quotaAllocationMt: q });
@@ -560,10 +602,32 @@ export class QuotaRunsService {
             {
               npsbMt: npsb,
               ureaMt: urea,
-              otherMt: q - npsb - urea,
+              otherMt: other,
               version: l.version + 1,
             },
           );
+        }
+        // First publication for this region and season: create its regional allocation line, which the
+        // region then approves and cascades down to its zones.
+        if (lines.length === 0) {
+          const baseId = `QA-${r.code}-REGION`;
+          const taken = await m.getRepository(QuotaAllocation).findOneBy({ id: baseId });
+          await m.getRepository(QuotaAllocation).insert({
+            id: taken ? shortId("QA-REGION") : baseId,
+            level: "REGION",
+            parentId: null,
+            regionId: r.regionId,
+            unitId: r.regionId,
+            recipientName: r.regionName,
+            season: run.season,
+            npsbMt: npsb,
+            ureaMt: urea,
+            otherMt: other,
+            status: "Planned",
+            approvalStatus: "PENDING",
+            createdBy: user.name,
+            sort: 1,
+          });
         }
         await this.notifications.notify(
           {
@@ -917,18 +981,18 @@ export class QuotaRunsService {
               { id: region.id },
               { quotaAllocationMt: region.quotaAllocationMt + delta },
             );
-        const dN = Math.round(delta * RULES.productSplit.NPSB),
-          dU = Math.round(delta * RULES.productSplit.UREA);
         const lines = await m
           .getRepository(QuotaAllocation)
           .findBy({ level: "REGION", regionId: r.regionId });
         for (const l of lines) {
+          // Spread the change the same way the line is already split
+          const d = splitDelta(delta, shareFromAmounts(l.npsbMt, l.ureaMt, l.otherMt) ?? DEFAULT_SHARE);
           await m.getRepository(QuotaAllocation).update(
             { id: l.id },
             {
-              npsbMt: l.npsbMt + dN,
-              ureaMt: l.ureaMt + dU,
-              otherMt: l.otherMt + (delta - dN - dU),
+              npsbMt: l.npsbMt + d.NPSB,
+              ureaMt: l.ureaMt + d.UREA,
+              otherMt: l.otherMt + d.OTHER,
               version: l.version + 1,
             },
           );
@@ -945,9 +1009,11 @@ export class QuotaRunsService {
                 (region?.quotaAllocationMt || 0),
             );
             const newTotal = baseMT + delta;
-            const newNpsb = Math.round(newTotal * RULES.productSplit.NPSB);
-            const newUrea = Math.round(newTotal * RULES.productSplit.UREA);
-            const newOther = Math.max(0, newTotal - newNpsb - newUrea);
+            const oldFb = c.fertilizerBreakdown ?? c.totalQuota ?? {};
+            const { NPSB: newNpsb, UREA: newUrea, OTHER: newOther } = splitTotal(
+              newTotal,
+              shareFromAmounts(Number(oldFb.NPSB || 0), Number(oldFb.UREA || 0), Number(oldFb.OTHER || 0)) ?? DEFAULT_SHARE,
+            );
             const nw1 = Math.round(newTotal * 0.4);
             const nw2 = Math.round(newTotal * 0.35);
             const nw3 = Math.max(0, newTotal - nw1 - nw2);
