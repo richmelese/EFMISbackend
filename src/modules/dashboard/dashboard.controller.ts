@@ -8,6 +8,7 @@ import { KebeleDashboardService } from './kebele-dashboard.service';
 import { WoredaDashboardService } from './woreda-dashboard.service';
 import { ZoneDashboardService } from './zone-dashboard.service';
 import { RegionDashboardService } from './region-dashboard.service';
+import { MoaDashboardService } from './moa-dashboard.service';
 import { CopilotAskDto } from './dto/copilot.dto';
 import { SaveDashboardLayoutDto } from './dto/dashboard-layout.dto';
 
@@ -21,7 +22,8 @@ export class DashboardController {
     private readonly kebele: KebeleDashboardService,
     private readonly woreda: WoredaDashboardService,
     private readonly zone: ZoneDashboardService,
-    private readonly region: RegionDashboardService
+    private readonly region: RegionDashboardService,
+    private readonly moa: MoaDashboardService
   ) {}
 
   @Get('meta')
@@ -82,6 +84,13 @@ export class DashboardController {
   @ApiOperation({ summary: "The regional officer's own dashboard: zone packages waiting, progress per zone, demand, adjustments, regional submission to MoA (their region only)" })
   regionDashboard(@CurrentUser() user: AuthUser) {
     return this.region.forOfficer(user);
+  }
+
+  @Version('1')
+  @Get('dashboard/moa')
+  @ApiOperation({ summary: "The ministry's national dashboard: KPIs, supply balance, region performance with map outlines, pipeline, decisions waiting, risks, activity" })
+  moaDashboard(@CurrentUser() user: AuthUser) {
+    return this.moa.forMoa(user);
   }
 
   @Get('dashboard/layout')
