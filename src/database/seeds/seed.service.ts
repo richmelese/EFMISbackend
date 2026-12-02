@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ensureKebelePcs } from '../../modules/admin-units/pc-provision';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
@@ -79,6 +80,7 @@ export class SeedService {
       await this.seedUsers(m, units);
       await backfillUserUnits(m);
       await this.seedFarmers(m, units);
+      await ensureKebelePcs(m, bcrypt.hashSync(REGION_SEED_PASSWORD, 10), bcrypt.hashSync(DEMO_PIN, 10));
       await seedLogistics(m, this.storage);
       for (const [id, , , , , , whCode] of LOGISTICS_USERS) {
         if (whCode) await m.getRepository(User).update({ id }, { warehouseId: (await m.getRepository(Warehouse).findOneByOrFail({ code: whCode })).id });

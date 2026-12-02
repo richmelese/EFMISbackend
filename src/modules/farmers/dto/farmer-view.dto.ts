@@ -72,6 +72,7 @@ export class FarmerViewDto {
   @ApiProperty() woredaId: string;
   @ApiProperty() kebeleId: string;
   @ApiProperty({ nullable: true, type: String }) cooperative: string | null;
+  @ApiProperty({ nullable: true, type: String }) pcId: string | null;
   @ApiProperty({ type: [FarmViewDto] }) farms: FarmViewDto[];
   @ApiProperty({ nullable: true, type: String, description: 'First farm' }) landCertNumber: string | null;
   @ApiProperty({ description: 'Every active farm verified in NRLAIS' }) landCertVerified: boolean;

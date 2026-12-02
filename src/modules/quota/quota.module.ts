@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { NationalModule } from '../national/national.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { PurchaseOrder, QuotaAdjustmentRequest, QuotaAllocation, QuotaAmendment, QuotaLetter, QuotaMeeting, QuotaRun } from './entities/quota.entities';
+import { FarmerAllocation, PurchaseOrder, QuotaAdjustmentRequest, QuotaAllocation, QuotaAmendment, QuotaLetter, QuotaMeeting, QuotaRun } from './entities/quota.entities';
 import { DemandDocument } from '../national/entities/demand-document.entities';
 import { DemandTotal } from '../aggregation/entities/demand-total.entity';
 import { NsisSoilProfile } from '../admin-units/entities/nsis-soil-profile.entity';
@@ -13,6 +13,7 @@ import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
 import { LiveKitModule } from '../livekit/livekit.module';
 import { User } from '../users/entities/user.entity';
+import { PcFarmerAllocationService } from './pc-farmer-allocation.service';
 import { QuotaController } from './quota.controller';
 
 @Module({
@@ -21,6 +22,7 @@ import { QuotaController } from './quota.controller';
       QuotaRun,
       QuotaAdjustmentRequest,
       QuotaAllocation,
+      FarmerAllocation,
       QuotaAmendment,
       QuotaLetter,
       PurchaseOrder,
@@ -36,7 +38,7 @@ import { QuotaController } from './quota.controller';
     LiveKitModule
   ],
   controllers: [QuotaController],
-  providers: [QuotaEngineService, QuotaRunsService, QuotaService, QuotaLettersService],
+  providers: [QuotaEngineService, QuotaRunsService, QuotaService, QuotaLettersService, PcFarmerAllocationService],
   exports: [QuotaService, QuotaEngineService, QuotaRunsService]
 })
 export class QuotaModule {}

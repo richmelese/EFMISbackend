@@ -113,6 +113,9 @@ export class Farmer {
   @Column({ type: "varchar", length: 160 }) woreda: string;
   @Column({ type: "varchar", length: 160 }) kebele: string;
 
+  /** The primary cooperative (admin unit of type PC) this farmer belongs to */
+  @Column({ type: "varchar", length: 40, nullable: true }) pcId: string | null;
+
   @Column({ type: "varchar", length: 240, nullable: true }) cooperative:
     | string
     | null;

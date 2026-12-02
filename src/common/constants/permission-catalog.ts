@@ -115,6 +115,10 @@ export const PERMISSION_CATALOG: Record<
     group: "Quota allocation",
     description: "Allocate quota to lower administrative units",
   },
+  "quota:farmer-allocate": {
+    group: "Quota allocation",
+    description: "Split a cooperative quota among its farmers",
+  },
   "quota:amend": {
     group: "Quota allocation",
     description: "Amend allocated quotas",

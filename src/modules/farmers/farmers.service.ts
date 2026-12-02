@@ -199,6 +199,7 @@ export class FarmersService {
       region: f.region, zone: f.zone, woreda: f.woreda, kebele: f.kebele,
       regionId: f.regionId, zoneId: f.zoneId, woredaId: f.woredaId, kebeleId: f.kebeleId,
       cooperative: f.cooperative,
+      pcId: f.pcId ?? null,
       farms: farms.map(x => this.farmView(x)),
       landCertNumber: first?.landCertNumber ?? null,
       landCertVerified: farms.length > 0 && farms.every(x => x.landCertStatus === 'VERIFIED'),
@@ -601,7 +602,20 @@ export class FarmersService {
     const { faydaStatus, faydaRecord, land, ati } = checks;
     const threshold = await this.anomalyThreshold();
     const season = input.season || (await this.settings.currentSeason());
-    const coop = input.cooperativeMember === false ? null : input.cooperative || null;
+    let coop = input.cooperativeMember === false ? null : input.cooperative || null;
+    let pcId: string | null = null;
+    if (input.cooperativeMember !== false) {
+      const pcs = (await this.ds.query(`SELECT id, name FROM admin_units WHERE type = 'PC' AND parent_id = $1 AND active ORDER BY sort, name`, [k.unitId])) as Array<{ id: string; name: string }>;
+      if (input.pcId) {
+        const pc = pcs.find(p => p.id === input.pcId);
+        if (!pc) throw Errors.unprocessable('Farmer registration validation failed', [{ field: 'pcId', message: 'This cooperative is not in the farmer kebele' }]);
+        pcId = pc.id;
+        coop = pc.name;
+      } else if (pcs.length === 1) {
+        pcId = pcs[0].id;
+        coop = pcs[0].name;
+      }
+    }
 
     const demandInput = input.demands && input.demands.length
       ? input.demands
@@ -640,7 +654,7 @@ export class FarmersService {
         primaryOccupation: input.primaryOccupation || null,
         adminUnitId: k.unitId, regionId: k.regionId, zoneId: k.zoneId, woredaId: k.woredaId, kebeleId: k.unitId,
         region: k.region, zone: k.zone, woreda: k.woreda, kebele: k.kebele,
-        cooperative: coop, targetCrop: input.targetCrop || null,
+        cooperative: coop, pcId, targetCrop: input.targetCrop || null,
         submissionDate: today(),
         daUserId: user.role === 'DA' ? user.id : null, daName,
         creditScore: null, creditArrearsEtb: 0, telebirrPhone: input.phone, cbeAccount: null,

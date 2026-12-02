@@ -230,3 +230,16 @@ export class AcknowledgePoDto {
   @IsString()
   note?: string;
 }
+
+// ---------------- PC → farmer allocation ----------------
+export class FarmerAllocationItemDto {
+  @ApiProperty() @IsString() farmerId: string;
+  @ApiProperty({ example: 12.5, description: 'Quintals' }) @IsNumber() @Min(0) npsbQtl: number;
+  @ApiProperty({ example: 8 }) @IsNumber() @Min(0) ureaQtl: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) otherQtl?: number;
+  @ApiPropertyOptional({ description: 'Required when the amount differs from the proposal' }) @IsOptional() @IsString() reason?: string;
+}
+
+export class SaveFarmerAllocationsDto {
+  @ApiProperty({ type: [FarmerAllocationItemDto] }) @IsArray() @ArrayMaxSize(5000) @ValidateNested({ each: true }) @Type(() => FarmerAllocationItemDto) items: FarmerAllocationItemDto[];
+}

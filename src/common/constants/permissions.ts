@@ -59,6 +59,7 @@ export const PERMISSIONS = {
   'quota:request': [Role.REGION],
   'quota:decide': [Role.MOA, Role.ADMIN],
   'quota:allocate': [Role.MOA, Role.REGION, Role.ZONE, Role.WOREDA, Role.KEBELE, Role.ADMIN],
+  'quota:farmer-allocate': [Role.PC, Role.ADMIN],
   'quota:amend': [Role.MOA, Role.REGION, Role.ZONE, Role.WOREDA, Role.ADMIN],
   'quota:letter': [Role.MOA, Role.ADMIN],
   'quota:acknowledge': [Role.REGION, Role.ZONE, Role.WOREDA, Role.KEBELE],

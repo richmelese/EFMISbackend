@@ -85,6 +85,7 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional() @IsOptional() @IsString() primaryOccupation?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() cooperativeMember?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() cooperative?: string;
+  @ApiPropertyOptional({ description: 'Primary cooperative (admin unit id) the farmer belongs to; must be under the farmer kebele' }) @IsOptional() @IsString() pcId?: string;
   @ApiPropertyOptional({ example: 'KEB-01' }) @IsOptional() @IsString() kebeleId?: string;
   // First farm (more farms are added on the farmer profile)
   @ApiPropertyOptional({ example: 'NRLAIS-OR-AD-99001-2025', description: 'Optional for now; verified in NRLAIS when given' }) @IsOptional() @Transform(trim) @IsString() @MinLength(3) @MaxLength(60) landCertNumber?: string;

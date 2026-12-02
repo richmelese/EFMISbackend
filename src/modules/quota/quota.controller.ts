@@ -8,9 +8,10 @@ import { paginate } from '../../common/utils/helpers';
 import { QuotaRunsService } from './quota-runs.service';
 import { QuotaService } from './quota.service';
 import { QuotaLettersService } from './quota-letters.service';
+import { PcFarmerAllocationService } from './pc-farmer-allocation.service';
 import {
   AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, BulkCreateChildAllocationsDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
-  CreateLettersDto, CreateMeetingPollDto, UpdateMeetingPollDto, VoteMeetingPollDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
+  CreateLettersDto, SaveFarmerAllocationsDto, CreateMeetingPollDto, UpdateMeetingPollDto, VoteMeetingPollDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
 @ApiTags('Quota Allocation (REQ-1.4)')
@@ -20,7 +21,8 @@ export class QuotaController {
   constructor(
     private readonly runs: QuotaRunsService,
     private readonly quota: QuotaService,
-    private readonly letters: QuotaLettersService
+    private readonly letters: QuotaLettersService,
+    private readonly farmerAlloc: PcFarmerAllocationService
   ) {}
 
   @Get('weights')
@@ -303,6 +305,27 @@ export class QuotaController {
   @ApiOperation({ summary: "Read-only view of the user's own unit allocation (REQ-1.4-008)" })
   myAllocation(@CurrentUser() user: AuthUser, @Query('lang') lang?: string, @Query('season') season?: string) {
     return this.quota.myAllocation(user, lang, season);
+  }
+
+  @Get('pc/warehouse')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'PC warehouse: received, given to farmers and carry-over per season' })
+  pcWarehouse(@CurrentUser() user: AuthUser) {
+    return this.farmerAlloc.warehouse(user);
+  }
+
+  @Get('allocations/:id/farmers')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'A PC allocation split among its farmers: approved demand, proposal and saved amounts' })
+  farmerProposal(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.farmerAlloc.proposal(user, id);
+  }
+
+  @Put('allocations/:id/farmers')
+  @RequirePermissions('quota:farmer-allocate')
+  @ApiOperation({ summary: 'Save the farmer split of a PC allocation; what is left becomes PC carry-over' })
+  saveFarmerAllocations(@Param('id') id: string, @Body() dto: SaveFarmerAllocationsDto, @CurrentUser() user: AuthUser) {
+    return this.farmerAlloc.save(user, id, dto.items);
   }
 
   @Get('allocations/:id')

@@ -67,6 +67,33 @@ export class QuotaAllocation {
   @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @Column({ type: 'int', default: 0 }) sort: number;
+  /** PC only: what is left after every farmer got their share */
+  @Column({ type: 'double precision', default: 0 }) carryOverNpsbMt: number;
+  @Column({ type: 'double precision', default: 0 }) carryOverUreaMt: number;
+  @Column({ type: 'double precision', default: 0 }) carryOverOtherMt: number;
+  @Column({ type: 'timestamptz', nullable: true }) farmersAllocatedAt: Date | null;
+  @Column({ type: 'varchar', length: 160, nullable: true }) farmersAllocatedBy: string | null;
+}
+
+/** One farmer's share of a PC allocation (quintals) */
+@Entity('farmer_allocations')
+@Index(['allocationId', 'farmerId'], { unique: true })
+export class FarmerAllocation {
+  @PrimaryColumn({ type: 'varchar', length: 80 }) id: string;
+  @Column({ type: 'varchar', length: 40 }) allocationId: string;
+  @Column({ type: 'varchar', length: 40 }) farmerId: string;
+  @Column({ type: 'varchar', length: 40 }) season: string;
+  @Column({ type: 'numeric', precision: 10, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) approvedNpsbQtl: number;
+  @Column({ type: 'numeric', precision: 10, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) approvedUreaQtl: number;
+  @Column({ type: 'numeric', precision: 10, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) approvedOtherQtl: number;
+  @Column({ type: 'numeric', precision: 10, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) npsbQtl: number;
+  @Column({ type: 'numeric', precision: 10, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) ureaQtl: number;
+  @Column({ type: 'numeric', precision: 10, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) otherQtl: number;
+  @Column({ type: 'boolean', default: false }) adjusted: boolean;
+  @Column({ type: 'text', nullable: true }) reason: string | null;
+  @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
+  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }
 
 @Entity('quota_amendments')
