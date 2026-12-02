@@ -241,8 +241,12 @@ export class QuotaRunsService {
       ? await this.publishedResult(season, w)
       : await this.compute(w, total, season);
 
+    const seasonName = seasonFromName(season)?.name || season;
     const approvedReqs = await this.requests.find({
-      where: { status: In(["APPROVED", "PARTIALLY_APPROVED", "APPEAL_APPROVED"]) },
+      where: {
+        status: In(["APPROVED", "PARTIALLY_APPROVED", "APPEAL_APPROVED"]),
+        season: seasonName,
+      },
     });
     const deltaByRegion = new Map<string, number>();
     for (const req of approvedReqs) {
@@ -716,8 +720,9 @@ export class QuotaRunsService {
   }
 
   async listRequests(user: AuthUser) {
+    const season = await this.settings.currentSeason();
     const rows = (
-      await this.requests.find({ order: { createdAt: "DESC" } })
+      await this.requests.find({ where: { season }, order: { createdAt: "DESC" } })
     ).filter((r) => unitVisible(user, { regionId: r.regionId }));
     const names = await this.regionNames();
     const commentsByRequest = await this.comments.listByScopes(
@@ -732,8 +737,9 @@ export class QuotaRunsService {
   }
 
   async requestStats(user: AuthUser) {
+    const season = await this.settings.currentSeason();
     const rows = (
-      await this.requests.find({ order: { createdAt: "ASC" } })
+      await this.requests.find({ where: { season }, order: { createdAt: "ASC" } })
     ).filter((r) => unitVisible(user, { regionId: r.regionId }));
     const quotas = Object.fromEntries(
       (await this.regions.find()).map((r) => [r.id, r.quotaAllocationMt]),
@@ -802,8 +808,9 @@ export class QuotaRunsService {
       );
     if (!user.regionId)
       throw Errors.badRequest("Your account is not attached to a region");
+    const season = await this.settings.currentSeason();
     const ongoing = await this.requests.findOne({
-      where: { regionId: user.regionId, status: In(PENDING_REQUEST) },
+      where: { regionId: user.regionId, status: In(PENDING_REQUEST), season },
     });
     if (ongoing) {
       throw Errors.conflict(
@@ -826,6 +833,7 @@ export class QuotaRunsService {
       await m.getRepository(QuotaAdjustmentRequest).insert({
         id,
         regionId: user.regionId!,
+        season,
         direction: body.direction,
         amountMt: body.amountMT,
         justificationType: body.justificationType,

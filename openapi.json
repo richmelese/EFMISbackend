@@ -9001,6 +9001,257 @@
         ]
       }
     },
+    "/api/quota/meetings/stakeholders": {
+      "get": {
+        "operationId": "QuotaController_meetingStakeholders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Invitable stakeholder user accounts for meetings",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/meetings/{id}/polls": {
+      "get": {
+        "operationId": "QuotaController_listPolls",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Polls prepared for a meeting (drafts visible to organisers only)",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      },
+      "post": {
+        "operationId": "QuotaController_createPoll",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMeetingPollDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Prepare a poll for a meeting",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/meetings/{id}/polls/{pollId}": {
+      "patch": {
+        "operationId": "QuotaController_updatePoll",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pollId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMeetingPollDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a draft poll, or launch / close it",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      },
+      "delete": {
+        "operationId": "QuotaController_deletePoll",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pollId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a poll",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/meetings/{id}/polls/{pollId}/vote": {
+      "post": {
+        "operationId": "QuotaController_votePoll",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pollId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteMeetingPollDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cast or change your vote on an open poll",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/meetings/{id}/token": {
+      "post": {
+        "operationId": "QuotaController_meetingToken",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "LiveKit room token for a quota meeting",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
     "/api/quota/meetings/{id}": {
       "get": {
         "operationId": "QuotaController_getMeeting",
@@ -9425,6 +9676,92 @@
           }
         ],
         "summary": "Read-only view of the user's own unit allocation (REQ-1.4-008)",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/pc/warehouse": {
+      "get": {
+        "operationId": "QuotaController_pcWarehouse",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "PC warehouse: received, given to farmers and carry-over per season",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/allocations/{id}/farmers": {
+      "get": {
+        "operationId": "QuotaController_farmerProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A PC allocation split among its farmers: approved demand, proposal and saved amounts",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      },
+      "put": {
+        "operationId": "QuotaController_saveFarmerAllocations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFarmerAllocationsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save the farmer split of a PC allocation; what is left becomes PC carry-over",
         "tags": [
           "Quota Allocation (REQ-1.4)"
         ]
@@ -13424,6 +13761,26 @@
           }
         ],
         "summary": "The regional officer's own dashboard: zone packages waiting, progress per zone, demand, adjustments, regional submission to MoA (their region only)",
+        "tags": [
+          "Dashboards (REQ-1.6-001)"
+        ]
+      }
+    },
+    "/api/v1/dashboard/moa": {
+      "get": {
+        "operationId": "DashboardController_moaDashboard_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The ministry's national dashboard: KPIs, supply balance, region performance with map outlines, pipeline, decisions waiting, risks, activity",
         "tags": [
           "Dashboards (REQ-1.6-001)"
         ]
@@ -19416,6 +19773,10 @@
             "type": "string",
             "nullable": true
           },
+          "pcId": {
+            "type": "string",
+            "nullable": true
+          },
           "farms": {
             "type": "array",
             "items": {
@@ -19567,6 +19928,7 @@
           "woredaId",
           "kebeleId",
           "cooperative",
+          "pcId",
           "farms",
           "landCertNumber",
           "landCertVerified",
@@ -20532,6 +20894,10 @@
           "cooperative": {
             "type": "string"
           },
+          "pcId": {
+            "type": "string",
+            "description": "Primary cooperative (admin unit id) the farmer belongs to; must be under the farmer kebele"
+          },
           "kebeleId": {
             "type": "string",
             "example": "KEB-01"
@@ -20755,6 +21121,10 @@
             "type": "string",
             "nullable": true
           },
+          "pcId": {
+            "type": "string",
+            "nullable": true
+          },
           "farms": {
             "type": "array",
             "items": {
@@ -20912,6 +21282,7 @@
           "woredaId",
           "kebeleId",
           "cooperative",
+          "pcId",
           "farms",
           "landCertNumber",
           "landCertVerified",
@@ -21003,6 +21374,10 @@
           },
           "cooperative": {
             "type": "string"
+          },
+          "pcId": {
+            "type": "string",
+            "description": "Primary cooperative (admin unit id) the farmer belongs to; must be under the farmer kebele"
           },
           "farmSizeHa": {
             "type": "number",
@@ -25393,6 +25768,16 @@
           },
           "targetAttendees": {
             "type": "object"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "BILATERAL"
+            ]
+          },
+          "targetRegionId": {
+            "type": "string"
           }
         },
         "required": [
@@ -25404,6 +25789,79 @@
       "QuotaMeeting": {
         "type": "object",
         "properties": {}
+      },
+      "CreateMeetingPollDto": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 3,
+            "example": "Do we adopt the proposed delivery phasing?"
+          },
+          "options": {
+            "minItems": 2,
+            "maxItems": 10,
+            "example": [
+              "Yes",
+              "No",
+              "Abstain"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "multiple": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question",
+          "options"
+        ]
+      },
+      "UpdateMeetingPollDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ],
+            "type": "string"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 3
+          },
+          "options": {
+            "minItems": 2,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "VoteMeetingPollDto": {
+        "type": "object",
+        "properties": {
+          "optionIds": {
+            "minItems": 1,
+            "example": [
+              "opt-1"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "optionIds"
+        ]
       },
       "AgreedAdjustmentItemDto": {
         "type": "object",
@@ -25488,6 +25946,9 @@
       "ToggleAttendeeAttendanceDto": {
         "type": "object",
         "properties": {
+          "userId": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -25505,6 +25966,53 @@
           "name",
           "role",
           "present"
+        ]
+      },
+      "FarmerAllocationItemDto": {
+        "type": "object",
+        "properties": {
+          "farmerId": {
+            "type": "string"
+          },
+          "npsbQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 12.5,
+            "description": "Quintals"
+          },
+          "ureaQtl": {
+            "type": "number",
+            "minimum": 0,
+            "example": 8
+          },
+          "otherQtl": {
+            "type": "number",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required when the amount differs from the proposal"
+          }
+        },
+        "required": [
+          "farmerId",
+          "npsbQtl",
+          "ureaQtl"
+        ]
+      },
+      "SaveFarmerAllocationsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 5000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarmerAllocationItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "CreateChildAllocationDto": {

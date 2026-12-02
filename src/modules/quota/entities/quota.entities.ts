@@ -19,6 +19,7 @@ export class QuotaRun {
 export class QuotaAdjustmentRequest {
   @PrimaryColumn({ type: 'varchar', length: 40 }) id: string;
   @Column({ type: 'varchar', length: 40 }) regionId: string;
+  @Column({ type: 'varchar', length: 40, nullable: true }) season: string | null;
   @Column({ type: 'varchar', length: 10 }) direction: 'INCREASE' | 'DECREASE';
   @Column({ type: 'double precision' }) amountMt: number;
   @Column({ type: 'varchar', length: 40 }) justificationType: string;
