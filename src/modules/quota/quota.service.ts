@@ -547,6 +547,12 @@ export class QuotaService {
     if (impact.exceedsParent) {
       throw Errors.unprocessable('Amended quantity exceeds what is available under the parent allocation', [impact]);
     }
+    if (impact.belowChildAllocated) {
+      throw Errors.unprocessable('Amended quantity is below what is already allocated to child units. Reduce or amend the child lines first', [impact]);
+    }
+    if (impact.belowChildAllocated) {
+      throw Errors.unprocessable('Amended quantity is below what is already allocated to child units. Reduce or amend the child lines first', [impact]);
+    }
     if (impact.belowReceivedMT && !['QUALITY_CORRECTION', 'ADMINISTRATIVE_CORRECTION'].includes(dto.type)) {
       throw Errors.unprocessable(`Amended total cannot be less than already received ${a.receivedMt} MT`, [impact]);
     }
@@ -576,6 +582,22 @@ export class QuotaService {
     if (!(await this.canAuthorize(user, a))) throw Errors.forbidden('Amendments require approval from the original authorising level (or higher)');
     if (!dto.approve && !dto.comments) throw Errors.badRequest('Comments are required when rejecting an amendment');
     await this.ds.transaction(async m => {
+      if (dto.approve) {
+        // Re-check against the live hierarchy: other amendments may have been approved since this one was requested.
+        const p = m0.proposedState || {};
+        const cur0 = await this.getAllocation(a.id, m);
+        if (cur0.parentId) {
+          const parent = await this.getAllocation(cur0.parentId, m);
+          const r = await this.remainingUnder(parent, cur0.id, m);
+          if (r.npsbMT - (p.npsbMT ?? 0) < -0.001 || r.ureaMT - (p.ureaMT ?? 0) < -0.001) {
+            throw Errors.unprocessable('Cannot approve: the parent allocation no longer has enough quota left for this amendment', [{ remaining: r }]);
+          }
+        }
+        const kids = await this.childTotals(cur0.id, null, m);
+        if ((p.npsbMT ?? 0) < kids.npsb - 0.001 || (p.ureaMT ?? 0) < kids.urea - 0.001) {
+          throw Errors.unprocessable('Cannot approve: the amended quantity is below what is already allocated to child units', [{ childAllocated: kids }]);
+        }
+      }
       const signature = await this.signatures.sign(user, dto, 'QUOTA_AMENDMENT', m0.id, { approve: dto.approve, proposed: m0.proposedState }, m);
       const cur = await this.getAllocation(a.id, m);
       const nextVersion = dto.approve ? cur.version + 1 : null;
