@@ -58,7 +58,17 @@ services:
       timeout: 5s
       retries: 10
 
-  
+  # Live video rooms (virtual negotiation meetings). Dev mode: key "devkey" / secret "secret".
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: efmis-livekit
+    restart: unless-stopped
+    command: --dev --bind 0.0.0.0
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+
   traccar:
     image: traccar/traccar:6.6
     container_name: efmis-traccar

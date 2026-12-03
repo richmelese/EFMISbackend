@@ -53,7 +53,7 @@ export class WarehousesService {
     const util = w.capacityMt > 0 ? round((onHand / w.capacityMt) * 100, 1) : 0;
     return {
       id: w.id, code: w.code, name: w.name, kind: w.kind, address: w.address, latitude: w.latitude, longitude: w.longitude,
-      capacityMt: w.capacityMt, regionId: w.regionId, status: w.status, sort: w.sort,
+      capacityMt: w.capacityMt, regionId: w.regionId, adminUnitId: w.adminUnitId ?? null, status: w.status, sort: w.sort,
       currentStockMt: round(onHand, 3), reservedMt: round(reserved, 3), availableMt: round(onHand - reserved, 3), utilPercent: util,
       capacityStatus: util >= RULES.warehouseCapacityAlertPct ? 'CAPACITY_ALERT_80' : 'OPTIMAL',
       createdAt: iso(w.createdAt), updatedAt: iso(w.updatedAt)
@@ -143,6 +143,7 @@ export class WarehousesService {
         const w = await repo.save(repo.create({
           code: dto.code, name: dto.name, kind: dto.kind || 'REGIONAL_DEPOT', address: dto.address ?? null,
           latitude: dto.latitude ?? null, longitude: dto.longitude ?? null, capacityMt: dto.capacityMt, regionId: dto.regionId ?? null,
+          adminUnitId: dto.adminUnitId ?? null,
           status: dto.status || 'ACTIVE', sort
         }));
         await this.audit.record(user, 'WAREHOUSE_CREATED', w.id, { new: { ...dto } }, ctx, m);

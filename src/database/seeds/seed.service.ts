@@ -146,7 +146,15 @@ export class SeedService {
 
   private async seedFarmers(m: EntityManager, units: Units) {
     const seasonId = seasonFromName(SYSTEM_METADATA.currentSeason)?.id || 'MEHER-2026';
-    for (const f of REGION_SEEDS.flatMap(rs => rs.farmers)) {
+    const farmers = REGION_SEEDS.flatMap(rs => rs.farmers);
+    // Keep seeded submissions fresh: newest one is 1 day old, others keep their relative gaps (so the 7-day SLA isn't already breached).
+    const DAY = 864e5;
+    const dayOf = (d: string) => Date.parse(`${d}T00:00:00Z`);
+    const newest = Math.max(...farmers.map(f => dayOf(f.submissionDate)));
+    const todayUtc = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+    const freshDate = (d: string) => new Date(todayUtc - DAY - (newest - dayOf(d))).toISOString().slice(0, 10);
+    for (const f of farmers) {
+      f.submissionDate = freshDate(f.submissionDate);
       const kebeleId = f.kebeleId ?? units.kebeleByName[f.kebele];
       const chain = units.kebele[kebeleId];
       const [first, middle, ...rest] = String(f.name).split(' ');

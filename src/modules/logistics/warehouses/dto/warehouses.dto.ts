@@ -27,6 +27,7 @@ export class CreateWarehouseDto {
   @ApiPropertyOptional({ example: 39.12 }) @ValidateIf(o => o.longitude !== undefined || o.latitude !== undefined) @IsLongitude() longitude?: number;
   @ApiProperty({ example: 150000, description: 'Design capacity (MT), > 0' }) @IsNumber() @IsPositive() capacityMt: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) regionId?: string;
+  @ApiPropertyOptional({ description: 'Linked admin_units.id (ET, REGION, ZONE, WOREDA, KEBELE, or PC)' }) @IsOptional() @IsString() @MaxLength(40) adminUnitId?: string;
   @ApiPropertyOptional({ enum: WAREHOUSE_STATUSES }) @IsOptional() @IsIn(WAREHOUSE_STATUSES as unknown as string[]) status?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) sort?: number;
 }
@@ -40,6 +41,7 @@ export class UpdateWarehouseDto {
   @ApiPropertyOptional() @ValidateIf(o => o.longitude !== undefined || o.latitude !== undefined) @IsLongitude() longitude?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @IsPositive() capacityMt?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) regionId?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) adminUnitId?: string | null;
   @ApiPropertyOptional({ enum: WAREHOUSE_STATUSES }) @IsOptional() @IsIn(WAREHOUSE_STATUSES as unknown as string[]) status?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) sort?: number;
   @ApiPropertyOptional({ description: 'Reason recorded in the audit trail' }) @IsOptional() @IsString() @MaxLength(500) reason?: string;

@@ -27016,6 +27016,11 @@
             "type": "string",
             "maxLength": 40
           },
+          "adminUnitId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Linked admin_units.id (ET, REGION, ZONE, WOREDA, KEBELE, or PC)"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -27075,6 +27080,11 @@
             "minimum": 1
           },
           "regionId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "adminUnitId": {
             "type": "string",
             "nullable": true,
             "maxLength": 40
