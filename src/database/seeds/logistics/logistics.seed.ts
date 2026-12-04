@@ -80,7 +80,7 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
   await mkRoute('RT-MOJO-ADU', 'Mojo Central Hub → Adama Union (PC-882)', 'WH-MOJO', 'WH-ADAMA-UNION', CORRIDOR.mojoToAdamaUnion,
     [['Adama Union gate', gf['WH-ADAMA-UNION'], 60]]);
 
-  const heavy = await m.getRepository(VehicleType).save({ code: 'HGV-40', name: 'Heavy goods truck & trailer (40 MT)', maxCapacityValue: 45, capacityUnit: 'MT', allowedLicenceClasses: ['CE'], cargoTypes: ['BAGGED_FERTILIZER', 'BULK'] });
+  const heavy = await m.getRepository(VehicleType).save({ code: 'HGV-40', name: 'Heavy goods truck & trailer', maxCapacityValue: 55, capacityUnit: 'MT', allowedLicenceClasses: ['CE'], cargoTypes: ['BAGGED_FERTILIZER', 'BULK'] });
   await m.getRepository(VehicleType).save({ code: 'MGV-20', name: 'Medium rigid truck (20 MT)', maxCapacityValue: 25, capacityUnit: 'MT', allowedLicenceClasses: ['C', 'CE'], cargoTypes: ['BAGGED_FERTILIZER'] });
 
   const licenceExpiry = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
@@ -117,7 +117,7 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
   for (const [i, s] of fleet.entries()) {
     const at = wh[s.at];
     const t = await m.getRepository(Truck).save({
-      fleetCode: s.fleetCode, plateNumber: s.plate, vehicleTypeId: heavy.id, capacityValue: 42, capacityUnit: 'MT', ownership: s.ownership, transporterName: s.transporter,
+      fleetCode: s.fleetCode, plateNumber: s.plate, vehicleTypeId: heavy.id, capacityValue: 50, capacityUnit: 'MT', ownership: s.ownership, transporterName: s.transporter,
       operationalStatus: 'ACTIVE', availabilityStatus: 'AVAILABLE', lastLat: at.latitude, lastLng: at.longitude, lastSpeedKmh: 0, lastHeading: 0, lastPositionAt: now(), stationarySince: null
     });
     const device = await m.getRepository(GpsDevice).save({

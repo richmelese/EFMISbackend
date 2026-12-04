@@ -52,7 +52,7 @@ export class TrackingController {
 
   @Post('simulate')
   @HttpCode(200)
-  @RequirePermissions('tracking:ingest')
+  @RequirePermissions('tracking:simulate')
   @ApiOperation({ summary: 'Dev/pilot GPS simulator: push points for a truck (source SIMULATOR; default recordedAt = now + i seconds)' })
   async simulate(@Body() dto: SimulateDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     const truck = await this.tracking.resolveTruck({ truckId: dto.truckId, fleetCode: dto.fleetCode });

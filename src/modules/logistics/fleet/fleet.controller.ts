@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../../common/decorators';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
@@ -34,6 +34,13 @@ export class VehicleTypesController {
   @ApiOperation({ summary: 'Update a vehicle type' })
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVehicleTypeDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.fleet.updateVehicleType(user, id, dto, ctx);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('fleet:manage')
+  @ApiOperation({ summary: 'Delete a vehicle type (409 while trucks use it — make it inactive instead)' })
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.fleet.deleteVehicleType(user, id, ctx);
   }
 }
 
@@ -74,6 +81,13 @@ export class TrucksController {
   @ApiOperation({ summary: 'Update truck master data (audited old/new)' })
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTruckDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.fleet.updateTruck(user, id, dto, ctx);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('fleet:manage')
+  @ApiOperation({ summary: 'Delete a truck that has never been on a trip (409 otherwise — make it inactive instead)' })
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.fleet.deleteTruck(user, id, ctx);
   }
 
   @Post(':id/status')

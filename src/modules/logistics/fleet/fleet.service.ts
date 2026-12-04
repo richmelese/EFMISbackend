@@ -12,7 +12,8 @@ import { Driver } from '../drivers/entities/driver.entities';
 import { DEFAULT_LOGISTICS_THRESHOLDS, LogisticsThresholds, logisticsThresholds, Paged, pageParams } from '../logistics.constants';
 import { Shipment, Trip, TripShipment } from '../shipments/entities/shipment.entities';
 import { CreateTruckDto, CreateVehicleTypeDto, LocationHistoryQuery, TruckListQuery, TruckStatusDto, UpdateTruckDto, UpdateVehicleTypeDto, VehicleTypeListQuery } from './dto/fleet.dto';
-import { GpsDevice, Truck, TruckLocation, VehicleType } from './entities/fleet.entities';
+import { GpsDevice, GpsDeviceAssignment, Truck, TruckLocation, VehicleType } from './entities/fleet.entities';
+import { GeofenceState } from '../routing/entities/routing.entities';
 
 export type Connectivity = 'ONLINE' | 'STALE' | 'OFFLINE' | 'NEVER_SEEN';
 
@@ -247,6 +248,34 @@ export class FleetService {
     return this.vehicleTypeToFrontend(saved);
   }
 
+  async deleteVehicleType(user: AuthUser, id: string, ctx: RequestContext) {
+    await this.ds.transaction(async m => {
+      const v = await m.getRepository(VehicleType).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!v) throw Errors.notFound('Vehicle type');
+      const used = await m.getRepository(Truck).count({ where: { vehicleTypeId: id } });
+      if (used) throw Errors.conflict(`${used} truck(s) use vehicle type ${v.code} — make it inactive instead of deleting`);
+      await m.getRepository(VehicleType).delete({ id });
+      await this.audit.record(user, 'VEHICLE_TYPE_DELETED', id, { old: this.vehicleTypeToFrontend(v) }, ctx, m);
+    });
+    return { id, deleted: true };
+  }
+
+  async deleteTruck(user: AuthUser, id: string, ctx: RequestContext) {
+    await this.ds.transaction(async m => {
+      const t = await m.getRepository(Truck).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!t) throw Errors.notFound('Truck');
+      if (t.availabilityStatus !== 'AVAILABLE') throw Errors.conflict(`Truck ${t.fleetCode} is ${t.availabilityStatus.replace(/_/g, ' ').toLowerCase()} and cannot be deleted`);
+      const trips = await m.getRepository(Trip).count({ where: { truckId: id } });
+      if (trips) throw Errors.conflict(`Truck ${t.fleetCode} has ${trips} trip(s) on record — make it inactive instead of deleting`);
+      await m.getRepository(GpsDevice).update({ truckId: id }, { truckId: null });
+      await m.getRepository(GpsDeviceAssignment).delete({ truckId: id });
+      await m.getRepository(TruckLocation).delete({ truckId: id });
+      await m.getRepository(GeofenceState).delete({ truckId: id });
+      await m.getRepository(Truck).delete({ id });
+      await this.audit.record(user, 'TRUCK_DELETED', id, { old: { fleetCode: t.fleetCode, plateNumber: t.plateNumber, vehicleTypeId: t.vehicleTypeId } }, ctx, m);
+    });
+    return { id, deleted: true };
+  }
 
   async listTrucks(q: TruckListQuery): Promise<Paged<any>> {
     const th = await this.thresholds();

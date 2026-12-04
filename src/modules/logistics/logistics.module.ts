@@ -8,8 +8,9 @@ import { RoutingModule } from './routing/routing.module';
 import { ShipmentsModule } from './shipments/shipments.module';
 import { WarehousesModule } from './warehouses/warehouses.module';
 import { LogisticsDashboardModule } from './dashboard/dashboard.module';
+import { LogisticsStaffModule } from './staff/staff.module';
 
 @Module({
-  imports: [JobsModule, RealtimeModule, DriversModule, FleetModule, TrackingModule, RoutingModule, ShipmentsModule, WarehousesModule, LogisticsDashboardModule]
+  imports: [JobsModule, RealtimeModule, DriversModule, FleetModule, TrackingModule, RoutingModule, ShipmentsModule, WarehousesModule, LogisticsDashboardModule, LogisticsStaffModule]
 })
 export class LogisticsModule {}

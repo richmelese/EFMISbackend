@@ -200,6 +200,10 @@ export const PERMISSION_CATALOG: Record<
     description: "Register, pair, unpair and retire GPS devices; see IMEI/SIM",
     sensitive: true,
   },
+  "logistics:users:manage": {
+    group: "Fleet & GPS",
+    description: "Create and manage logistics staff accounts (dispatchers, fleet managers, storekeepers, drivers)",
+  },
   "tracking:read": {
     group: "Fleet & GPS",
     description: "View live positions and location history (scoped)",
@@ -207,6 +211,10 @@ export const PERMISSION_CATALOG: Record<
   "tracking:ingest": {
     group: "Fleet & GPS",
     description: "Push positions manually / GPS simulator (diagnostics)",
+  },
+  "tracking:simulate": {
+    group: "Fleet & GPS",
+    description: "Use the GPS simulator and the per-truck 'Simulate online' switch (demo / pilot)",
   },
   "shipments:read": {
     group: "Shipments & trips",
