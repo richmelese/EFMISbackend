@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { ADMIN_UNIT_TYPES, AdminUnitType } from '../entities/admin-unit.entity';
 
 export class AdminUnitDto {
@@ -10,6 +10,7 @@ export class AdminUnitDto {
   @ApiProperty({ nullable: true, type: String }) nameAm: string | null;
   @ApiProperty({ nullable: true, type: String }) nameOm: string | null;
   @ApiProperty({ nullable: true, type: String }) parentId: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String }) unionId?: string | null;
   @ApiProperty({ example: 'ET.REG_OROMIA.ZONE_OR_ESHEWA.WOR_OR_ADAMA' }) path: string;
   @ApiProperty() active: boolean;
 }
@@ -44,6 +45,9 @@ export class CreateAdminUnitDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameAm?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameOm?: string;
   @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsInt() @Min(0) @Max(100000) sort?: number;
+  @ApiPropertyOptional({ description: 'Serving Union id (for PC units)' }) @IsOptional() @IsString() @MaxLength(40) unionId?: string;
+  @ApiPropertyOptional({ description: 'PC unit ids linked to this Union (for UNION units)', type: [String] })
+  @IsOptional() @IsArray() @IsString({ each: true }) linkedPcIds?: string[];
 }
 
 export class UpdateAdminUnitDto {
@@ -52,6 +56,9 @@ export class UpdateAdminUnitDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameAm?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nameOm?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(100000) sort?: number;
+  @ApiPropertyOptional({ description: 'Serving Union id (for PC units); send null to clear' }) @IsOptional() @IsString() @MaxLength(40) unionId?: string | null;
+  @ApiPropertyOptional({ description: 'PC unit ids linked to this Union (for UNION units)', type: [String] })
+  @IsOptional() @IsArray() @IsString({ each: true }) linkedPcIds?: string[];
 }
 
 export class MoveAdminUnitDto {

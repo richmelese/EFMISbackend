@@ -120,11 +120,15 @@ export class UnitManagementService {
       nameAm: dto.nameAm?.trim() || null,
       nameOm: dto.nameOm?.trim() || null,
       parentId: parent.id,
+      unionId: dto.type === "PC" ? dto.unionId?.trim() || null : null,
       path: `${parent.path}.${ltreeLabel(id)}`,
       active: true,
       sort: dto.sort ?? 0,
     });
     await repo.insert(unit);
+    if (dto.type === "UNION" && dto.linkedPcIds?.length) {
+      await this.syncUnionPcs(m, id, dto.linkedPcIds);
+    }
     await this.mirrorInsert(m, unit, parent);
     await this.audit.record(
       actor,
@@ -162,7 +166,11 @@ export class UnitManagementService {
       if (dto.nameAm !== undefined) u.nameAm = dto.nameAm?.trim() || null;
       if (dto.nameOm !== undefined) u.nameOm = dto.nameOm?.trim() || null;
       if (dto.sort !== undefined) u.sort = dto.sort;
+      if (dto.unionId !== undefined && u.type === "PC") u.unionId = dto.unionId?.trim() || null;
       await repo.save(u);
+      if (u.type === "UNION" && dto.linkedPcIds !== undefined) {
+        await this.syncUnionPcs(m, u.id, dto.linkedPcIds);
+      }
       await this.mirrorUpdate(m, u);
       const after = this.units.toDto(u);
       const changed = (Object.keys(after) as Array<keyof AdminUnitDto>).filter(
@@ -183,7 +191,16 @@ export class UnitManagementService {
       }
       return u;
     });
+    this.units.invalidate();
     return this.units.toDto(unit);
+  }
+
+  private async syncUnionPcs(m: EntityManager, unionId: string, pcIds: string[]) {
+    await m.query(`UPDATE "admin_units" SET "union_id" = NULL WHERE "union_id" = $1 AND "type" = 'PC'`, [unionId]);
+    const clean = [...new Set(pcIds.map((x) => x.trim()).filter(Boolean))];
+    if (clean.length) {
+      await m.query(`UPDATE "admin_units" SET "union_id" = $1 WHERE "id" = ANY($2) AND "type" = 'PC'`, [unionId, clean]);
+    }
   }
 
 
@@ -235,6 +252,7 @@ export class UnitManagementService {
       );
       return u;
     });
+    this.units.invalidate();
     return this.units.toDto(unit);
   }
 
@@ -338,9 +356,9 @@ export class UnitManagementService {
       );
       return u;
     });
+    this.units.invalidate();
     return this.units.toDto(unit);
   }
-
 
   async move(
     actor: AuthUser,

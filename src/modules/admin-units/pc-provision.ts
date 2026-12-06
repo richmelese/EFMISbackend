@@ -61,3 +61,65 @@ export async function ensureKebelePcs(q: Runner, passwordHash: string, pinHash: 
   await q.query(`UPDATE farmers f SET cooperative = a.name FROM admin_units a WHERE a.id = f.pc_id AND (f.cooperative IS NULL OR f.cooperative = '')`);
   return created;
 }
+
+/**
+ * Ensures every Woreda has at least one Cooperative Union (UNION) admin unit, links unlinked PCs
+ * under that Woreda's kebeles to that Union (admin_units.union_id), and points matching UNION_STORE
+ * warehouses onto the Union admin unit.
+ */
+export async function ensureWoredaUnions(q: Runner, passwordHash?: string, pinHash?: string): Promise<number> {
+  const woredas = (await q.query(
+    `SELECT w.id, w.name, w.path::text AS path, w.sort, wr.zone_id, z.region_id
+       FROM admin_units w
+       LEFT JOIN woredas wr ON wr.id = w.id
+       LEFT JOIN zones z ON z.id = wr.zone_id
+      WHERE w.type = 'WOREDA' AND w.active = true
+      ORDER BY w.sort, w.id`
+  )) as Array<{ id: string; name: string; path: string; sort: number; zone_id: string | null; region_id: string | null }>;
+
+  let created = 0;
+  for (const w of woredas) {
+    const existing = (await q.query(
+      `SELECT id FROM admin_units WHERE type = 'UNION' AND parent_id = $1 ORDER BY sort, id LIMIT 1`,
+      [w.id]
+    )) as Array<{ id: string }>;
+
+    let unionId = existing[0]?.id;
+    if (!unionId) {
+      unionId = `UNI-${w.id.replace(/^WOR-/, '')}`;
+      await q.query(
+        `INSERT INTO admin_units (id, type, code, name, parent_id, path, active, sort)
+         VALUES ($1::varchar, 'UNION', $1::varchar, $2, $3, ($4::text || '.' || $5::text)::ltree, true, 1)
+         ON CONFLICT (id) DO NOTHING`,
+        [unionId, `${w.name} Cooperative Union`, w.id, w.path, ltreeLabel(unionId)]
+      );
+      created++;
+    }
+
+    if (passwordHash && pinHash) {
+      const userId = `U-${unionId}`;
+      const email = `union.${slug(w.name)}@efmis.gov.et`;
+      await q.query(
+        `INSERT INTO users (id, full_name, email, password_hash, pin_hash, role, title, region_id, zone_id, woreda_id, admin_unit_id, active, must_change_password)
+         SELECT $1, $2, $3, $4, $5, 'UNION', $6, $7, $8, $9, $10, true, false
+         WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = $1 OR email = $3)`,
+        [userId, `${w.name} Cooperative Union Officer`, email, passwordHash, pinHash, `Coordinator, ${w.name} Cooperative Union`, w.region_id, w.zone_id, w.id, unionId]
+      );
+    }
+
+    await q.query(
+      `UPDATE admin_units
+          SET union_id = $1
+        WHERE type = 'PC'
+          AND union_id IS NULL
+          AND path <@ CAST($2 AS ltree)`,
+      [unionId, w.path]
+    );
+
+    await q.query(
+      `UPDATE warehouses SET admin_unit_id = $1 WHERE kind = 'UNION_STORE' AND admin_unit_id = $2`,
+      [unionId, w.id]
+    );
+  }
+  return created;
+}

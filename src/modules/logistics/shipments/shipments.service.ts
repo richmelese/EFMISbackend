@@ -17,6 +17,7 @@ import { InventoryService } from '../warehouses/inventory.service';
 import { Product, Warehouse } from '../warehouses/entities/warehouse.entities';
 import { CreateShipmentDto, ListShipmentsQueryDto, PlanShipmentDto, ReasonDto, UpdateShipmentDto } from './dto/shipment.dto';
 import { Delivery, Shipment, Trip, TripEvent, TripShipment } from './entities/shipment.entities';
+import { QuotaAllocation } from '../../quota/entities/quota.entities';
 import {
   LogisticsScope, PRE_DISPATCH_TRIP_STATES, PRE_TRANSIT_SHIPMENT_STATES, QTY_EPS, SHIPMENT_NUMBER_LOCK, iso, isDriver, isFleetWide,
   isWarehouseOperator, r3, stampToIso
@@ -325,6 +326,7 @@ export class ShipmentsService {
         if (!p.active) throw Errors.unprocessable(`Product ${p.sku} is inactive`);
       }
       if (dto.routeId) await this.validateRoute(dto.routeId, dto.originWarehouseId, dto.destinationWarehouseId, m);
+      if (dto.quotaAllocationId) await this.assertQuotaRemaining(m, dto.quotaAllocationId, dto.productId ?? null, qty);
 
       const shipmentNumber = await this.nextShipmentNumber(m);
       const repo = m.getRepository(Shipment);
@@ -405,6 +407,9 @@ export class ShipmentsService {
         await this.inventory.release(s.originWarehouseId, s.productId, reserved, { type: 'SHIPMENT', id: s.id }, user.name, m);
         reserved = 0;
       }
+
+      const nextQuotaId = dto.quotaAllocationId !== undefined ? dto.quotaAllocationId : s.quotaAllocationId;
+      if (nextQuotaId) await this.assertQuotaRemaining(m, nextQuotaId, productId, qty, s.id);
 
       const changes: Partial<Shipment> = {
         customerName: dto.customerName !== undefined ? dto.customerName : s.customerName,
@@ -548,6 +553,82 @@ export class ShipmentsService {
     if (others === 0) await this.fleet.setAvailability(truckId, 'AVAILABLE', m);
   }
 
+
+  async quotaCommitments(m?: EntityManager): Promise<Record<string, { npsbMt: number; ureaMt: number; otherMt: number; totalMt: number }>> {
+    const runner = m ?? this.ds;
+    const rows = (await runner.query(
+      `SELECT s.quota_allocation_id AS "qaId", UPPER(COALESCE(p.sku, '')) AS sku, COALESCE(SUM(s.planned_quantity), 0) AS qty
+         FROM shipments s
+         LEFT JOIN products p ON p.id = s.product_id
+        WHERE s.quota_allocation_id IS NOT NULL
+          AND s.status NOT IN ('CANCELLED', 'ABORTED')
+        GROUP BY s.quota_allocation_id, UPPER(COALESCE(p.sku, ''))`
+    )) as Array<{ qaId: string; sku: string; qty: string }>;
+
+    const out: Record<string, { npsbMt: number; ureaMt: number; otherMt: number; totalMt: number }> = {};
+    for (const r of rows) {
+      const cur = (out[r.qaId] ??= { npsbMt: 0, ureaMt: 0, otherMt: 0, totalMt: 0 });
+      const q = Number(r.qty) || 0;
+      if (r.sku === 'NPSB') cur.npsbMt = r3(cur.npsbMt + q);
+      else if (r.sku === 'UREA') cur.ureaMt = r3(cur.ureaMt + q);
+      else cur.otherMt = r3(cur.otherMt + q);
+      cur.totalMt = r3(cur.npsbMt + cur.ureaMt + cur.otherMt);
+    }
+    return out;
+  }
+
+  private async assertQuotaRemaining(
+    m: EntityManager,
+    quotaAllocationId: string,
+    productId: string | null,
+    qty: number,
+    excludeShipmentId?: string
+  ) {
+    const qa = await m.getRepository(QuotaAllocation).findOneBy({ id: quotaAllocationId });
+    if (!qa) throw Errors.unprocessable('Linked quota allocation not found', { field: 'quotaAllocationId' });
+
+    const prod = productId ? await m.getRepository(Product).findOneBy({ id: productId }) : null;
+    const sku = (prod?.sku ?? '').toUpperCase();
+    const bucket: 'npsbMt' | 'ureaMt' | 'otherMt' = sku === 'NPSB' ? 'npsbMt' : sku === 'UREA' ? 'ureaMt' : 'otherMt';
+
+    const rows = (await m.query(
+      `SELECT UPPER(COALESCE(p.sku, '')) AS sku, COALESCE(SUM(s.planned_quantity), 0) AS qty
+         FROM shipments s
+         LEFT JOIN products p ON p.id = s.product_id
+        WHERE s.quota_allocation_id = $1
+          AND s.status NOT IN ('CANCELLED', 'ABORTED')
+          ${excludeShipmentId ? 'AND s.id <> $2' : ''}
+        GROUP BY UPPER(COALESCE(p.sku, ''))`,
+      excludeShipmentId ? [quotaAllocationId, excludeShipmentId] : [quotaAllocationId]
+    )) as Array<{ sku: string; qty: string }>;
+
+    const committed = { npsbMt: 0, ureaMt: 0, otherMt: 0 };
+    for (const r of rows) {
+      const q = Number(r.qty) || 0;
+      if (r.sku === 'NPSB') committed.npsbMt = r3(committed.npsbMt + q);
+      else if (r.sku === 'UREA') committed.ureaMt = r3(committed.ureaMt + q);
+      else committed.otherMt = r3(committed.otherMt + q);
+    }
+
+    const allocatedBucket = Number(qa[bucket] || 0);
+    const remainingBucket = r3(Math.max(0, allocatedBucket - committed[bucket]));
+    const totalAllocated = r3((qa.npsbMt || 0) + (qa.ureaMt || 0) + (qa.otherMt || 0));
+    const totalCommitted = r3(committed.npsbMt + committed.ureaMt + committed.otherMt);
+    const remainingTotal = r3(Math.max(0, totalAllocated - totalCommitted));
+
+    if (prod && allocatedBucket > 0 && qty > remainingBucket + QTY_EPS) {
+      throw Errors.unprocessable(
+        `Quantity (${qty} MT ${sku}) exceeds remaining quota for ${qa.recipientName} (${remainingBucket} MT ${sku} remaining of ${allocatedBucket} MT)`,
+        { field: 'plannedQuantity' }
+      );
+    }
+    if (qty > remainingTotal + QTY_EPS) {
+      throw Errors.unprocessable(
+        `Quantity (${qty} MT) exceeds remaining total quota for ${qa.recipientName} (${remainingTotal} MT remaining of ${totalAllocated} MT)`,
+        { field: 'plannedQuantity' }
+      );
+    }
+  }
 
   publishShipments(changes: ShipmentChange[], extra: { tripId?: string | null; truckId?: string | null; driverId?: string | null } = {}) {
     for (const c of changes) {

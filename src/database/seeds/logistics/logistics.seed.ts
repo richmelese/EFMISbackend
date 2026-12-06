@@ -16,13 +16,15 @@ function placeholderPdf(title: string): Buffer {
 }
 
 /** Amhara and Oromia hubs plus the Djibouti port that every import corridor starts from. No stock is seeded: balances start at zero. */
-const WAREHOUSES: Array<{ code: string; name: string; kind: string; lat: number; lng: number; capacity: number; regionId: string | null; address: string }> = [
-  { code: 'WH-MOJO', name: 'Mojo Central Mega-Hub', kind: 'CENTRAL_HUB', lat: 8.5873, lng: 39.1213, capacity: 150000, regionId: 'REG-OROMIA', address: 'Mojo Dry Port, East Shewa' },
-  { code: 'WH-NAZRET', name: 'Nazret Buffer Depot', kind: 'REGIONAL_DEPOT', lat: 8.5263, lng: 39.2583, capacity: 100000, regionId: 'REG-OROMIA', address: 'Adama (Nazret) industrial zone' },
-  { code: 'WH-ADAMA-UNION', name: 'Adama Union Store (PC-882 hub)', kind: 'UNION_STORE', lat: 8.5510, lng: 39.2890, capacity: 8000, regionId: 'REG-OROMIA', address: 'Adama Farmers Cooperative Union' },
-  { code: 'WH-KOMBOLCHA', name: 'Kombolcha Regional Hub', kind: 'REGIONAL_DEPOT', lat: 11.0849, lng: 39.7292, capacity: 80000, regionId: 'REG-AMHARA', address: 'Kombolcha, South Wollo' },
-  { code: 'WH-BAHIRDAR', name: 'Bahir Dar Regional Depot', kind: 'REGIONAL_DEPOT', lat: 11.5742, lng: 37.3614, capacity: 90000, regionId: 'REG-AMHARA', address: 'Bahir Dar' },
-  { code: 'WH-DJIBOUTI', name: 'Djibouti DMP Port Terminal', kind: 'PORT', lat: 11.5951, lng: 43.1253, capacity: 300000, regionId: null, address: 'Doraleh Multipurpose Port, Djibouti' }
+const WAREHOUSES: Array<{ code: string; name: string; kind: string; lat: number; lng: number; capacity: number; regionId: string | null; adminUnitId: string; address: string }> = [
+  { code: 'WH-MOJO', name: 'Mojo Central Mega-Hub', kind: 'CENTRAL_HUB', lat: 8.5873, lng: 39.1213, capacity: 150000, regionId: 'REG-OROMIA', adminUnitId: 'ET', address: 'Mojo Dry Port, East Shewa' },
+  { code: 'WH-NAZRET', name: 'Nazret Buffer Depot', kind: 'REGIONAL_DEPOT', lat: 8.5263, lng: 39.2583, capacity: 100000, regionId: 'REG-OROMIA', adminUnitId: 'REG-OROMIA', address: 'Adama (Nazret) industrial zone' },
+  { code: 'WH-ADAMA-UNION', name: 'Adama Union Store (PC-882 hub)', kind: 'UNION_STORE', lat: 8.5510, lng: 39.2890, capacity: 8000, regionId: 'REG-OROMIA', adminUnitId: 'UNI-OR-ADAMA', address: 'Adama Farmers Cooperative Union' },
+  { code: 'WH-ASELLA-UNION', name: 'Asella Union Store (Oromia PC Hub)', kind: 'UNION_STORE', lat: 7.9500, lng: 39.1330, capacity: 5000, regionId: 'REG-OROMIA', adminUnitId: 'UNI-OR-ASELLA', address: 'Asella, Arsi Zone, Oromia' },
+  { code: 'WH-KOMBOLCHA', name: 'Kombolcha Regional Hub', kind: 'REGIONAL_DEPOT', lat: 11.0849, lng: 39.7292, capacity: 80000, regionId: 'REG-AMHARA', adminUnitId: 'REG-AMHARA', address: 'Kombolcha, South Wollo' },
+  { code: 'WH-DEBREM-UNION', name: 'Debre Markos Union Store (Amhara PC Hub)', kind: 'UNION_STORE', lat: 10.3340, lng: 37.7270, capacity: 5000, regionId: 'REG-AMHARA', adminUnitId: 'UNI-AM-DEBREM', address: 'Debre Markos Zuria, East Gojjam, Amhara' },
+  { code: 'WH-ALEFA-UNION', name: 'Alefa Union Store (Amhara PC Hub)', kind: 'UNION_STORE', lat: 11.8830, lng: 36.9330, capacity: 4000, regionId: 'REG-AMHARA', adminUnitId: 'UNI-AM-ALEFA', address: 'Alefa, Central Gondar, Amhara' },
+  { code: 'WH-DJIBOUTI', name: 'Djibouti DMP Port Terminal', kind: 'PORT', lat: 11.5951, lng: 43.1253, capacity: 300000, regionId: null, adminUnitId: 'ET', address: 'Doraleh Multipurpose Port, Djibouti' }
 ];
 
 const PRODUCTS: Array<[string, string]> = [
@@ -35,7 +37,11 @@ const PRODUCTS: Array<[string, string]> = [
 const CORRIDOR = {
   djiboutiToAdama: [[11.5951, 43.1253], [11.72, 41.83], [11.505, 41.2], [9.35, 40.13], [8.98, 40.17], [8.54, 39.27], [8.5873, 39.1213]] as LatLng[],
   djiboutiToKombolcha: [[11.5951, 43.1253], [11.72, 41.83], [11.75, 40.98], [11.1, 39.95], [11.0849, 39.7292]] as LatLng[],
-  mojoToAdamaUnion: [[8.5873, 39.1213], [8.541, 39.271], [8.551, 39.289]] as LatLng[]
+  mojoToNazret: [[8.5873, 39.1213], [8.5263, 39.2583]] as LatLng[],
+  nazretToAdamaUnion: [[8.5263, 39.2583], [8.551, 39.289]] as LatLng[],
+  nazretToAsellaUnion: [[8.5263, 39.2583], [7.95, 39.133]] as LatLng[],
+  kombolchaToDebrem: [[11.0849, 39.7292], [10.334, 37.727]] as LatLng[],
+  kombolchaToAlefa: [[11.0849, 39.7292], [11.883, 36.933]] as LatLng[]
 };
 
 const now = () => new Date();
@@ -49,7 +55,7 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
   const wh: Record<string, Warehouse> = {};
   for (const [i, w] of WAREHOUSES.entries()) {
     wh[w.code] = await m.getRepository(Warehouse).save({
-      code: w.code, name: w.name, kind: w.kind, address: w.address, latitude: w.lat, longitude: w.lng, capacityMt: w.capacity, regionId: w.regionId, status: 'ACTIVE', sort: i
+      code: w.code, name: w.name, kind: w.kind, address: w.address, latitude: w.lat, longitude: w.lng, capacityMt: w.capacity, regionId: w.regionId, adminUnitId: w.adminUnitId, status: 'ACTIVE', sort: i
     });
   }
 
@@ -77,8 +83,16 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
     [['Galafi border', gf.GALAFI, 240], ['Mille weighbridge', gf.MILLE, 330], ['Awash weighbridge', gf.AWASH, 840], ['Mojo hub gate', gf['WH-MOJO'], 1080]]);
   await mkRoute('RT-DJI-KOMB', 'Djibouti DMP → Kombolcha Hub', 'WH-DJIBOUTI', 'WH-KOMBOLCHA', CORRIDOR.djiboutiToKombolcha,
     [['Galafi border', gf.GALAFI, 240], ['Kombolcha hub gate', gf['WH-KOMBOLCHA'], 900]]);
-  await mkRoute('RT-MOJO-ADU', 'Mojo Central Hub → Adama Union (PC-882)', 'WH-MOJO', 'WH-ADAMA-UNION', CORRIDOR.mojoToAdamaUnion,
-    [['Adama Union gate', gf['WH-ADAMA-UNION'], 60]]);
+  await mkRoute('RT-MOJO-NAZ', 'Mojo Central → Nazret Buffer Depot', 'WH-MOJO', 'WH-NAZRET', CORRIDOR.mojoToNazret,
+    [['Nazret depot gate', gf['WH-NAZRET'], 45]]);
+  await mkRoute('RT-NAZ-ADAMA', 'Nazret Depot → Adama Union Store', 'WH-NAZRET', 'WH-ADAMA-UNION', CORRIDOR.nazretToAdamaUnion,
+    [['Adama Union gate', gf['WH-ADAMA-UNION'], 25]]);
+  await mkRoute('RT-NAZ-ASELLA', 'Nazret Buffer → Asella Union Store', 'WH-NAZRET', 'WH-ASELLA-UNION', CORRIDOR.nazretToAsellaUnion,
+    [['Asella Union gate', gf['WH-ASELLA-UNION'], 90]]);
+  await mkRoute('RT-KOMB-DEBREM', 'Kombolcha Regional → Debre Markos Union Store', 'WH-KOMBOLCHA', 'WH-DEBREM-UNION', CORRIDOR.kombolchaToDebrem,
+    [['Debre Markos Union gate', gf['WH-DEBREM-UNION'], 540]]);
+  await mkRoute('RT-KOMB-ALEFA', 'Kombolcha Regional → Alefa Union Store', 'WH-KOMBOLCHA', 'WH-ALEFA-UNION', CORRIDOR.kombolchaToAlefa,
+    [['Alefa Union gate', gf['WH-ALEFA-UNION'], 480]]);
 
   const heavy = await m.getRepository(VehicleType).save({ code: 'HGV-40', name: 'Heavy goods truck & trailer', maxCapacityValue: 55, capacityUnit: 'MT', allowedLicenceClasses: ['CE'], cargoTypes: ['BAGGED_FERTILIZER', 'BULK'] });
   await m.getRepository(VehicleType).save({ code: 'MGV-20', name: 'Medium rigid truck (20 MT)', maxCapacityValue: 25, capacityUnit: 'MT', allowedLicenceClasses: ['C', 'CE'], cargoTypes: ['BAGGED_FERTILIZER'] });
@@ -111,7 +125,7 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
     { fleetCode: 'ESLSE-TRK-8819', plate: '3-ET-89412', ownership: 'ESLSE', transporter: null, at: 'WH-MOJO', imei: '352093100004418' },
     { fleetCode: 'ESLSE-TRK-9042', plate: '3-ET-71028', ownership: 'ESLSE', transporter: null, at: 'WH-KOMBOLCHA', imei: '352093100004419' },
     { fleetCode: 'PRIVATE-TRK-109', plate: '3-ET-65419', ownership: 'PRIVATE_TRANSPORTER', transporter: 'Awash Transport PLC', at: 'WH-NAZRET', imei: '352093100004420' },
-    { fleetCode: 'PRIVATE-TRK-381', plate: '3-ET-48190', ownership: 'PRIVATE_TRANSPORTER', transporter: 'Abay Logistics PLC', at: 'WH-BAHIRDAR', imei: '352093100004421' },
+    { fleetCode: 'PRIVATE-TRK-381', plate: '3-ET-48190', ownership: 'PRIVATE_TRANSPORTER', transporter: 'Abay Logistics PLC', at: 'WH-KOMBOLCHA', imei: '352093100004421' },
     { fleetCode: 'ESLSE-TRK-9100', plate: '3-ET-90011', ownership: 'ESLSE', transporter: null, at: 'WH-MOJO', imei: '352093100009100' }
   ];
   for (const [i, s] of fleet.entries()) {
@@ -139,7 +153,13 @@ export const LOGISTICS_USERS: Array<[string, string, string, string, string, str
   ['U-DRV-02', 'Kibret Mengistu', 'kibret.mengistu@eslse.gov.et', '0911800522', 'DRIVER', 'Driver ESLSE-DRV-0522', null],
   ['U-DRV-03', 'Solomon Kebede', 'solomon.kebede@eslse.gov.et', '0911800610', 'DRIVER', 'Driver ESLSE-DRV-0610', null],
   ['U-WHO-01', 'Mojo Hub Warehouse Operator', 'store.mojo@eslse.gov.et', '0911000024', 'WAREHOUSE_OPERATOR', 'Storekeeper, Mojo Central Mega-Hub', 'WH-MOJO'],
-  ['U-WHO-02', 'Adama Union Storekeeper', 'store.adamaunion@efmis.gov.et', '0911000025', 'WAREHOUSE_OPERATOR', 'Storekeeper, Adama Union', 'WH-ADAMA-UNION']
+  ['U-WHO-02', 'Adama Union Storekeeper', 'store.adamaunion@efmis.gov.et', '0911000025', 'WAREHOUSE_OPERATOR', 'Storekeeper, Adama Union', 'WH-ADAMA-UNION'],
+  ['U-WH-OR-02', 'Asella Union Storekeeper', 'store.asella@efmis.gov.et', '0911000026', 'WAREHOUSE_OPERATOR', 'Storekeeper, Asella Union', 'WH-ASELLA-UNION'],
+  ['U-WH-AM-KOMB', 'Kombolcha Regional Hub Storekeeper', 'store.kombolcha@eslse.gov.et', '0911000027', 'WAREHOUSE_OPERATOR', 'Storekeeper, Kombolcha Regional Hub', 'WH-KOMBOLCHA'],
+  ['U-WH-OR-NAZ', 'Nazret Buffer Depot Storekeeper', 'store.nazret@eslse.gov.et', '0911000028', 'WAREHOUSE_OPERATOR', 'Storekeeper, Nazret Buffer Depot', 'WH-NAZRET'],
+  ['U-WH-DJIB', 'Djibouti Port Terminal Storekeeper', 'store.djibouti@eslse.gov.et', '0911000029', 'WAREHOUSE_OPERATOR', 'Storekeeper, Djibouti Port Terminal', 'WH-DJIBOUTI'],
+  ['U-WH-AM-01', 'Debre Markos Union Storekeeper', 'store.debremarkos@efmis.gov.et', '0911000030', 'WAREHOUSE_OPERATOR', 'Storekeeper, Debre Markos Union', 'WH-DEBREM-UNION'],
+  ['U-WH-AM-02', 'Alefa Union Storekeeper', 'store.alefa@efmis.gov.et', '0911000031', 'WAREHOUSE_OPERATOR', 'Storekeeper, Alefa Union', 'WH-ALEFA-UNION']
 ];
 
 export const LOGISTICS_ROLES = [

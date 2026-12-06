@@ -420,12 +420,22 @@ export class QuotaService {
 
   async myAllocation(user: AuthUser, lang?: string, season?: string) {
     const ownUnit = (user as any).adminUnitId as string | undefined;
-    const units = user.role === 'PC' && ownUnit
-      ? [ownUnit]
-      : [ownUnit, user.kebeleId, user.woredaId, user.zoneId, user.regionId].filter(Boolean) as string[];
+    let units: string[] = [];
+    if (user.role === 'UNION' && ownUnit) {
+      const linked = (await this.ds.query(
+        `SELECT id FROM admin_units WHERE type = 'PC' AND union_id = $1 AND active = true ORDER BY sort, name`,
+        [ownUnit]
+      )) as Array<{ id: string }>;
+      units = linked.map(r => r.id);
+      if (!units.length) return [];
+    } else {
+      units = user.role === 'PC' && ownUnit
+        ? [ownUnit]
+        : [ownUnit, user.kebeleId, user.woredaId, user.zoneId, user.regionId].filter(Boolean) as string[];
+    }
     if (!units.length) throw Errors.badRequest('Your account is not attached to an administrative unit');
     const where: any = { unitId: In(units) };
-    if (user.role === 'PC') where.level = 'PC';
+    if (user.role === 'PC' || user.role === 'UNION') where.level = 'PC';
     if (season) where.season = season;
     const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
     return rows.map(a => {
@@ -436,6 +446,55 @@ export class QuotaService {
         contactInfo: 'Woreda Agriculture Office / EFMIS Helpline (*804#)'
       };
     });
+  }
+
+  async unionStoreStock(user: AuthUser) {
+    const ownUnit = (user as any).adminUnitId as string | undefined;
+    if (!ownUnit) return null;
+    const rows = (await this.ds.query(
+      `SELECT w.id, w.code, w.name, COALESCE(w.capacity_mt, 0)::float8 AS capacity_mt,
+              p.sku, p.name AS product_name,
+              COALESCE(ib.on_hand_quantity, 0)::float8 AS on_hand_mt,
+              COALESCE(ib.reserved_quantity, 0)::float8 AS reserved_mt
+       FROM warehouses w
+       LEFT JOIN inventory_balances ib ON ib.warehouse_id = w.id
+       LEFT JOIN products p ON p.id = ib.product_id
+       WHERE w.admin_unit_id = $1 AND w.kind = 'UNION_STORE'
+       ORDER BY w.sort ASC, p.sku ASC`,
+      [ownUnit]
+    )) as Array<{
+      id: string;
+      code: string;
+      name: string;
+      capacity_mt: number;
+      sku: string | null;
+      product_name: string | null;
+      on_hand_mt: number;
+      reserved_mt: number;
+    }>;
+    if (!rows.length) return null;
+    const first = rows[0];
+    const byProduct = rows
+      .filter(r => r.sku)
+      .map(r => ({
+        sku: r.sku as string,
+        name: r.product_name ?? (r.sku as string),
+        onHandMt: Number(r.on_hand_mt) || 0,
+        reservedMt: Number(r.reserved_mt) || 0,
+        availableMt: Math.max(0, (Number(r.on_hand_mt) || 0) - (Number(r.reserved_mt) || 0))
+      }));
+    const onHandMt = byProduct.reduce((s, p) => s + p.onHandMt, 0);
+    const reservedMt = byProduct.reduce((s, p) => s + p.reservedMt, 0);
+    return {
+      warehouseId: first.id,
+      warehouseCode: first.code,
+      warehouseName: first.name,
+      capacityMt: Number(first.capacity_mt) || 0,
+      onHandMt,
+      reservedMt,
+      availableMt: Math.max(0, onHandMt - reservedMt),
+      byProduct
+    };
   }
 
   async listAmendments(user: AuthUser, status?: string) {

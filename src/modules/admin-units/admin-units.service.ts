@@ -94,6 +94,13 @@ export class AdminUnitsService {
       const parent = u.id === root.id ? undefined : nodes.get(u.parentId!);
       (parent ? parent.children : roots).push(node);
     }
+    if (root.type === 'UNION' && nodes.has(root.id)) {
+      const linked = await this.repo.find({ where: { type: 'PC', unionId: root.id, active: true }, order: { sort: 'ASC', name: 'ASC' } });
+      const rootNode = nodes.get(root.id)!;
+      for (const pc of linked) {
+        if (!nodes.has(pc.id)) rootNode.children.push({ ...this.toDto(pc), children: [] });
+      }
+    }
     return roots;
   }
 
@@ -131,6 +138,6 @@ export class AdminUnitsService {
   }
 
   toDto(u: AdminUnit): AdminUnitDto {
-    return { id: u.id, type: u.type, code: u.code, name: u.name, nameAm: u.nameAm, nameOm: u.nameOm, parentId: u.parentId, path: u.path, active: u.active };
+    return { id: u.id, type: u.type, code: u.code, name: u.name, nameAm: u.nameAm, nameOm: u.nameOm, parentId: u.parentId, unionId: u.unionId ?? null, path: u.path, active: u.active };
   }
 }

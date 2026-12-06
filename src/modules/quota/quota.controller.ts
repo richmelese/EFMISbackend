@@ -280,7 +280,7 @@ export class QuotaController {
   }
 
   @Get('allocations')
-  @RequirePermissions('quota:read')
+  @RequirePermissions('quota:read', 'shipments:manage')
   @ApiOperation({ summary: 'Allocation lines (filters: level, parentId, regionId, status; lang=en|am)' })
   async allocations(
     @CurrentUser() user: AuthUser, @Req() req: Request, @Res({ passthrough: true }) res: Response,
@@ -305,6 +305,13 @@ export class QuotaController {
   @ApiOperation({ summary: "Read-only view of the user's own unit allocation (REQ-1.4-008)" })
   myAllocation(@CurrentUser() user: AuthUser, @Query('lang') lang?: string, @Query('season') season?: string) {
     return this.quota.myAllocation(user, lang, season);
+  }
+
+  @Get('union-store-stock')
+  @RequirePermissions('quota:read')
+  @ApiOperation({ summary: 'Physical stock held at the Union Store warehouse for the signed-in Union' })
+  unionStoreStock(@CurrentUser() user: AuthUser) {
+    return this.quota.unionStoreStock(user);
   }
 
   @Get('pc/warehouse')

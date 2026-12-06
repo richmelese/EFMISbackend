@@ -54,6 +54,10 @@ export class AdminUnit {
   @Column({ type: "varchar", length: 40, nullable: true })
   parentId: string | null;
 
+  @Index("IDX_admin_units_union_id")
+  @Column({ type: "varchar", length: 40, nullable: true })
+  unionId: string | null;
+
   @ManyToOne(() => AdminUnit, { onDelete: "RESTRICT" })
   @JoinColumn({ name: "parent_id" })
   parent?: AdminUnit;

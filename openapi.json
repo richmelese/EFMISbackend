@@ -9681,6 +9681,33 @@
         ]
       }
     },
+    "/api/quota/union-store-stock": {
+      "get": {
+        "operationId": "QuotaController_unionStoreStock",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Physical stock held at the Union Store warehouse for the signed-in Union",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
     "/api/quota/pc/warehouse": {
       "get": {
         "operationId": "QuotaController_pcWarehouse",
@@ -15658,6 +15685,33 @@
         ]
       }
     },
+    "/api/v1/shipments/quota-commitments": {
+      "get": {
+        "operationId": "ShipmentsController_quotaCommitments_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Committed/shipped MT per quota allocation and fertilizer type (excludes CANCELLED/ABORTED)",
+        "tags": [
+          "Logistics · Shipments"
+        ]
+      }
+    },
     "/api/v1/shipments/{id}": {
       "get": {
         "operationId": "ShipmentsController_detail_v1",
@@ -18755,6 +18809,10 @@
             "type": "string",
             "nullable": true
           },
+          "unionId": {
+            "type": "string",
+            "nullable": true
+          },
           "path": {
             "type": "string",
             "example": "ET.REG_OROMIA.ZONE_OR_ESHEWA.WOR_OR_ADAMA"
@@ -18888,6 +18946,18 @@
             "minimum": 0,
             "maximum": 100000,
             "default": 0
+          },
+          "unionId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Serving Union id (for PC units)"
+          },
+          "linkedPcIds": {
+            "description": "PC unit ids linked to this Union (for UNION units)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -18934,6 +19004,10 @@
             "nullable": true
           },
           "parentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "unionId": {
             "type": "string",
             "nullable": true
           },
@@ -19075,6 +19149,10 @@
             "type": "string",
             "nullable": true
           },
+          "unionId": {
+            "type": "string",
+            "nullable": true
+          },
           "path": {
             "type": "string",
             "example": "ET.REG_OROMIA.ZONE_OR_ESHEWA.WOR_OR_ADAMA"
@@ -19136,6 +19214,19 @@
             "type": "number",
             "minimum": 0,
             "maximum": 100000
+          },
+          "unionId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40,
+            "description": "Serving Union id (for PC units); send null to clear"
+          },
+          "linkedPcIds": {
+            "description": "PC unit ids linked to this Union (for UNION units)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

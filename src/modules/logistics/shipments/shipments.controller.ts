@@ -31,6 +31,13 @@ export class ShipmentsController {
     return this.shipments.create(user, dto, ctx);
   }
 
+  @Get('quota-commitments')
+  @RequirePermissions('shipments:read')
+  @ApiOperation({ summary: 'Committed/shipped MT per quota allocation and fertilizer type (excludes CANCELLED/ABORTED)' })
+  quotaCommitments() {
+    return this.shipments.quotaCommitments();
+  }
+
   @Get(':id')
   @RequirePermissions('shipments:read')
   @ApiOperation({ summary: 'Shipment detail with trips, deliveries and timeline' })
