@@ -10,6 +10,7 @@ import { Errors } from '../../../common/utils/errors';
 import { sha256 } from '../../../common/utils/helpers';
 import { AlertsService } from '../../alerts/alerts.service';
 import { AuditService } from '../../audit/audit.service';
+import { OutboxService } from '../../outbox/outbox.service';
 import { StorageService } from '../../storage/storage.service';
 import { objectKey, retentionUntil, StoredObject } from '../../storage/storage.types';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -32,7 +33,8 @@ export class DeliveriesService {
     private readonly realtime: RealtimeService,
     private readonly shipments: ShipmentsService,
     private readonly inventory: InventoryService,
-    private readonly storage: StorageService
+    private readonly storage: StorageService,
+    private readonly outbox: OutboxService
   ) {}
 
   private assertDestinationOperator(user: AuthUser, s: Shipment) {
@@ -186,6 +188,23 @@ export class DeliveriesService {
             );
           }
         }
+
+        await this.outbox.enqueue({
+          channel: 'PUSH',
+          dedupeKey: `delivery-confirmed:${d.id}`,
+          payload: {
+            event: 'DELIVERY_CONFIRMED',
+            deliveryId: d.id,
+            shipmentId: s.id,
+            shipmentNumber: s.shipmentNumber,
+            destinationWarehouseId: s.destinationWarehouseId,
+            quotaAllocationId: s.quotaAllocationId ?? null,
+            receivedQuantity: received,
+            cumulativeQuantity: cumulative,
+            condition: dto.condition,
+            final: isFinal
+          }
+        }, m);
 
         return d;
       });

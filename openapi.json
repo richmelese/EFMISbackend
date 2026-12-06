@@ -11372,6 +11372,33 @@
         "tags": [
           "Logistics · Fleet"
         ]
+      },
+      "delete": {
+        "operationId": "VehicleTypesController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a vehicle type (409 while trucks use it — make it inactive instead)",
+        "tags": [
+          "Logistics · Fleet"
+        ]
       }
     },
     "/api/v1/trucks": {
@@ -11654,6 +11681,33 @@
           }
         ],
         "summary": "Update truck master data (audited old/new)",
+        "tags": [
+          "Logistics · Fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "TrucksController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a truck that has never been on a trip (409 otherwise — make it inactive instead)",
         "tags": [
           "Logistics · Fleet"
         ]
@@ -17097,6 +17151,261 @@
         ]
       }
     },
+    "/api/v1/logistics/staff": {
+      "get": {
+        "operationId": "LogisticsStaffController_list_v1",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Search name, email, phone",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "active",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List logistics staff accounts (DISPATCHER, FLEET_MANAGER, WAREHOUSE_OPERATOR, DRIVER) with warehouse / linked driver",
+        "tags": [
+          "Logistics · Staff"
+        ]
+      },
+      "post": {
+        "operationId": "LogisticsStaffController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStaffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a logistics staff account (403 for any other role). Temporary password returned once unless given.",
+        "tags": [
+          "Logistics · Staff"
+        ]
+      }
+    },
+    "/api/v1/logistics/staff/{id}": {
+      "patch": {
+        "operationId": "LogisticsStaffController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a logistics staff account (checks both the current and the requested role)",
+        "tags": [
+          "Logistics · Staff"
+        ]
+      }
+    },
+    "/api/v1/logistics/staff/{id}/deactivate": {
+      "post": {
+        "operationId": "LogisticsStaffController_deactivate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deactivate (reason required); signs the user out everywhere",
+        "tags": [
+          "Logistics · Staff"
+        ]
+      }
+    },
+    "/api/v1/logistics/staff/{id}/reactivate": {
+      "post": {
+        "operationId": "LogisticsStaffController_reactivate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reactivate a deactivated staff account",
+        "tags": [
+          "Logistics · Staff"
+        ]
+      }
+    },
+    "/api/v1/logistics/staff/{id}/reset-password": {
+      "post": {
+        "operationId": "LogisticsStaffController_resetPassword_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Issue a temporary password (must change at next sign-in)",
+        "tags": [
+          "Logistics · Staff"
+        ]
+      }
+    },
     "/api/v1/agronomy/crops": {
       "get": {
         "operationId": "AgronomyController_crops_v1",
@@ -17921,8 +18230,9 @@
         "properties": {
           "reason": {
             "type": "string",
+            "minLength": 3,
             "maxLength": 1000,
-            "example": "Road closed by flooding"
+            "example": "Left the organisation"
           }
         },
         "required": [
@@ -28749,6 +29059,98 @@
         "required": [
           "resolution"
         ]
+      },
+      "CreateStaffDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 160
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 160,
+            "format": "email"
+          },
+          "phone": {
+            "type": "string",
+            "example": "0911223344"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "DISPATCHER",
+              "FLEET_MANAGER",
+              "WAREHOUSE_OPERATOR",
+              "DRIVER"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "description": "Omit to generate a temporary password (returned once)"
+          },
+          "pin": {
+            "type": "string",
+            "pattern": "^\\d{4,8}$",
+            "description": "E-signature PIN (4-8 digits)"
+          },
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required for WAREHOUSE_OPERATOR"
+          },
+          "driverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "DRIVER: link this login to an existing driver profile"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "role"
+        ]
+      },
+      "UpdateStaffDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 160
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 160,
+            "format": "email"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "warehouseId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "driverId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "DRIVER: link (uuid) or unlink (null) a driver profile"
+          }
+        }
       },
       "CropBody": {
         "type": "object",
