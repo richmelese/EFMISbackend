@@ -12607,6 +12607,74 @@
         ]
       }
     },
+    "/api/v1/warehouses/{id}/member-pcs": {
+      "get": {
+        "operationId": "WarehousesController_memberPcs_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member PC quotas linked to a Union Store warehouse",
+        "tags": [
+          "Logistics · Warehouses & inventory"
+        ]
+      }
+    },
+    "/api/v1/warehouses/{id}/issue-to-pc": {
+      "post": {
+        "operationId": "WarehousesController_issueToPc_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueToPcDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Issue stock from a Union Store warehouse to a member PC quota (deducts stock + updates PC receivedMt)",
+        "tags": [
+          "Logistics · Warehouses & inventory"
+        ]
+      }
+    },
     "/api/v1/products": {
       "get": {
         "operationId": "ProductsController_list_v1",
@@ -27508,6 +27576,43 @@
             "description": "Reason recorded in the audit trail"
           }
         }
+      },
+      "IssueToPcDto": {
+        "type": "object",
+        "properties": {
+          "allocationId": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80,
+            "description": "Target PC QuotaAllocation id"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Quantity to issue to the PC (MT, > 0)"
+          },
+          "lotNumber": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._/-]+$",
+            "description": "Optional specific lot number (FEFO when omitted)"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Handover / waybill / receiver notes"
+          }
+        },
+        "required": [
+          "allocationId",
+          "productId",
+          "quantity"
+        ]
       },
       "CreateProductDto": {
         "type": "object",

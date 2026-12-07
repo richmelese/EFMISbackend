@@ -11,9 +11,10 @@ import { applySearch } from '../../../common/utils/query-filters';
 import { AuditService } from '../../audit/audit.service';
 import { Paged, pageParams } from '../logistics.constants';
 import {
-  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, ProductQueryDto, UpdateWarehouseDto,
+  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, IssueToPcDto, ProductQueryDto, UpdateWarehouseDto,
   LotQcDto, LotQueryDto, WarehouseQueryDto
 } from './dto/warehouses.dto';
+import { QuotaAllocation } from '../../quota/entities/quota.entities';
 import { InventoryBalance, InventoryLot, InventoryTransaction, Product, Warehouse } from './entities/warehouse.entities';
 import { InventoryService } from './inventory.service';
 
@@ -358,5 +359,109 @@ export class WarehousesService {
     });
     const items = await this.txPage(rows);
     return dto.type === 'TRANSFER' || items.length > 1 ? { items } : items[0];
+  }
+
+  async memberPcs(user: AuthUser, warehouseId: string) {
+    this.assertWarehouseAccess(user, warehouseId);
+    const wh = await this.warehouses.findOneBy({ id: warehouseId });
+    if (!wh) throw Errors.notFound('Warehouse');
+    if (wh.kind !== 'UNION_STORE' || !wh.adminUnitId) return [];
+    const rows = (await this.ds.query(
+      `SELECT a.id AS "allocationId", a.unit_id AS "pcId", a.recipient_name AS "pcName",
+              a.season, COALESCE(a.npsb_mt, 0)::float8 AS "npsbMt",
+              COALESCE(a.urea_mt, 0)::float8 AS "ureaMt",
+              COALESCE(a.other_mt, 0)::float8 AS "otherMt",
+              COALESCE(a.received_mt, 0)::float8 AS "receivedMt",
+              a.status
+       FROM admin_units u
+       JOIN quota_allocations a ON a.unit_id = u.id AND a.level = 'PC'
+       WHERE u.type = 'PC' AND u.union_id = $1 AND u.active = true
+       ORDER BY a.season DESC, u.sort ASC, u.name ASC`,
+      [wh.adminUnitId]
+    )) as Array<{
+      allocationId: string;
+      pcId: string;
+      pcName: string;
+      season: string;
+      npsbMt: number;
+      ureaMt: number;
+      otherMt: number;
+      receivedMt: number;
+      status: string;
+    }>;
+    return rows.map(r => {
+      const totalMt = round(r.npsbMt + r.ureaMt + r.otherMt, 3);
+      return { ...r, totalMt, remainingMt: round(Math.max(0, totalMt - r.receivedMt), 3) };
+    });
+  }
+
+  async issueToPc(user: AuthUser, warehouseId: string, dto: IssueToPcDto, ctx: RequestContext) {
+    this.assertWarehouseAccess(user, warehouseId);
+    const wh = await this.warehouses.findOneBy({ id: warehouseId });
+    if (!wh) throw Errors.notFound('Warehouse');
+    if (wh.kind !== 'UNION_STORE' || !wh.adminUnitId) {
+      throw Errors.unprocessable('Only Union Store warehouses can issue stock directly to member PCs');
+    }
+    return this.ds.transaction(async m => {
+      const product = await m.getRepository(Product).findOneBy({ id: dto.productId });
+      if (!product) throw Errors.notFound('Product');
+      const qaRepo = m.getRepository(QuotaAllocation);
+      const qa = await qaRepo.findOne({ where: { id: dto.allocationId }, lock: { mode: 'pessimistic_write' } });
+      if (!qa || qa.level !== 'PC') throw Errors.notFound('PC quota allocation');
+      const link = (await m.query(
+        `SELECT 1 FROM admin_units WHERE id = $1 AND type = 'PC' AND union_id = $2 AND active = true`,
+        [qa.unitId, wh.adminUnitId]
+      )) as Array<unknown>;
+      if (!link.length) {
+        throw Errors.unprocessable(`${qa.recipientName} is not a member PC of ${wh.name}`);
+      }
+      const qaTotal = round((qa.npsbMt || 0) + (qa.ureaMt || 0) + (qa.otherMt || 0), 3);
+      const already = round(qa.receivedMt || 0, 3);
+      const remaining = round(Math.max(0, qaTotal - already), 3);
+      if (dto.quantity > remaining + 0.001) {
+        throw Errors.unprocessable(
+          `Cannot issue ${dto.quantity} MT to ${qa.recipientName}: only ${remaining} MT remaining of ${qaTotal} MT quota`,
+          { remainingMt: remaining, totalMt: qaTotal }
+        );
+      }
+      const noteText = `Issued to ${qa.recipientName} (${qa.id})${dto.notes?.trim() ? ` · ${dto.notes.trim()}` : ''}`;
+      const moved = await this.inventory.withdraw(
+        wh.id,
+        product.id,
+        dto.quantity,
+        'DISPATCH',
+        { type: 'PC_ISSUE', id: qa.id },
+        user.name,
+        { lotNumber: dto.lotNumber ?? null },
+        m,
+        noteText
+      );
+      const qaReceived = round(already + dto.quantity, 3);
+      const qaStatus = qaReceived >= qaTotal - 0.001 ? 'Delivered' : qaReceived > 0 ? 'Partially Delivered' : qa.status;
+      const qaRecon = Math.abs(qaReceived - qaTotal) < 0.01 ? 'Reconciled' : 'Pending';
+      await qaRepo.update(
+        { id: qa.id },
+        { receivedMt: qaReceived, status: qaStatus, reconciliationStatus: qaRecon, logisticsRef: `ISSUE-${wh.code}` }
+      );
+      await this.audit.record(
+        user,
+        'STOCK_ISSUED_TO_PC',
+        qa.id,
+        { warehouseId: wh.id, warehouseCode: wh.code, productSku: product.sku, quantity: dto.quantity, receivedMt: qaReceived, status: qaStatus },
+        ctx,
+        m
+      );
+      return {
+        warehouseId: wh.id,
+        allocationId: qa.id,
+        pcName: qa.recipientName,
+        productSku: product.sku,
+        quantity: dto.quantity,
+        receivedMt: qaReceived,
+        remainingMt: round(Math.max(0, qaTotal - qaReceived), 3),
+        status: qaStatus,
+        lots: moved
+      };
+    });
   }
 }

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../../common/decorators';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import {
-  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, ProductQueryDto, UpdateWarehouseDto,
+  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, IssueToPcDto, ProductQueryDto, UpdateWarehouseDto,
   LotQcDto, LotQueryDto, WarehouseQueryDto
 } from './dto/warehouses.dto';
 import { WarehousesService } from './warehouses.service';
@@ -61,6 +61,25 @@ export class WarehousesController {
   @ApiOperation({ summary: 'Loading discrepancy, damage and adjustment history of a warehouse' })
   discrepancies(@Param('id', ParseUUIDPipe) id: string, @Query() q: DiscrepancyQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.discrepancies(user, id, q);
+  }
+
+  @Get(':id/member-pcs')
+  @RequirePermissions('warehouses:read', 'inventory:transact')
+  @ApiOperation({ summary: 'Member PC quotas linked to a Union Store warehouse' })
+  memberPcs(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.svc.memberPcs(user, id);
+  }
+
+  @Post(':id/issue-to-pc')
+  @RequirePermissions('inventory:transact')
+  @ApiOperation({ summary: 'Issue stock from a Union Store warehouse to a member PC quota (deducts stock + updates PC receivedMt)' })
+  issueToPc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: IssueToPcDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
+  ) {
+    return this.svc.issueToPc(user, id, dto, ctx);
   }
 }
 

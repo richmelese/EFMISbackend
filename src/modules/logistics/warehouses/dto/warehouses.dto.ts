@@ -92,6 +92,20 @@ export class CreateInventoryTransactionDto {
   @IsOptional() @IsIn(['PASSED', 'PENDING']) qcStatus?: 'PASSED' | 'PENDING';
 }
 
+export class IssueToPcDto {
+  @ApiProperty({ description: 'Target PC QuotaAllocation id' })
+  @IsString() @Length(2, 80) allocationId: string;
+  @ApiProperty() @IsUUID() productId: string;
+  @ApiProperty({ description: 'Quantity to issue to the PC (MT, > 0)' })
+  @IsNumber() @IsPositive() quantity: number;
+  @ApiPropertyOptional({ description: 'Optional specific lot number (FEFO when omitted)' })
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(64)
+  @Matches(/^[A-Za-z0-9._/-]+$/, { message: 'lotNumber may contain letters, digits and . _ / -' })
+  lotNumber?: string;
+  @ApiPropertyOptional({ description: 'Handover / waybill / receiver notes' })
+  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}
+
 export class LotQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() productId?: string;
   @ApiPropertyOptional({ description: 'PASSED, PENDING, HELD, REJECTED (comma-separated)' }) @IsOptional() @IsString() qcStatus?: string;
