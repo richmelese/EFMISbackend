@@ -330,9 +330,20 @@ export class QuotaController {
 
   @Put('allocations/:id/farmers')
   @RequirePermissions('quota:farmer-allocate')
-  @ApiOperation({ summary: 'Save the farmer split of a PC allocation; what is left becomes PC carry-over' })
+  @ApiOperation({ summary: 'Save the farmer split of a PC allocation' })
   saveFarmerAllocations(@Param('id') id: string, @Body() dto: SaveFarmerAllocationsDto, @CurrentUser() user: AuthUser) {
     return this.farmerAlloc.save(user, id, dto.items);
+  }
+
+  @Post('allocations/:id/farmers/:farmerId/handover')
+  @RequirePermissions('quota:farmer-allocate')
+  @ApiOperation({ summary: 'Confirm physical handover of a farmer allocation from PC store stock' })
+  handoverToFarmer(
+    @Param('id') id: string,
+    @Param('farmerId') farmerId: string,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.farmerAlloc.handover(user, id, farmerId);
   }
 
   @Get('allocations/:id')

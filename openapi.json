@@ -9788,7 +9788,44 @@
             "bearer": []
           }
         ],
-        "summary": "Save the farmer split of a PC allocation; what is left becomes PC carry-over",
+        "summary": "Save the farmer split of a PC allocation",
+        "tags": [
+          "Quota Allocation (REQ-1.4)"
+        ]
+      }
+    },
+    "/api/quota/allocations/{id}/farmers/{farmerId}/handover": {
+      "post": {
+        "operationId": "QuotaController_handoverToFarmer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "farmerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm physical handover of a farmer allocation from PC store stock",
         "tags": [
           "Quota Allocation (REQ-1.4)"
         ]

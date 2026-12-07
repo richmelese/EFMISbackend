@@ -93,6 +93,8 @@ export class FarmerAllocation {
   @Column({ type: 'boolean', default: false }) adjusted: boolean;
   @Column({ type: 'text', nullable: true }) reason: string | null;
   @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) handedOverAt: Date | null;
+  @Column({ type: 'varchar', length: 160, nullable: true }) handedOverBy: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }

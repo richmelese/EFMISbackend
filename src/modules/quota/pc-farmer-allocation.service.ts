@@ -111,9 +111,13 @@ export class PcFarmerAllocationService {
         season: a.season,
         status: a.status,
         approvalStatus: a.approvalStatus,
+        receivedMt: Number(a.receivedMt || 0),
+        receivedQtl: Number(a.receivedMt || 0) * MT_TO_QTL,
         supplyQtl: supply,
         farmersAllocatedAt: a.farmersAllocatedAt,
-        carryOverMt: { npsb: a.carryOverNpsbMt, urea: a.carryOverUreaMt, other: a.carryOverOtherMt }
+        carryOverMt: Number(a.receivedMt || 0) > 0
+          ? { npsb: a.carryOverNpsbMt, urea: a.carryOverUreaMt, other: a.carryOverOtherMt }
+          : { npsb: 0, urea: 0, other: 0 }
       },
       farmerCount: members.length,
       rows: members.map((m, i) => {
@@ -126,12 +130,19 @@ export class PcFarmerAllocationService {
           proposed: shares[i],
           current: s ? { npsb: s.npsbQtl, urea: s.ureaQtl, other: s.otherQtl } : null,
           adjusted: s?.adjusted ?? false,
-          reason: s?.reason ?? null
+          reason: s?.reason ?? null,
+          handedOverAt: s?.handedOverAt ?? null,
+          handedOverBy: s?.handedOverBy ?? null
         };
       }),
       totals: {
         approved: Object.fromEntries(KINDS.map((k) => [k, members.reduce((s, m) => s + m.approved[k], 0)])),
-        proposedCarryOverQtl: carryOver,
+        handedOverQtl: {
+          npsb: [...saved.values()].filter((s) => s.handedOverAt).reduce((sum, s) => sum + s.npsbQtl, 0),
+          urea: [...saved.values()].filter((s) => s.handedOverAt).reduce((sum, s) => sum + s.ureaQtl, 0),
+          other: [...saved.values()].filter((s) => s.handedOverAt).reduce((sum, s) => sum + s.otherQtl, 0)
+        },
+        proposedCarryOverQtl: Number(a.receivedMt || 0) > 0 ? carryOver : zero(),
         saved: done
       }
     };
@@ -167,31 +178,89 @@ export class PcFarmerAllocationService {
     }
     if (errors.length) throw Errors.unprocessable('Farmer allocation validation failed', errors);
 
-    const carry = Object.fromEntries(KINDS.map((k) => [k, Math.max(0, supplyCents(supply[k]) - cents(totals[k])) / 100 / MT_TO_QTL])) as Amounts;
+    const hasPhysical = Number(a.receivedMt || 0) > 0;
+    const carry = hasPhysical
+      ? (Object.fromEntries(KINDS.map((k) => [k, Math.max(0, supplyCents(supply[k]) - cents(totals[k])) / 100 / MT_TO_QTL])) as Amounts)
+      : zero();
     await this.ds.transaction(async (m) => {
+      const existing = await m.getRepository(FarmerAllocation).findBy({ allocationId });
+      const prevByFarmer = new Map(existing.map((e) => [e.farmerId, e]));
       await m.getRepository(FarmerAllocation).delete({ allocationId });
       if (rows.length) {
         await m.getRepository(FarmerAllocation).insert(
-          rows.map((r) => ({
-            id: `${allocationId}:${r.m.id}`.slice(0, 80),
-            allocationId,
-            farmerId: r.m.id,
-            season: a.season,
-            approvedNpsbQtl: r.m.approved.npsb,
-            approvedUreaQtl: r.m.approved.urea,
-            approvedOtherQtl: r.m.approved.other,
-            npsbQtl: r.give.npsb,
-            ureaQtl: r.give.urea,
-            otherQtl: r.give.other,
-            adjusted: r.adjusted,
-            reason: r.reason,
-            createdBy: user.name ?? user.id
-          }))
+          rows.map((r) => {
+            const prev = prevByFarmer.get(r.m.id);
+            return {
+              id: `${allocationId}:${r.m.id}`.slice(0, 80),
+              allocationId,
+              farmerId: r.m.id,
+              season: a.season,
+              approvedNpsbQtl: r.m.approved.npsb,
+              approvedUreaQtl: r.m.approved.urea,
+              approvedOtherQtl: r.m.approved.other,
+              npsbQtl: r.give.npsb,
+              ureaQtl: r.give.urea,
+              otherQtl: r.give.other,
+              adjusted: r.adjusted,
+              reason: r.reason,
+              createdBy: user.name ?? user.id,
+              handedOverAt: prev?.handedOverAt ?? null,
+              handedOverBy: prev?.handedOverBy ?? null
+            };
+          })
         );
       }
       await m.getRepository(QuotaAllocation).update(
         { id: allocationId },
         { carryOverNpsbMt: carry.npsb, carryOverUreaMt: carry.urea, carryOverOtherMt: carry.other, farmersAllocatedAt: new Date(), farmersAllocatedBy: user.name ?? user.id }
+      );
+    });
+    return this.proposal(user, allocationId);
+  }
+
+  /** Confirm physical handover of a farmer's allocated fertilizer from PC store stock. */
+  async handover(user: AuthUser, allocationId: string, farmerId: string) {
+    const a = await this.pcAllocation(user, allocationId);
+    const receivedMt = Number(a.receivedMt || 0);
+    if (receivedMt <= 0) {
+      throw Errors.unprocessable('No physical fertilizer has been received by this cooperative yet. The Union Storekeeper must issue stock to your PC first.');
+    }
+    await this.ds.transaction(async (m) => {
+      const faRepo = m.getRepository(FarmerAllocation);
+      const all = await faRepo.findBy({ allocationId });
+      const target = all.find((r) => r.farmerId === farmerId);
+      if (!target) {
+        throw Errors.unprocessable('Save farmer allocations first before confirming physical handover.');
+      }
+      if (target.handedOverAt) return;
+
+      const rowMt = (target.npsbQtl + target.ureaQtl + target.otherQtl) / MT_TO_QTL;
+      if (rowMt <= 0) {
+        throw Errors.unprocessable('This farmer has 0 Qtl allocated.');
+      }
+      const alreadyHandedMt = all
+        .filter((r) => r.handedOverAt)
+        .reduce((s, r) => s + (r.npsbQtl + r.ureaQtl + r.otherQtl) / MT_TO_QTL, 0);
+      if (alreadyHandedMt + rowMt > receivedMt + 0.001) {
+        const leftMt = Math.max(0, receivedMt - alreadyHandedMt);
+        throw Errors.unprocessable(
+          `Cannot hand over ${rowMt.toFixed(2)} MT: only ${leftMt.toFixed(2)} MT of physical stock remaining in your PC store (${receivedMt.toFixed(2)} MT received).`
+        );
+      }
+      const now = new Date();
+      const actor = user.name ?? user.id;
+      await faRepo.update({ id: target.id }, { handedOverAt: now, handedOverBy: actor });
+
+      const handedNpsbMt = (all.filter((r) => r.handedOverAt || r.id === target.id).reduce((s, r) => s + r.npsbQtl, 0)) / MT_TO_QTL;
+      const handedUreaMt = (all.filter((r) => r.handedOverAt || r.id === target.id).reduce((s, r) => s + r.ureaQtl, 0)) / MT_TO_QTL;
+      const handedOtherMt = (all.filter((r) => r.handedOverAt || r.id === target.id).reduce((s, r) => s + r.otherQtl, 0)) / MT_TO_QTL;
+      await m.getRepository(QuotaAllocation).update(
+        { id: allocationId },
+        {
+          carryOverNpsbMt: Math.max(0, Number(a.npsbMt || 0) - handedNpsbMt),
+          carryOverUreaMt: Math.max(0, Number(a.ureaMt || 0) - handedUreaMt),
+          carryOverOtherMt: Math.max(0, Number(a.otherMt || 0) - handedOtherMt)
+        }
       );
     });
     return this.proposal(user, allocationId);
@@ -209,8 +278,11 @@ export class PcFarmerAllocationService {
       where += ` AND a.unit_id IN (SELECT id FROM admin_units WHERE path <@ (SELECT path FROM admin_units WHERE id = $1))`;
     }
     const rows = (await this.ds.query(
-      `SELECT a.id, a.unit_id, a.recipient_name, a.season, a.npsb_mt, a.urea_mt, a.other_mt, a.received_mt, a.approval_status,
+      `SELECT a.id, a.unit_id, a.recipient_name, a.season, a.npsb_mt, a.urea_mt, a.other_mt, COALESCE(a.received_mt, 0)::float AS received_mt, a.approval_status,
               a.carry_over_npsb_mt, a.carry_over_urea_mt, a.carry_over_other_mt, a.farmers_allocated_at,
+              COALESCE(SUM(CASE WHEN fa.handed_over_at IS NOT NULL THEN fa.npsb_qtl ELSE 0 END), 0)::float AS ho_npsb,
+              COALESCE(SUM(CASE WHEN fa.handed_over_at IS NOT NULL THEN fa.urea_qtl ELSE 0 END), 0)::float AS ho_urea,
+              COALESCE(SUM(CASE WHEN fa.handed_over_at IS NOT NULL THEN fa.other_qtl ELSE 0 END), 0)::float AS ho_other,
               COALESCE(SUM(fa.npsb_qtl), 0)::float AS fa_npsb, COALESCE(SUM(fa.urea_qtl), 0)::float AS fa_urea,
               COALESCE(SUM(fa.other_qtl), 0)::float AS fa_other, COUNT(fa.id)::int AS farmer_count
          FROM quota_allocations a
@@ -221,18 +293,27 @@ export class PcFarmerAllocationService {
       params
     )) as Array<Record<string, any>>;
 
-    const entries = rows.map((r) => ({
-      allocationId: r.id,
-      pcId: r.unit_id,
-      pcName: r.recipient_name,
-      season: r.season,
-      approvalStatus: r.approval_status,
-      allocatedMt: { npsb: r.npsb_mt, urea: r.urea_mt, other: r.other_mt },
-      givenToFarmersMt: { npsb: r.fa_npsb / MT_TO_QTL, urea: r.fa_urea / MT_TO_QTL, other: r.fa_other / MT_TO_QTL },
-      carryOverMt: { npsb: r.carry_over_npsb_mt, urea: r.carry_over_urea_mt, other: r.carry_over_other_mt },
-      farmerCount: r.farmer_count,
-      farmersAllocatedAt: r.farmers_allocated_at
-    }));
+    const entries = rows.map((r) => {
+      const receivedMt = Number(r.received_mt || 0);
+      const handedOverMt = { npsb: r.ho_npsb / MT_TO_QTL, urea: r.ho_urea / MT_TO_QTL, other: r.ho_other / MT_TO_QTL };
+      const carryOverMt = receivedMt > 0
+        ? { npsb: r.carry_over_npsb_mt, urea: r.carry_over_urea_mt, other: r.carry_over_other_mt }
+        : zero();
+      return {
+        allocationId: r.id,
+        pcId: r.unit_id,
+        pcName: r.recipient_name,
+        season: r.season,
+        approvalStatus: r.approval_status,
+        receivedMt,
+        allocatedMt: { npsb: r.npsb_mt, urea: r.urea_mt, other: r.other_mt },
+        givenToFarmersMt: receivedMt > 0 ? handedOverMt : zero(),
+        plannedForFarmersMt: { npsb: r.fa_npsb / MT_TO_QTL, urea: r.fa_urea / MT_TO_QTL, other: r.fa_other / MT_TO_QTL },
+        carryOverMt,
+        farmerCount: r.farmer_count,
+        farmersAllocatedAt: r.farmers_allocated_at
+      };
+    });
     const carryTotal = entries.reduce(
       (s, e) => ({ npsb: s.npsb + e.carryOverMt.npsb, urea: s.urea + e.carryOverMt.urea, other: s.other + e.carryOverMt.other }),
       zero()
