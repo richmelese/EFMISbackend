@@ -6,7 +6,7 @@ import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import { Errors } from '../../../common/utils/errors';
 import { AuditService } from '../../audit/audit.service';
 import { FleetService } from '../fleet/fleet.service';
-import { ActivePositionsQuery, NormalizedPositionDto, SimulateDto } from './dto/tracking.dto';
+import { ActivePositionsQuery, NormalizedPositionDto, SimulateDto, SimulateOnlineDto } from './dto/tracking.dto';
 import { TrackingService } from './tracking.service';
 import { IngestResult, NormalizedPosition } from './tracking.types';
 
@@ -48,6 +48,16 @@ export class TrackingController {
   async truck(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     await this.fleet.assertCanViewTruck(user, id);
     return this.tracking.truckTracking(id);
+  }
+
+  @Post('trucks/:id/simulate-online')
+  @HttpCode(200)
+  @RequirePermissions('tracking:simulate')
+  @ApiOperation({ summary: 'Dev/pilot: server-side "simulated online" heartbeat for a truck (on: ONLINE every minute at its last position; off: OFFLINE immediately)' })
+  async simulateOnline(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SimulateOnlineDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    const res = await this.tracking.setSimulatedOnline(id, dto.on);
+    await this.audit.record(user, dto.on ? 'GPS_SIMULATED_ONLINE' : 'GPS_SIMULATED_OFFLINE', id, { fleetCode: res.fleetCode, deviceId: res.deviceId }, ctx);
+    return res;
   }
 
   @Post('simulate')

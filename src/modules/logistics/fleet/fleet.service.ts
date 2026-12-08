@@ -91,7 +91,7 @@ export class FleetService {
   private deviceSummary(d: GpsDevice) {
     return {
       id: d.id, provider: d.provider, providerDeviceId: d.providerDeviceId, model: d.model, deviceStatus: d.deviceStatus,
-      connectivity: this.deviceConnectivity(d), lastSeenAt: iso(d.lastSeenAt)
+      connectivity: this.deviceConnectivity(d), lastSeenAt: iso(d.lastSeenAt), simulatedOnline: !!d.simulatedOnline
     };
   }
 
@@ -148,7 +148,7 @@ export class FleetService {
       model: d.model,
       simNumber: mask(d.simNumber),
       truckId: d.truckId,
-      truck: opts.truck ? { id: opts.truck.id, fleetCode: opts.truck.fleetCode, plateNumber: opts.truck.plateNumber } : null,
+      truck: opts.truck ? { id: opts.truck.id, fleetCode: opts.truck.fleetCode, plateNumber: opts.truck.plateNumber, hasPosition: opts.truck.lastLat != null && opts.truck.lastLng != null } : null,
       deviceStatus: d.deviceStatus,
       connectivity: d.deviceStatus === 'RETIRED' ? d.connectivity : this.deviceConnectivity(d),
       lastSeenAt: iso(d.lastSeenAt),

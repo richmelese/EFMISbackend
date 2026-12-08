@@ -101,7 +101,7 @@ export async function ensureWoredaUnions(q: Runner, passwordHash?: string, pinHa
       const email = `union.${slug(w.name)}@efmis.gov.et`;
       await q.query(
         `INSERT INTO users (id, full_name, email, password_hash, pin_hash, role, title, region_id, zone_id, woreda_id, admin_unit_id, active, must_change_password)
-         SELECT $1, $2, $3, $4, $5, 'UNION', $6, $7, $8, $9, $10, true, false
+         SELECT $1::varchar, $2, $3::varchar, $4, $5, 'UNION', $6, $7, $8, $9, $10, true, false
          WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = $1 OR email = $3)`,
         [userId, `${w.name} Cooperative Union Officer`, email, passwordHash, pinHash, `Coordinator, ${w.name} Cooperative Union`, w.region_id, w.zone_id, w.id, unionId]
       );

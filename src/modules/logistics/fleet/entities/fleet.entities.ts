@@ -49,6 +49,8 @@ export class GpsDevice {
   @Column({ type: 'varchar', length: 12, default: 'REGISTERED' }) deviceStatus: string;
   @Column({ type: 'varchar', length: 12, default: 'NEVER_SEEN' }) connectivity: string;
   @Column({ type: 'timestamptz', nullable: true }) lastSeenAt: Date | null;
+  /** Dev / pilot: the server sends a heartbeat position at the truck's last location (see TrackingService.simulatedHeartbeat). */
+  @Column({ type: 'boolean', default: false }) simulatedOnline: boolean;
   @Column({ type: 'timestamptz', nullable: true }) lastPositionRecordedAt: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;

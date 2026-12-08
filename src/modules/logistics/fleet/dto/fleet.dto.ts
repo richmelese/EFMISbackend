@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength
+  ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength,
+  ValidateNested
 } from 'class-validator';
 import { PageQueryDto, PageQueryDto1000 } from '../../../../common/dto/pagination.dto';
 
@@ -98,9 +99,20 @@ export class UpdateGpsDeviceDto {
   @ApiPropertyOptional() @IsOptional() @Matches(/^\+?\d{6,19}$/, { message: 'simNumber must be 6-19 digits' }) simNumber?: string;
 }
 
+export const INITIAL_POSITION_METHODS = ['BROWSER', 'WAREHOUSE', 'MAP'] as const;
+
+export class InitialPositionDto {
+  @ApiProperty() @IsNumber() @Min(-90) @Max(90) lat: number;
+  @ApiProperty() @IsNumber() @Min(-180) @Max(180) lng: number;
+  @ApiProperty({ enum: INITIAL_POSITION_METHODS, description: 'How the position was chosen' }) @IsIn(INITIAL_POSITION_METHODS) method: (typeof INITIAL_POSITION_METHODS)[number];
+  @ApiPropertyOptional({ description: 'e.g. the warehouse name' }) @IsOptional() @IsString() @MaxLength(160) label?: string;
+}
+
 export class AssignDeviceDto {
   @ApiProperty() @IsUUID() truckId: string;
   @ApiProperty() @IsString() @MinLength(3) @MaxLength(500) reason: string;
+  @ApiPropertyOptional({ type: InitialPositionDto, description: 'Manual starting position for a truck that has no position yet (does not mark the device as seen)' })
+  @IsOptional() @ValidateNested() @Type(() => InitialPositionDto) initialPosition?: InitialPositionDto;
 }
 
 export class UnassignDeviceDto {

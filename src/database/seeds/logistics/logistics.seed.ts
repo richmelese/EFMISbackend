@@ -54,7 +54,10 @@ export async function seedLogistics(m: EntityManager, storage: StorageService): 
 
   const wh: Record<string, Warehouse> = {};
   for (const [i, w] of WAREHOUSES.entries()) {
+    // Migration 1793800005000 already inserts some union stores (e.g. WH-ASELLA-UNION) on a fresh database: update those instead of inserting duplicates.
+    const existing = await m.getRepository(Warehouse).findOneBy({ code: w.code });
     wh[w.code] = await m.getRepository(Warehouse).save({
+      ...(existing ? { id: existing.id } : {}),
       code: w.code, name: w.name, kind: w.kind, address: w.address, latitude: w.lat, longitude: w.lng, capacityMt: w.capacity, regionId: w.regionId, adminUnitId: w.adminUnitId, status: 'ACTIVE', sort: i
     });
   }

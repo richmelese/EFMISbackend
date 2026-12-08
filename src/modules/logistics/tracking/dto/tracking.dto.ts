@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsDate, IsIn, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, ValidateNested
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsIn, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, ValidateNested
 } from 'class-validator';
 import { PageQueryDto1000 } from '../../../../common/dto/pagination.dto';
 
@@ -38,4 +38,8 @@ export class ActivePositionsQuery extends PageQueryDto1000 {
   @ApiPropertyOptional({ description: 'true → only trucks with an active trip' }) @IsOptional() @IsIn(['true', 'false']) onTrip?: string;
   @ApiPropertyOptional({ description: 'true | false — filter by stale position' }) @IsOptional() @IsIn(['true', 'false']) stale?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(60) q?: string;
+}
+
+export class SimulateOnlineDto {
+  @ApiProperty({ description: 'true = simulated ONLINE (server heartbeat), false = stop and mark OFFLINE' }) @IsBoolean() on: boolean;
 }

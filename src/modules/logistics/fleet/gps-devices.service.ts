@@ -4,6 +4,7 @@ import { DataSource, In, IsNull, MoreThanOrEqual, Not, Repository } from 'typeor
 import { can, Role } from '../../../common/constants/permissions';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import { Errors } from '../../../common/utils/errors';
+import { isValidCoordinate } from '../../../common/utils/geo';
 import { ACTIVE_TRIP_STATES, MOVING_TRIP_STATES } from '../../../common/utils/state-machine';
 import { applySearch } from '../../../common/utils/query-filters';
 import { AuditService } from '../../audit/audit.service';
@@ -152,7 +153,21 @@ export class GpsDevicesService {
         d.truckId = t.id;
         d.deviceStatus = 'ACTIVE';
         await m.getRepository(GpsDevice).save(d);
-        await this.audit.record(user, 'GPS_DEVICE_ASSIGNED', d.id, { old: { truckId: null }, new: { truckId: t.id, fleetCode: t.fleetCode }, reason: dto.reason }, ctx, m);
+        // Optional manual starting position — only for a truck that has never had one, so real GPS data is never overwritten.
+        // Stored as a MANUAL point without a deviceId: the device's lastSeenAt / connectivity stay untouched ("never seen").
+        let initialPosition: { lat: number; lng: number; method: string; label: string | null } | null = null;
+        const ip = dto.initialPosition;
+        if (ip && t.lastPositionAt == null && t.lastLat == null) {
+          if (!isValidCoordinate(ip.lat, ip.lng)) throw Errors.unprocessable('initialPosition must be a valid [lat, lng]');
+          await m.getRepository(TruckLocation).insert({
+            truckId: t.id, deviceId: null, tripId: null, latitude: ip.lat, longitude: ip.lng, speedKmh: 0, heading: null,
+            recordedAt: now, receivedAt: now, source: 'MANUAL', providerPositionId: null, outOfOrder: false,
+            attributes: { manual: true, method: ip.method, setBy: user.name, ...(ip.label ? { label: ip.label } : {}) }
+          });
+          await m.getRepository(Truck).update({ id: t.id }, { lastLat: ip.lat, lastLng: ip.lng, lastSpeedKmh: 0, lastHeading: null, lastPositionAt: now, stationarySince: now });
+          initialPosition = { lat: ip.lat, lng: ip.lng, method: ip.method, label: ip.label ?? null };
+        }
+        await this.audit.record(user, 'GPS_DEVICE_ASSIGNED', d.id, { old: { truckId: null }, new: { truckId: t.id, fleetCode: t.fleetCode, ...(initialPosition ? { initialPosition } : {}) }, reason: dto.reason }, ctx, m);
         return { device: d, truck: t };
       }));
     } catch (e) {
@@ -180,6 +195,7 @@ export class GpsDevicesService {
       await m.getRepository(GpsDeviceAssignment).update({ deviceId: d.id, unassignedAt: IsNull() }, { unassignedAt: now, unassignedBy: user.name });
       const oldTruckId = d.truckId;
       d.truckId = null;
+      d.simulatedOnline = false;
       if (d.deviceStatus === 'ACTIVE') d.deviceStatus = 'REGISTERED';
       await m.getRepository(GpsDevice).save(d);
       await this.audit.record(user, 'GPS_DEVICE_UNASSIGNED', d.id, { old: { truckId: oldTruckId, fleetCode: t?.fleetCode }, new: { truckId: null }, reason: dto.reason, forced: !!(onTrip && dto.force) }, ctx, m);

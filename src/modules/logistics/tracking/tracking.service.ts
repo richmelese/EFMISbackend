@@ -341,6 +341,10 @@ export class TrackingService {
         plateNumber: t.plateNumber,
         operationalStatus: t.operationalStatus,
         availabilityStatus: t.availabilityStatus,
+        capacityValue: t.capacityValue,
+        capacityUnit: t.capacityUnit,
+        ownership: t.ownership,
+        transporterName: t.transporterName,
         lat: pos.lat,
         lng: pos.lng,
         speedKmh: pos.speedKmh,
@@ -350,7 +354,7 @@ export class TrackingService {
         stale: pos.ageSeconds === null ? true : pos.ageSeconds > th.gpsStaleMinutes * 60,
         stationarySince: iso(t.stationarySince),
         connectivity: device ? this.fleet.deviceConnectivity(device) : 'NO_DEVICE',
-        device: device ? { id: device.id, providerDeviceId: device.providerDeviceId, deviceStatus: device.deviceStatus, lastSeenAt: iso(device.lastSeenAt) } : null,
+        device: device ? { id: device.id, providerDeviceId: device.providerDeviceId, deviceStatus: device.deviceStatus, lastSeenAt: iso(device.lastSeenAt), simulatedOnline: !!device.simulatedOnline } : null,
         trip: this.fleet.tripSummary(trip),
         shipments: tripShips.map(s => ({
           id: s.id, shipmentNumber: s.shipmentNumber, status: s.status, isDelayed: s.isDelayed, cargoDescription: s.cargoDescription,
@@ -411,6 +415,54 @@ export class TrackingService {
     return { status: 'RECORDED', deviceId: device.id };
   }
 
+
+  /* ---------------------------------------------------------- simulated online (dev / pilot) */
+
+  /**
+   * Turn the server-side "simulated online" heartbeat on or off for a truck's GPS device.
+   * On: needs a mapped device and a known truck position; a SIMULATOR position is ingested now and every minute.
+   * Off: stops the heartbeat and marks the device OFFLINE immediately (instead of waiting for the stale / offline timers).
+   */
+  async setSimulatedOnline(truckId: string, on: boolean) {
+    const truck = await this.trucks.findOne({ where: { id: truckId } });
+    if (!truck) throw Errors.notFound('Truck');
+    const device = await this.devices.findOne({ where: { truckId, deviceStatus: Not('RETIRED') } });
+    if (!device) throw Errors.unprocessable(`Truck ${truck.fleetCode} has no GPS device — map one first`);
+    if (on) {
+      if (truck.lastLat == null || truck.lastLng == null) throw Errors.unprocessable(`Truck ${truck.fleetCode} has no known position — set a starting location first`);
+      await this.devices.update({ id: device.id }, { simulatedOnline: true });
+      await this.simulatedPing(truck);
+      return { truckId, fleetCode: truck.fleetCode, deviceId: device.id, simulatedOnline: true, connectivity: 'ONLINE' };
+    }
+    const from = this.fleet.deviceConnectivity(device);
+    await this.devices.update({ id: device.id }, { simulatedOnline: false, ...(device.lastSeenAt ? { connectivity: 'OFFLINE' } : {}) });
+    if (device.lastSeenAt && from !== 'OFFLINE') {
+      device.connectivity = 'OFFLINE';
+      this.publishDeviceStatus(device, from, 'OFFLINE', { simulated: true });
+    }
+    return { truckId, fleetCode: truck.fleetCode, deviceId: device.id, simulatedOnline: false, connectivity: device.lastSeenAt ? 'OFFLINE' : 'NEVER_SEEN' };
+  }
+
+  private async simulatedPing(t: Truck) {
+    await this.ingest([{
+      truckId: t.id, providerPositionId: null, latitude: t.lastLat!, longitude: t.lastLng!, speedKmh: 0, heading: t.lastHeading ?? null,
+      recordedAt: new Date(), attributes: { simulated: true, heartbeat: true }
+    }], 'SIMULATOR');
+  }
+
+  @Interval('tracking-simulated-heartbeat', 60_000)
+  async simulatedHeartbeat() {
+    if (!this.config.get<boolean>('schedulerEnabled')) return;
+    const devices = await this.devices.find({ where: { simulatedOnline: true, deviceStatus: Not('RETIRED'), truckId: Not(IsNull()) } });
+    for (const d of devices) {
+      try {
+        const t = await this.trucks.findOne({ where: { id: d.truckId! } });
+        if (t && t.lastLat != null && t.lastLng != null) await this.simulatedPing(t);
+      } catch (e) {
+        this.logger.warn(`Simulated heartbeat failed for device ${d.providerDeviceId}: ${(e as Error)?.message}`);
+      }
+    }
+  }
 
   @Interval('tracking-connectivity-scan', 60_000)
   async scheduledConnectivityScan() {
