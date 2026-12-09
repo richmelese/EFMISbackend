@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import { Errors } from '../../../common/utils/errors';
+import { applyDateRange, escapeLike } from '../../../common/utils/query-filters';
 import {
   ACTIVE_TRIP_STATES, SHIPMENT_TRANSITIONS, TRIP_TRANSITIONS, assertTransition, canTransition
 } from '../../../common/utils/state-machine';
@@ -376,6 +377,27 @@ export class TripsService {
     if (q.driverId) qb.andWhere('t.primaryDriverId = :driverId', { driverId: q.driverId });
     if (q.active === true) qb.andWhere('t.status IN (:...activeStates)', { activeStates: ACTIVE_TRIP_STATES });
     if (q.active === false) qb.andWhere('t.status NOT IN (:...activeStates)', { activeStates: ACTIVE_TRIP_STATES });
+    applyDateRange(qb, 't.plannedStartAt', q.from, q.to);
+    // Shipment-based filters: the trip carries at least one matching shipment.
+    const shipmentExists = (alias: string, where: string) =>
+      this.ds.getRepository(Shipment).createQueryBuilder(alias).select('1')
+        .innerJoin(TripShipment, `${alias}_ts`, `${alias}_ts.shipmentId = ${alias}.id`)
+        .where(`${alias}_ts.tripId = t.id`).andWhere(where).getQuery();
+    if (q.warehouseId) {
+      qb.andWhere(`EXISTS (${shipmentExists('fw', '(fw.originWarehouseId = :fWh OR fw.destinationWarehouseId = :fWh)')})`, { fWh: q.warehouseId });
+    }
+    if (q.delayed === true) qb.andWhere(`EXISTS (${shipmentExists('fd', 'fd.isDelayed = true')})`);
+    const term = q.q?.trim();
+    if (term) {
+      const truckSub = this.ds.getRepository(Truck).createQueryBuilder('ftr').select('1')
+        .where('ftr.id = t.truckId').andWhere('(ftr.plateNumber ILIKE :tq OR ftr.fleetCode ILIKE :tq)').getQuery();
+      const driverSub = this.ds.getRepository(Driver).createQueryBuilder('fdr').select('1')
+        .where('fdr.id = t.primaryDriverId').andWhere(`CONCAT(fdr.firstName, ' ', fdr.lastName) ILIKE :tq`).getQuery();
+      qb.andWhere(
+        `(t.tripNumber ILIKE :tq OR EXISTS (${shipmentExists('fq', '(fq.shipmentNumber ILIKE :tq OR fq.waybillNumber ILIKE :tq)')}) OR EXISTS (${truckSub}) OR EXISTS (${driverSub}))`,
+        { tq: `%${escapeLike(term)}%` }
+      );
+    }
     const [rows, total] = await qb.orderBy('t.createdAt', 'DESC').skip(skip).take(take).getManyAndCount();
     const items: any[] = [];
     for (const t of rows) items.push(await this.tripToFrontend(t));

@@ -62,6 +62,14 @@ export class CreateProductDto {
   @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean() active?: boolean;
 }
 
+/** SKU is fixed after creation: stock, lots and shipments refer to it. */
+export class UpdateProductDto {
+  @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @Length(2, 160) name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 10) unit?: string;
+  @ApiPropertyOptional() @IsOptional() @Transform(upper) @IsString() @Length(2, 30) cargoType?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() active?: boolean;
+}
+
 export class ProductQueryDto extends PageQueryDto {
   @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() active?: boolean;
 }

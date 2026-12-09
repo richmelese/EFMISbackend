@@ -15,6 +15,12 @@ export class ListTripsQueryDto extends PageQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() truckId?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() driverId?: string;
   @ApiPropertyOptional({ description: 'Only trips in an active state' }) @IsOptional() @ToBool() @IsBoolean() active?: boolean;
+  @ApiPropertyOptional({ description: 'Search trip number, shipment number / waybill, truck plate, driver name' })
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @ApiPropertyOptional({ description: 'Trips with a shipment from or to this warehouse' }) @IsOptional() @IsUUID() warehouseId?: string;
+  @ApiPropertyOptional({ description: 'Only trips carrying a delayed shipment' }) @IsOptional() @ToBool() @IsBoolean() delayed?: boolean;
+  @ApiPropertyOptional({ description: 'plannedStartAt ≥ from (ISO date/time)' }) @IsOptional() @IsDateString() from?: string;
+  @ApiPropertyOptional({ description: 'plannedStartAt ≤ to (ISO date/time)' }) @IsOptional() @IsDateString() to?: string;
 }
 
 export class CreateTripDto {

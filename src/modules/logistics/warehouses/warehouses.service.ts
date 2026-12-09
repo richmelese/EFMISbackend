@@ -11,7 +11,7 @@ import { applySearch } from '../../../common/utils/query-filters';
 import { AuditService } from '../../audit/audit.service';
 import { Paged, pageParams } from '../logistics.constants';
 import {
-  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, IssueToPcDto, ProductQueryDto, UpdateWarehouseDto,
+  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, IssueToPcDto, ProductQueryDto, UpdateProductDto, UpdateWarehouseDto,
   LotQcDto, LotQueryDto, WarehouseQueryDto
 } from './dto/warehouses.dto';
 import { QuotaAllocation } from '../../quota/entities/quota.entities';
@@ -269,6 +269,23 @@ export class WarehousesService {
       if (isUniqueViolation(e)) throw Errors.conflict(`Product SKU ${dto.sku} already exists`);
       throw e;
     }
+  }
+
+  async updateProduct(user: AuthUser, id: string, dto: UpdateProductDto, ctx: RequestContext) {
+    const p = await this.ds.transaction(async m => {
+      const repo = m.getRepository(Product);
+      const row = await repo.findOneBy({ id });
+      if (!row) throw Errors.notFound('Product');
+      const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as Partial<Product>;
+      if (!Object.keys(patch).length) return row;
+      const old: Record<string, unknown> = {};
+      for (const k of Object.keys(patch)) old[k] = (row as any)[k];
+      repo.merge(row, patch);
+      await repo.save(row);
+      await this.audit.record(user, 'PRODUCT_UPDATED', row.id, { old, new: patch }, ctx, m);
+      return row;
+    });
+    return this.productOut(p);
   }
 
   async listTransactions(user: AuthUser, q: InventoryTxQueryDto): Promise<Paged<any>> {

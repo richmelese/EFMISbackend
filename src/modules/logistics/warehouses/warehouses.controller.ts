@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../../common/decorators';
 import { AuthUser, RequestContext } from '../../../common/types/auth-user';
 import {
-  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, IssueToPcDto, ProductQueryDto, UpdateWarehouseDto,
+  CreateInventoryTransactionDto, CreateProductDto, CreateWarehouseDto, DiscrepancyQueryDto, InventoryTxQueryDto, IssueToPcDto, ProductQueryDto, UpdateProductDto, UpdateWarehouseDto,
   LotQcDto, LotQueryDto, WarehouseQueryDto
 } from './dto/warehouses.dto';
 import { WarehousesService } from './warehouses.service';
@@ -101,6 +101,13 @@ export class ProductsController {
   @ApiOperation({ summary: 'Create a product (SKU unique, upper-case)' })
   create(@Body() dto: CreateProductDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
     return this.svc.createProduct(user, dto, ctx);
+  }
+
+  @Patch(':id')
+  @RequirePermissions('warehouses:manage')
+  @ApiOperation({ summary: 'Update a product: name, unit, cargo type, active (SKU is fixed; audited)' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProductDto, @CurrentUser() user: AuthUser, @ReqCtx() ctx: RequestContext) {
+    return this.svc.updateProduct(user, id, dto, ctx);
   }
 }
 
