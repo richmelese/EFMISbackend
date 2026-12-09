@@ -475,7 +475,24 @@ export class FarmersService {
   async findOne(user: AuthUser, id: string, ctx: RequestContext) {
     const f = await this.getScoped(user, id);
     await this.audit.record(user, 'SENSITIVE_DATA_VIEWED', f.id, { record: 'FARMER' }, { ...ctx, unitId: f.adminUnitId });
-    return this.toFrontend(f);
+    return { ...(await this.toFrontend(f)), deliveries: await this.deliveriesOf(f.id) };
+  }
+
+  /** What the cooperative allocated to this farmer per season, and whether it was physically handed over. */
+  private async deliveriesOf(farmerId: string) {
+    const rows: Array<Record<string, any>> = await this.ds.query(
+      `SELECT season, npsb_qtl, urea_qtl, other_qtl, handed_over_at, handed_over_by
+         FROM farmer_allocations WHERE farmer_id = $1 ORDER BY season DESC`,
+      [farmerId]
+    );
+    return rows.map(r => ({
+      season: r.season as string,
+      npsbQtl: Number(r.npsb_qtl) || 0,
+      ureaQtl: Number(r.urea_qtl) || 0,
+      otherQtl: Number(r.other_qtl) || 0,
+      handedOverAt: stamp(r.handed_over_at),
+      handedOverBy: (r.handed_over_by as string | null) ?? null
+    }));
   }
 
   /** Recalculates the recommended amounts with the same calculation as the form, and keeps what it was based on. */
