@@ -95,6 +95,12 @@ export class FarmerAllocation {
   @Column({ type: 'varchar', length: 160, nullable: true }) createdBy: string | null;
   @Column({ type: 'timestamptz', nullable: true }) handedOverAt: Date | null;
   @Column({ type: 'varchar', length: 160, nullable: true }) handedOverBy: string | null;
+  @Column({ type: 'varchar', length: 24, nullable: true }) paymentMethod: string | null;
+  @Column({ type: 'varchar', length: 24, default: 'UNPAID' }) paymentStatus: string;
+  @Column({ type: 'varchar', length: 80, nullable: true }) paymentReference: string | null;
+  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) amountEtb: number;
+  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } }) arrearsSettledEtb: number;
+  @Column({ type: 'timestamptz', nullable: true }) paidAt: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }

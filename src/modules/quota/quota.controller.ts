@@ -11,7 +11,7 @@ import { QuotaLettersService } from './quota-letters.service';
 import { PcFarmerAllocationService } from './pc-farmer-allocation.service';
 import {
   AcknowledgePoDto, AdjustmentDecisionDto, AmendmentDecisionDto, AppealDto, BulkCreateChildAllocationsDto, ConcludeQuotaMeetingDto, CreateAdjustmentRequestDto, CreateAmendmentDto, CreateChildAllocationDto,
-  CreateLettersDto, SaveFarmerAllocationsDto, CreateMeetingPollDto, UpdateMeetingPollDto, VoteMeetingPollDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
+  CreateLettersDto, HandoverFarmerDto, SaveFarmerAllocationsDto, CreateMeetingPollDto, UpdateMeetingPollDto, VoteMeetingPollDto, CreateProcurementRequestDto, CreateQuotaMeetingDto, CreateQuotaRunDto, DeliveryUpdateDto, ProcurementStatusDto, ToggleAttendeeAttendanceDto, UpdateQuotaMeetingDto, UpdateQuotaWeightsDto
 } from './dto/quota.dto';
 
 @ApiTags('Quota Allocation (REQ-1.4)')
@@ -337,13 +337,15 @@ export class QuotaController {
 
   @Post('allocations/:id/farmers/:farmerId/handover')
   @RequirePermissions('quota:farmer-allocate')
-  @ApiOperation({ summary: 'Confirm physical handover of a farmer allocation from PC store stock' })
+  @ApiOperation({ summary: 'Settle payment / verify voucher and confirm physical handover of a farmer allocation from PC store stock' })
   handoverToFarmer(
     @Param('id') id: string,
     @Param('farmerId') farmerId: string,
-    @CurrentUser() user: AuthUser
+    @Body() dto: HandoverFarmerDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext
   ) {
-    return this.farmerAlloc.handover(user, id, farmerId);
+    return this.farmerAlloc.handover(user, id, farmerId, dto, ctx);
   }
 
   @Get('allocations/:id')

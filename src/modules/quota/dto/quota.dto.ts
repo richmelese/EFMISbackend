@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsPositive, IsString, Max, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsPositive, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { RULES } from '../../../common/constants/rules';
 import { SignatureDto } from '../../../common/dto/signature.dto';
 
@@ -242,4 +242,27 @@ export class FarmerAllocationItemDto {
 
 export class SaveFarmerAllocationsDto {
   @ApiProperty({ type: [FarmerAllocationItemDto] }) @IsArray() @ArrayMaxSize(5000) @ValidateNested({ each: true }) @Type(() => FarmerAllocationItemDto) items: FarmerAllocationItemDto[];
+}
+
+export class HandoverFarmerDto {
+  @ApiProperty({ enum: ['CASH', 'TELEBIRR', 'BANK_CREDIT'] })
+  @IsIn(['CASH', 'TELEBIRR', 'BANK_CREDIT'])
+  paymentMethod: 'CASH' | 'TELEBIRR' | 'BANK_CREDIT';
+
+  @ApiPropertyOptional({ example: 'TB-SIM-2026-849201', description: 'Auto-generated if omitted' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentReference?: string;
+
+  @ApiPropertyOptional({ default: false, description: 'Also settle existing credit arrears in this Cash/TeleBirr payment' })
+  @IsOptional()
+  @IsBoolean()
+  settleArrears?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
 }

@@ -9,12 +9,13 @@ import { Brackets, DataSource, EntityManager, In, Not, Repository } from 'typeor
 import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
+import { FarmerPayment } from './entities/farmer-payment.entity';
 import { RecommendationService } from '../demand/recommendation.service';
 import { DemandSubmission, submissionId } from '../demand/entities/demand-submission.entity';
 import { DemandLine } from '../demand/entities/demand-line.entity';
 import { Season } from '../seasons/entities/season.entity';
 import {
-  DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto, UpdateFarmerDto
+  DeleteFarmerDto, FarmerLookupDto, FarmInputDto, ListFarmersQueryDto, RecordFarmerRepaymentDto, RegisterFarmerDto, RemoveFarmDto, SyncFarmersDto, UpdateFarmDto, UpdateFarmerDto
 } from './dto/farmer.dto';
 import { ExistingFarmerDto, FarmerLookupResultDto, FarmerViewDto, FarmViewDto, FaydaPersonDto } from './dto/farmer-view.dto';
 import { RULES } from '../../common/constants/rules';
@@ -97,6 +98,7 @@ export class FarmersService {
     @InjectRepository(Farmer) readonly repo: Repository<Farmer>,
     @InjectRepository(Farm) readonly farmRepo: Repository<Farm>,
     @InjectRepository(FarmerDemand) readonly demandRepo: Repository<FarmerDemand>,
+    @InjectRepository(FarmerPayment) private readonly paymentRepo: Repository<FarmerPayment>,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
@@ -590,6 +592,7 @@ export class FarmersService {
     if (fullName.length < RULES.minFarmerNameLength) errors.push({ field: 'firstName', message: 'Farmer name must be provided (minimum 3 characters)' });
     if (!RULES.phoneRegex.test(input.phone || '')) errors.push({ field: 'phone', message: 'Phone number must be valid Ethiopian format (09XXXXXXXX or 07XXXXXXXX)' });
     if (input.phoneSecondary && !RULES.phoneRegex.test(input.phoneSecondary)) errors.push({ field: 'phoneSecondary', message: 'Secondary phone must be valid Ethiopian format' });
+    if (input.telebirrPhone && !RULES.phoneRegex.test(input.telebirrPhone)) errors.push({ field: 'telebirrPhone', message: 'TeleBirr number must be valid Ethiopian format (09XXXXXXXX or 07XXXXXXXX)' });
     if (!(input.farmSizeHa > 0) || totalHa > maxHa) {
       errors.push({ field: 'farmSizeHa', message: `Farm size must be greater than zero and at most ${maxHa} ha in total for ${k.region}` });
     }
@@ -657,7 +660,9 @@ export class FarmersService {
         cooperative: coop, pcId, targetCrop: input.targetCrop || null,
         submissionDate: today(),
         daUserId: user.role === 'DA' ? user.id : null, daName,
-        creditScore: null, creditArrearsEtb: 0, telebirrPhone: input.phone, cbeAccount: null,
+        creditScore: null, creditArrearsEtb: 0,
+        telebirrPhone: input.telebirrPhone?.trim() || input.phone,
+        cbeAccount: input.cbeAccount?.trim() || null,
         notes: anomalies.length
           ? `Anomaly flagged: ${anomalies.map(a => a.type).join(', ')} exceeds NSIS recommended rate by more than ${threshold}%.`
           : input.notes || null,
@@ -881,6 +886,9 @@ export class FarmersService {
   private async applyUpdate(f: Farmer, data: UpdateFarmerDto, m: EntityManager): Promise<void> {
     this.assertEditable(f);
     if (data.phone && !RULES.phoneRegex.test(data.phone)) throw Errors.unprocessable('Phone number must be valid Ethiopian format (09XXXXXXXX or 07XXXXXXXX)');
+    if (data.telebirrPhone && !RULES.phoneRegex.test(data.telebirrPhone)) {
+      throw Errors.unprocessable('TeleBirr number must be valid Ethiopian format (09XXXXXXXX or 07XXXXXXXX)');
+    }
 
     const farmSet: Partial<Farm> = {};
     if (data.farmSizeHa !== undefined) farmSet.sizeHa = round(data.farmSizeHa);
@@ -896,9 +904,9 @@ export class FarmersService {
       await m.getRepository(Farm).update({ id: farms[0].id }, farmSet);
     }
 
-    const fields = ['phone', 'phoneSecondary', 'householdSize', 'educationLevel', 'primaryOccupation', 'cooperative', 'targetCrop', 'notes', 'ageGroup', 'gender'] as const;
+    const fields = ['phone', 'phoneSecondary', 'telebirrPhone', 'cbeAccount', 'householdSize', 'educationLevel', 'primaryOccupation', 'cooperative', 'targetCrop', 'notes', 'ageGroup', 'gender'] as const;
     const set: Record<string, unknown> = {};
-    for (const k of fields) if (data[k] !== undefined) set[k] = data[k];
+    for (const k of fields) if (data[k] !== undefined) set[k] = data[k] === '' ? null : data[k];
     const at = data.clientTimestamp ? parseStamp(data.clientTimestamp) : null;
     if (at && !Number.isNaN(at.getTime())) set.updatedAt = at;
     await this.touchFarmer(f, set, m);
@@ -1105,5 +1113,117 @@ export class FarmersService {
 
   findByIds(ids: string[]) {
     return ids.length ? this.repo.find({ where: { id: In(ids), deleted: false } }) : Promise.resolve([]);
+  }
+
+  async creditPayments(user: AuthUser, id: string) {
+    const f = await this.getScoped(user, id);
+    const payments = await this.paymentRepo.find({ where: { farmerId: f.id }, order: { createdAt: 'DESC' } });
+    const totalPaidEtb = round(payments.filter(p => p.paymentStatus === 'PAID').reduce((s, p) => s + p.totalEtb, 0), 2);
+    const totalCreditIssuedEtb = round(payments.filter(p => p.paymentStatus === 'CREDIT_AUTHORIZED').reduce((s, p) => s + p.totalEtb, 0), 2);
+    const totalRepaidEtb = round(payments.filter(p => p.kind === 'ARREARS_REPAYMENT').reduce((s, p) => s + p.totalEtb, 0), 2);
+    return {
+      farmerId: f.id,
+      creditScore: f.creditScore,
+      creditArrearsETB: Number(f.creditArrearsEtb || 0),
+      telebirrPhone: f.telebirrPhone,
+      cbeAccount: f.cbeAccount,
+      summary: { totalPaidEtb, totalCreditIssuedEtb, totalRepaidEtb },
+      payments: payments.map(p => ({
+        id: p.id,
+        allocationId: p.allocationId,
+        season: p.season,
+        kind: p.kind,
+        paymentMethod: p.paymentMethod,
+        paymentStatus: p.paymentStatus,
+        paymentReference: p.paymentReference,
+        fertilizerAmountEtb: p.fertilizerAmountEtb,
+        arrearsSettledEtb: p.arrearsSettledEtb,
+        totalEtb: p.totalEtb,
+        npsbQtl: p.npsbQtl,
+        ureaQtl: p.ureaQtl,
+        otherQtl: p.otherQtl,
+        notes: p.notes,
+        recordedBy: p.recordedBy,
+        createdAt: stamp(p.createdAt)
+      }))
+    };
+  }
+
+  async recordRepayment(user: AuthUser, id: string, dto: RecordFarmerRepaymentDto, ctx: RequestContext) {
+    const f = await this.getScoped(user, id);
+    const amount = round(Number(dto.amountEtb), 2);
+    if (!(amount > 0)) throw Errors.unprocessable('Repayment amount must be greater than 0');
+    const seasonName = (await this.settings.currentSeason()) || 'Meher 2026';
+
+    await this.ds.transaction(async m => {
+      const farmerRepo = m.getRepository(Farmer);
+      const locked = await farmerRepo.findOne({ where: { id: f.id, deleted: false }, lock: { mode: 'pessimistic_write' } });
+      if (!locked) throw Errors.notFound('Farmer');
+      const currentArrears = round(Number(locked.creditArrearsEtb || 0), 2);
+      if (currentArrears <= 0) throw Errors.unprocessable('This farmer has no outstanding credit arrears to repay');
+      if (amount > currentArrears + 0.01) {
+        throw Errors.unprocessable(`Repayment (${amount.toLocaleString('en-US')} ETB) exceeds outstanding arrears (${currentArrears.toLocaleString('en-US')} ETB)`);
+      }
+
+      const settled = Math.min(amount, currentArrears);
+      const remainingArrears = round(Math.max(0, currentArrears - settled), 2);
+      const nextScore = remainingArrears === 0 ? Math.min(850, (locked.creditScore ?? 700) + 15) : locked.creditScore;
+
+      let ref = dto.paymentReference?.trim();
+      if (!ref) {
+        if (dto.paymentMethod === 'CASH') {
+          const [seq] = await m.query(`SELECT nextval('farmer_receipt_seq') AS n`);
+          ref = `RCP-${new Date().getUTCFullYear()}-${String(seq.n).padStart(6, '0')}`;
+        } else if (dto.paymentMethod === 'TELEBIRR') {
+          ref = `TB-SIM-${new Date().getUTCFullYear()}-${String(Math.floor(100000 + Math.random() * 900000))}`;
+        } else {
+          ref = `CBE-REP-${new Date().getUTCFullYear()}-${String(Math.floor(100000 + Math.random() * 900000))}`;
+        }
+      }
+
+      await farmerRepo.update({ id: locked.id }, { creditArrearsEtb: remainingArrears, ...(nextScore !== undefined ? { creditScore: nextScore } : {}) });
+      const payId = `FP-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      await m.getRepository(FarmerPayment).insert({
+        id: payId,
+        farmerId: locked.id,
+        allocationId: null,
+        season: seasonName,
+        kind: 'ARREARS_REPAYMENT',
+        paymentMethod: dto.paymentMethod,
+        paymentStatus: 'PAID',
+        paymentReference: ref,
+        fertilizerAmountEtb: 0,
+        arrearsSettledEtb: settled,
+        totalEtb: settled,
+        npsbQtl: 0,
+        ureaQtl: 0,
+        otherQtl: 0,
+        notes: dto.notes?.trim() || 'Credit arrears repayment',
+        recordedBy: user.name ?? user.id
+      });
+
+      const fin = await this.settings.get<Record<string, any>>('financialSummary', {}, m);
+      await this.settings.set(
+        'financialSummary',
+        {
+          ...(fin || {}),
+          repaymentsCollectedETB: round(Number(fin?.repaymentsCollectedETB || 0) + settled, 2),
+          ...(dto.paymentMethod === 'TELEBIRR' ? { telebirrPaymentsETB: round(Number(fin?.telebirrPaymentsETB || 0) + settled, 2) } : {})
+        },
+        user.name ?? user.id,
+        m
+      );
+
+      await this.audit.record(
+        user,
+        'FARMER_CREDIT_REPAYMENT',
+        locked.id,
+        { old: { creditArrearsEtb: currentArrears }, new: { creditArrearsEtb: remainingArrears }, amountEtb: settled, paymentMethod: dto.paymentMethod, paymentReference: ref },
+        { ...ctx, unitId: locked.adminUnitId },
+        m
+      );
+    });
+
+    return this.creditPayments(user, f.id);
   }
 }

@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Errors } from '../../common/utils/errors';
-import { AuthUser } from '../../common/types/auth-user';
+import { round } from '../../common/utils/helpers';
+import { AuthUser, RequestContext } from '../../common/types/auth-user';
+import { FertilizerType } from '../admin-units/entities/fertilizer-type.entity';
+import { AuditService } from '../audit/audit.service';
+import { Farmer } from '../farmers/entities/farmer.entity';
+import { FarmerPayment } from '../farmers/entities/farmer-payment.entity';
+import { SettingsService } from '../settings/settings.service';
+import { HandoverFarmerDto } from './dto/quota.dto';
 import { FarmerAllocation, QuotaAllocation } from './entities/quota.entities';
 
 type Kind = 'npsb' | 'urea' | 'other';
@@ -33,8 +40,25 @@ export class PcFarmerAllocationService {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     @InjectRepository(QuotaAllocation) private readonly allocations: Repository<QuotaAllocation>,
-    @InjectRepository(FarmerAllocation) private readonly farmerAllocations: Repository<FarmerAllocation>
+    @InjectRepository(FarmerAllocation) private readonly farmerAllocations: Repository<FarmerAllocation>,
+    @InjectRepository(FertilizerType) private readonly fertilizerTypes: Repository<FertilizerType>,
+    private readonly settings: SettingsService,
+    private readonly audit: AuditService
   ) {}
+
+  private async unitPrices(m?: EntityManager): Promise<Amounts> {
+    const repo = m ? m.getRepository(FertilizerType) : this.fertilizerTypes;
+    const rows = await repo.find();
+    const byCode = new Map(rows.map((r) => [r.code.toUpperCase(), r.priceEtbPerQtl]));
+    const npsb = Number(byCode.get('NPSB') ?? byCode.get('NPS') ?? 4800);
+    const urea = Number(byCode.get('UREA') ?? 4600);
+    const other = Number(byCode.get('DAP') ?? byCode.get('NPS') ?? byCode.get('NPK_ZN') ?? 4500);
+    return { npsb, urea, other };
+  }
+
+  private amountFor(q: Amounts, prices: Amounts): number {
+    return round(q.npsb * prices.npsb + q.urea * prices.urea + q.other * prices.other, 2);
+  }
 
   /** Largest-remainder split of `total` (in cents) by weight, so the parts always add up exactly. */
   private distribute(totalCents: number, weights: number[]): number[] {
@@ -60,7 +84,19 @@ export class PcFarmerAllocationService {
   }
 
   private async members(a: QuotaAllocation) {
-    const farmers = (await this.ds.query(`SELECT id, name, phone FROM farmers WHERE pc_id = $1 ORDER BY name`, [a.unitId])) as Array<{ id: string; name: string; phone: string | null }>;
+    const farmers = (await this.ds.query(
+      `SELECT id, name, phone, credit_score, COALESCE(credit_arrears_etb, 0)::float AS credit_arrears_etb, telebirr_phone, cbe_account
+         FROM farmers WHERE pc_id = $1 AND NOT deleted ORDER BY name`,
+      [a.unitId]
+    )) as Array<{
+      id: string;
+      name: string;
+      phone: string | null;
+      credit_score: number | null;
+      credit_arrears_etb: number;
+      telebirr_phone: string | null;
+      cbe_account: string | null;
+    }>;
     const approved = new Map<string, Amounts>();
     if (farmers.length) {
       const rows = (await this.ds.query(
@@ -98,10 +134,14 @@ export class PcFarmerAllocationService {
 
   async proposal(user: AuthUser, allocationId: string) {
     const a = await this.pcAllocation(user, allocationId);
-    const members = await this.members(a);
+    const [members, prices, savedRows] = await Promise.all([
+      this.members(a),
+      this.unitPrices(),
+      this.farmerAllocations.findBy({ allocationId })
+    ]);
     const supply = this.supply(a);
     const { shares, carryOver } = this.propose(members, supply);
-    const saved = new Map((await this.farmerAllocations.findBy({ allocationId })).map((r) => [r.farmerId, r]));
+    const saved = new Map(savedRows.map((r) => [r.farmerId, r]));
     const done = !!a.farmersAllocatedAt;
 
     return {
@@ -119,20 +159,34 @@ export class PcFarmerAllocationService {
           ? { npsb: a.carryOverNpsbMt, urea: a.carryOverUreaMt, other: a.carryOverOtherMt }
           : { npsb: 0, urea: 0, other: 0 }
       },
+      prices,
       farmerCount: members.length,
       rows: members.map((m, i) => {
         const s = saved.get(m.id);
+        const current = s ? { npsb: s.npsbQtl, urea: s.ureaQtl, other: s.otherQtl } : null;
+        const effectiveQty = current ?? shares[i];
         return {
           farmerId: m.id,
           name: m.name,
           phone: m.phone,
+          creditScore: m.credit_score,
+          creditArrearsEtb: Number(m.credit_arrears_etb || 0),
+          telebirrPhone: m.telebirr_phone,
+          cbeAccount: m.cbe_account,
+          estimatedAmountEtb: this.amountFor(effectiveQty, prices),
           approved: m.approved,
           proposed: shares[i],
-          current: s ? { npsb: s.npsbQtl, urea: s.ureaQtl, other: s.otherQtl } : null,
+          current,
           adjusted: s?.adjusted ?? false,
           reason: s?.reason ?? null,
           handedOverAt: s?.handedOverAt ?? null,
-          handedOverBy: s?.handedOverBy ?? null
+          handedOverBy: s?.handedOverBy ?? null,
+          paymentMethod: s?.paymentMethod ?? null,
+          paymentStatus: s?.paymentStatus ?? 'UNPAID',
+          paymentReference: s?.paymentReference ?? null,
+          amountEtb: s ? Number(s.amountEtb || 0) : 0,
+          arrearsSettledEtb: s ? Number(s.arrearsSettledEtb || 0) : 0,
+          paidAt: s?.paidAt ?? null
         };
       }),
       totals: {
@@ -205,7 +259,13 @@ export class PcFarmerAllocationService {
               reason: r.reason,
               createdBy: user.name ?? user.id,
               handedOverAt: prev?.handedOverAt ?? null,
-              handedOverBy: prev?.handedOverBy ?? null
+              handedOverBy: prev?.handedOverBy ?? null,
+              paymentMethod: prev?.paymentMethod ?? null,
+              paymentStatus: prev?.paymentStatus ?? 'UNPAID',
+              paymentReference: prev?.paymentReference ?? null,
+              amountEtb: prev?.amountEtb ?? 0,
+              arrearsSettledEtb: prev?.arrearsSettledEtb ?? 0,
+              paidAt: prev?.paidAt ?? null
             };
           })
         );
@@ -218,8 +278,8 @@ export class PcFarmerAllocationService {
     return this.proposal(user, allocationId);
   }
 
-  /** Confirm physical handover of a farmer's allocated fertilizer from PC store stock. */
-  async handover(user: AuthUser, allocationId: string, farmerId: string) {
+  /** Settle payment or redeem bank credit voucher, then confirm physical handover of a farmer's fertilizer from PC store stock. */
+  async handover(user: AuthUser, allocationId: string, farmerId: string, dto: HandoverFarmerDto, ctx?: RequestContext) {
     const a = await this.pcAllocation(user, allocationId);
     const receivedMt = Number(a.receivedMt || 0);
     if (receivedMt <= 0) {
@@ -247,9 +307,106 @@ export class PcFarmerAllocationService {
           `Cannot hand over ${rowMt.toFixed(2)} MT: only ${leftMt.toFixed(2)} MT of physical stock remaining in your PC store (${receivedMt.toFixed(2)} MT received).`
         );
       }
+
+      const prices = await this.unitPrices(m);
+      const fertilizerAmountEtb = this.amountFor({ npsb: target.npsbQtl, urea: target.ureaQtl, other: target.otherQtl }, prices);
+      const farmerRepo = m.getRepository(Farmer);
+      const farmer = await farmerRepo.findOne({ where: { id: farmerId, deleted: false }, lock: { mode: 'pessimistic_write' } });
+      if (!farmer) throw Errors.notFound(`Farmer ${farmerId}`);
+
+      const currentArrears = round(Number(farmer.creditArrearsEtb || 0), 2);
+      const year = new Date().getUTCFullYear();
       const now = new Date();
       const actor = user.name ?? user.id;
-      await faRepo.update({ id: target.id }, { handedOverAt: now, handedOverBy: actor });
+
+      let paymentStatus: 'PAID' | 'CREDIT_AUTHORIZED' = 'PAID';
+      let arrearsSettledEtb = 0;
+      let paymentReference = dto.paymentReference?.trim() || '';
+
+      if (dto.paymentMethod === 'BANK_CREDIT') {
+        if (currentArrears > 0) {
+          throw Errors.unprocessable(
+            `Farmer has unpaid credit arrears of ${currentArrears.toLocaleString('en-US')} ETB. Settle prior arrears via Cash or TeleBirr before issuing new Bank Credit.`
+          );
+        }
+        paymentStatus = 'CREDIT_AUTHORIZED';
+        if (!paymentReference) {
+          paymentReference = `CBE-${year}-${String(Math.floor(100000 + Math.random() * 900000))}`;
+        }
+        await farmerRepo.update({ id: farmer.id }, { creditArrearsEtb: round(currentArrears + fertilizerAmountEtb, 2) });
+      } else {
+        if (dto.settleArrears && currentArrears > 0) {
+          arrearsSettledEtb = currentArrears;
+          await farmerRepo.update({ id: farmer.id }, { creditArrearsEtb: 0 });
+        }
+        if (!paymentReference) {
+          if (dto.paymentMethod === 'CASH') {
+            const [seq] = await m.query(`SELECT nextval('farmer_receipt_seq') AS n`);
+            paymentReference = `RCP-${year}-${String(seq.n).padStart(6, '0')}`;
+          } else {
+            paymentReference = `TB-SIM-${year}-${String(Math.floor(100000 + Math.random() * 900000))}`;
+          }
+        }
+      }
+
+      const totalEtb = round(fertilizerAmountEtb + arrearsSettledEtb, 2);
+
+      await faRepo.update(
+        { id: target.id },
+        {
+          handedOverAt: now,
+          handedOverBy: actor,
+          paymentMethod: dto.paymentMethod,
+          paymentStatus,
+          paymentReference,
+          amountEtb: fertilizerAmountEtb,
+          arrearsSettledEtb,
+          paidAt: now
+        }
+      );
+
+      const payId = `FP-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      await m.getRepository(FarmerPayment).insert({
+        id: payId,
+        farmerId: farmer.id,
+        allocationId: a.id,
+        season: a.season,
+        kind: 'HANDOVER',
+        paymentMethod: dto.paymentMethod,
+        paymentStatus,
+        paymentReference,
+        fertilizerAmountEtb,
+        arrearsSettledEtb,
+        totalEtb,
+        npsbQtl: target.npsbQtl,
+        ureaQtl: target.ureaQtl,
+        otherQtl: target.otherQtl,
+        notes: dto.notes?.trim() || `${a.recipientName} (${a.season}) physical handover`,
+        recordedBy: actor
+      });
+
+      const fin = await this.settings.get<Record<string, any>>('financialSummary', {}, m);
+      await this.settings.set(
+        'financialSummary',
+        {
+          ...(fin || {}),
+          totalSalesETB: round(Number(fin?.totalSalesETB || 0) + fertilizerAmountEtb, 2),
+          ...(dto.paymentMethod === 'TELEBIRR'
+            ? { telebirrPaymentsETB: round(Number(fin?.telebirrPaymentsETB || 0) + totalEtb, 2) }
+            : {}),
+          ...(dto.paymentMethod === 'CASH'
+            ? { cashCollectedETB: round(Number(fin?.cashCollectedETB || 0) + totalEtb, 2) }
+            : {}),
+          ...(dto.paymentMethod === 'BANK_CREDIT'
+            ? { bankCreditIssuedETB: round(Number(fin?.bankCreditIssuedETB || 0) + fertilizerAmountEtb, 2) }
+            : {}),
+          ...(arrearsSettledEtb > 0
+            ? { repaymentsCollectedETB: round(Number(fin?.repaymentsCollectedETB || 0) + arrearsSettledEtb, 2) }
+            : {})
+        },
+        actor,
+        m
+      );
 
       const handedNpsbMt = (all.filter((r) => r.handedOverAt || r.id === target.id).reduce((s, r) => s + r.npsbQtl, 0)) / MT_TO_QTL;
       const handedUreaMt = (all.filter((r) => r.handedOverAt || r.id === target.id).reduce((s, r) => s + r.ureaQtl, 0)) / MT_TO_QTL;
@@ -261,6 +418,24 @@ export class PcFarmerAllocationService {
           carryOverUreaMt: Math.max(0, Number(a.ureaMt || 0) - handedUreaMt),
           carryOverOtherMt: Math.max(0, Number(a.otherMt || 0) - handedOtherMt)
         }
+      );
+
+      await this.audit.record(
+        user,
+        'FARMER_FERTILIZER_HANDOVER',
+        target.id,
+        {
+          allocationId: a.id,
+          farmerId: farmer.id,
+          paymentMethod: dto.paymentMethod,
+          paymentStatus,
+          paymentReference,
+          fertilizerAmountEtb,
+          arrearsSettledEtb,
+          totalEtb
+        },
+        ctx,
+        m
       );
     });
     return this.proposal(user, allocationId);

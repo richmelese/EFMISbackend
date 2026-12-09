@@ -139,19 +139,21 @@ export class AgronomyService {
   async createFertilizer(actor: AuthUser, dto: FertilizerCreateBody, ctx: RequestContext): Promise<FertilizerType> {
     const code = dto.code.trim().toUpperCase();
     if (await this.fertilizers.findOneBy({ code })) throw Errors.conflict(`Fertilizer ${code} already exists`, { field: 'code' });
+    const price = dto.priceEtbPerQtl !== undefined && dto.priceEtbPerQtl !== null ? Math.round(Number(dto.priceEtbPerQtl) * 100) / 100 : null;
     const row = this.fertilizers.create({
       code,
       name: dto.name.trim(),
       unit: dto.unit?.trim() || 'Quintals',
       color: dto.color?.trim() || null,
       description: dto.description?.trim() || null,
+      priceEtbPerQtl: price,
       active: true,
       builtIn: false,
       sort: dto.sort ?? 100
     });
     await this.fertilizers.save(row);
     this.clearCache();
-    await this.audit.record(actor, 'FERTILIZER_CREATED', code, { new: { code, name: row.name } }, ctx);
+    await this.audit.record(actor, 'FERTILIZER_CREATED', code, { new: { code, name: row.name, priceEtbPerQtl: row.priceEtbPerQtl } }, ctx);
     return row;
   }
 
@@ -159,16 +161,19 @@ export class AgronomyService {
     const row = await this.fertilizers.findOneBy({ code });
     if (!row) throw Errors.notFound(`Fertilizer ${code} not found`);
     if (dto.active === false && row.builtIn) throw Errors.unprocessable(`${code} is a core fertilizer and cannot be switched off`);
-    const before = { name: row.name, active: row.active };
+    const before = { name: row.name, active: row.active, priceEtbPerQtl: row.priceEtbPerQtl };
     if (dto.name !== undefined) row.name = dto.name.trim();
     if (dto.unit !== undefined) row.unit = dto.unit?.trim() || null;
     if (dto.color !== undefined) row.color = dto.color?.trim() || null;
     if (dto.description !== undefined) row.description = dto.description?.trim() || null;
+    if (dto.priceEtbPerQtl !== undefined) {
+      row.priceEtbPerQtl = dto.priceEtbPerQtl === null ? null : Math.round(Number(dto.priceEtbPerQtl) * 100) / 100;
+    }
     if (dto.sort !== undefined) row.sort = dto.sort;
     if (dto.active !== undefined) row.active = dto.active;
     await this.fertilizers.save(row);
     this.clearCache();
-    await this.audit.record(actor, 'FERTILIZER_UPDATED', code, { old: before, new: { name: row.name, active: row.active } }, ctx);
+    await this.audit.record(actor, 'FERTILIZER_UPDATED', code, { old: before, new: { name: row.name, active: row.active, priceEtbPerQtl: row.priceEtbPerQtl } }, ctx);
     return row;
   }
 

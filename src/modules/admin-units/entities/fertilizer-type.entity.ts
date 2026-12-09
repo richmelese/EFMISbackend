@@ -26,4 +26,16 @@ export class FertilizerType {
   /** NPSB and urea cannot be switched off. */
   @Column({ type: 'boolean', default: false })
   builtIn: boolean;
+
+  @Column({
+    type: 'numeric',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    transformer: {
+      to: (v: number | null) => v,
+      from: (v: string | null) => (v === null || v === undefined ? null : Number(v))
+    }
+  })
+  priceEtbPerQtl: number | null;
 }

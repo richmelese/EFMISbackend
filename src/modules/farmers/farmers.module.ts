@@ -8,6 +8,7 @@ import { Farmer } from './entities/farmer.entity';
 import { Farm } from './entities/farm.entity';
 import { FarmerDemand } from './entities/farmer-demand.entity';
 import { FarmerDocument } from './entities/farmer-document.entity';
+import { FarmerPayment } from './entities/farmer-payment.entity';
 import { FarmerVerification } from './entities/farmer-verification.entity';
 import { FarmersService } from './farmers.service';
 import { FarmerVerificationService } from './verification.service';
@@ -22,7 +23,7 @@ import { Errors } from '../../common/utils/errors';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification, FarmerChangeProposal]),
+    TypeOrmModule.forFeature([Farmer, Farm, FarmerDemand, FarmerDocument, FarmerVerification, FarmerChangeProposal, FarmerPayment]),
     DemandModule,
     MulterModule.registerAsync({
       inject: [ConfigService],

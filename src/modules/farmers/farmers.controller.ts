@@ -39,6 +39,7 @@ import {
   FarmerLookupDto,
   FarmInputDto,
   ListFarmersQueryDto,
+  RecordFarmerRepaymentDto,
   RegisterFarmerDto,
   RemoveDocumentDto,
   RemoveFarmDto,
@@ -183,6 +184,30 @@ export class FarmersController {
   })
   history(@Param("id") id: string, @CurrentUser() user: AuthUser) {
     return this.farmers.history(user, id);
+  }
+
+  @Get(":id/credit-payments")
+  @RequirePermissions("farmers:read")
+  @ApiOperation({
+    summary: "Farmer credit profile, arrears balance, and fertilizer payment/voucher history",
+  })
+  creditPayments(@Param("id") id: string, @CurrentUser() user: AuthUser) {
+    return this.farmers.creditPayments(user, id);
+  }
+
+  @Post(":id/credit-repayments")
+  @HttpCode(200)
+  @RequirePermissions("farmers:update")
+  @ApiOperation({
+    summary: "Record a credit arrears repayment for a farmer (audited)",
+  })
+  recordRepayment(
+    @Param("id") id: string,
+    @Body() dto: RecordFarmerRepaymentDto,
+    @CurrentUser() user: AuthUser,
+    @ReqCtx() ctx: RequestContext,
+  ) {
+    return this.farmers.recordRepayment(user, id, dto, ctx);
   }
 
   @Get(":id/demand-history")

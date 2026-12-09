@@ -32,11 +32,11 @@ const ROLES = [
 ];
 
 export const FERTILIZER_TYPES = [
-  { code: 'NPS', name: 'NPS (19-38-0+7S)', unit: 'Quintals / MT', color: '#10B981', desc: 'Nitrogen-Phosphorus-Sulfur complex blend' },
-  { code: 'NPSB', name: 'NPSB (18.9-37.7-0+6.95S+0.1B)', unit: 'Quintals / MT', color: '#059669', desc: 'Boron-fortified blend for deficient soils' },
-  { code: 'UREA', name: 'Urea Granular (46% N)', unit: 'Quintals / MT', color: '#3B82F6', desc: 'High-nitrogen top dressing fertilizer' },
-  { code: 'DAP', name: 'DAP (18-46-0)', unit: 'Quintals / MT', color: '#8B5CF6', desc: 'Diammonium Phosphate basal application' },
-  { code: 'NPK_ZN', name: 'NPK + Zinc Blends', unit: 'Quintals / MT', color: '#F59E0B', desc: 'Multi-nutrient specialized soil blend' }
+  { code: 'NPS', name: 'NPS (19-38-0+7S)', unit: 'Quintals / MT', color: '#10B981', priceEtbPerQtl: 4700, desc: 'Nitrogen-Phosphorus-Sulfur complex blend' },
+  { code: 'NPSB', name: 'NPSB (18.9-37.7-0+6.95S+0.1B)', unit: 'Quintals / MT', color: '#059669', priceEtbPerQtl: 4800, desc: 'Boron-fortified blend for deficient soils' },
+  { code: 'UREA', name: 'Urea Granular (46% N)', unit: 'Quintals / MT', color: '#3B82F6', priceEtbPerQtl: 4600, desc: 'High-nitrogen top dressing fertilizer' },
+  { code: 'DAP', name: 'DAP (18-46-0)', unit: 'Quintals / MT', color: '#8B5CF6', priceEtbPerQtl: 4900, desc: 'Diammonium Phosphate basal application' },
+  { code: 'NPK_ZN', name: 'NPK + Zinc Blends', unit: 'Quintals / MT', color: '#F59E0B', priceEtbPerQtl: 5000, desc: 'Multi-nutrient specialized soil blend' }
 ];
 
 type SoilRow = [number, number, number, number, number, number, number, number, number, string, number, number, number, string, number, number];
@@ -80,7 +80,17 @@ export async function seedReference(m: EntityManager, kebeleEscalationDays: numb
   await m.getRepository(FertilizerType).save(
     FERTILIZER_TYPES.map((f, i) => {
       const builtIn = f.code === 'NPSB' || f.code === 'UREA';
-      return { code: f.code, name: f.name, unit: f.unit, color: f.color, description: f.desc, builtIn, active: builtIn, sort: builtIn ? (f.code === 'NPSB' ? 1 : 2) : 100 + i };
+      return {
+        code: f.code,
+        name: f.name,
+        unit: f.unit,
+        color: f.color,
+        priceEtbPerQtl: f.priceEtbPerQtl,
+        description: f.desc,
+        builtIn,
+        active: builtIn,
+        sort: builtIn ? (f.code === 'NPSB' ? 1 : 2) : 100 + i
+      };
     })
   );
 }

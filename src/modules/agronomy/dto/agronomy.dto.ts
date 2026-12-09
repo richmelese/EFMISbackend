@@ -21,6 +21,8 @@ export class FertilizerBody {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(trim) @IsString() @MaxLength(40) unit?: string;
   @ApiPropertyOptional({ nullable: true, example: '#059669' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(12) color?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(trim) @IsString() @MaxLength(500) description?: string;
+  @ApiPropertyOptional({ nullable: true, example: 4800, description: 'Price per quintal in ETB' })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) priceEtbPerQtl?: number | null;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) sort?: number;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() active?: boolean;
 }
@@ -36,5 +38,7 @@ export class FertilizerCreateBody {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(trim) @IsString() @MaxLength(40) unit?: string;
   @ApiPropertyOptional({ nullable: true, example: '#059669' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(12) color?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(trim) @IsString() @MaxLength(500) description?: string;
+  @ApiPropertyOptional({ nullable: true, example: 4900, description: 'Price per quintal in ETB' })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) priceEtbPerQtl?: number | null;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) sort?: number;
 }

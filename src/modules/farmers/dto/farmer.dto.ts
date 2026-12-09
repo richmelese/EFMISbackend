@@ -78,6 +78,10 @@ export class RegisterFarmerDto {
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() nationalIdNumber?: string;
   @ApiProperty({ example: '0911223344' }) @Transform(trim) @IsString() phone: string;
   @ApiPropertyOptional() @Transform(emptyToUndefined) @IsOptional() @IsString() phoneSecondary?: string;
+  @ApiPropertyOptional({ example: '0911223344', description: 'TeleBirr mobile money number (defaults to primary phone when omitted)' })
+  @Transform(emptyToUndefined) @IsOptional() @IsString() @MaxLength(20) telebirrPhone?: string | null;
+  @ApiPropertyOptional({ example: '1000234567890', description: 'Commercial Bank of Ethiopia (CBE) or partner bank account number' })
+  @Transform(trim) @IsOptional() @IsString() @MaxLength(30) cbeAccount?: string | null;
   @ApiPropertyOptional({ enum: RULES.genders }) @IsOptional() @IsIn(RULES.genders) gender?: string;
   @ApiPropertyOptional({ enum: RULES.ageGroups }) @IsOptional() @IsIn(RULES.ageGroups) ageGroup?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(40) householdSize?: number;
@@ -234,4 +238,27 @@ export class ReconciliationExportQueryDto extends UnitQueryDto {
 
 export class IssuesQueryDto extends PageQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() unitId?: string;
+}
+
+export class RecordFarmerRepaymentDto {
+  @ApiProperty({ enum: ['CASH', 'TELEBIRR', 'BANK_TRANSFER'] })
+  @IsIn(['CASH', 'TELEBIRR', 'BANK_TRANSFER'])
+  paymentMethod: 'CASH' | 'TELEBIRR' | 'BANK_TRANSFER';
+
+  @ApiProperty({ example: 4800 })
+  @IsNumber()
+  @Min(0.01)
+  amountEtb: number;
+
+  @ApiPropertyOptional({ example: 'TB-SIM-2026-849201' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentReference?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
 }

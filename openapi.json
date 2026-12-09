@@ -4067,6 +4067,74 @@
         ]
       }
     },
+    "/api/farmers/{id}/credit-payments": {
+      "get": {
+        "operationId": "FarmersController_creditPayments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Farmer credit profile, arrears balance, and fertilizer payment/voucher history",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
+    "/api/farmers/{id}/credit-repayments": {
+      "post": {
+        "operationId": "FarmersController_recordRepayment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordFarmerRepaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a credit arrears repayment for a farmer (audited)",
+        "tags": [
+          "Farmers (REQ-1.1)"
+        ]
+      }
+    },
     "/api/farmers/{id}/demand-history": {
       "get": {
         "operationId": "FarmersController_demandHistory",
@@ -9815,6 +9883,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverFarmerDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -9825,7 +9903,7 @@
             "bearer": []
           }
         ],
-        "summary": "Confirm physical handover of a farmer allocation from PC store stock",
+        "summary": "Settle payment / verify voucher and confirm physical handover of a farmer allocation from PC store stock",
         "tags": [
           "Quota Allocation (REQ-1.4)"
         ]
@@ -11185,6 +11263,45 @@
           }
         ],
         "summary": "Current tracking state of one truck + last 50 points",
+        "tags": [
+          "Logistics · GPS tracking"
+        ]
+      }
+    },
+    "/api/v1/tracking/trucks/{id}/simulate-online": {
+      "post": {
+        "operationId": "TrackingController_simulateOnline_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateOnlineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dev/pilot: server-side \"simulated online\" heartbeat for a truck (on: ONLINE every minute at its last position; off: OFFLINE immediately)",
         "tags": [
           "Logistics · GPS tracking"
         ]
@@ -20949,6 +21066,37 @@
           "deviceId"
         ]
       },
+      "RecordFarmerRepaymentDto": {
+        "type": "object",
+        "properties": {
+          "paymentMethod": {
+            "enum": [
+              "CASH",
+              "TELEBIRR",
+              "BANK_TRANSFER"
+            ],
+            "type": "string"
+          },
+          "amountEtb": {
+            "type": "number",
+            "minimum": 0.01,
+            "example": 4800
+          },
+          "paymentReference": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "TB-SIM-2026-849201"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "paymentMethod",
+          "amountEtb"
+        ]
+      },
       "DemandLineResponseDto": {
         "type": "object",
         "properties": {
@@ -21358,6 +21506,20 @@
           },
           "phoneSecondary": {
             "type": "string"
+          },
+          "telebirrPhone": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20,
+            "example": "0911223344",
+            "description": "TeleBirr mobile money number (defaults to primary phone when omitted)"
+          },
+          "cbeAccount": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 30,
+            "example": "1000234567890",
+            "description": "Commercial Bank of Ethiopia (CBE) or partner bank account number"
           },
           "gender": {
             "type": "string",
@@ -21839,6 +22001,20 @@
           },
           "phoneSecondary": {
             "type": "string"
+          },
+          "telebirrPhone": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20,
+            "example": "0911223344",
+            "description": "TeleBirr mobile money number (defaults to primary phone when omitted)"
+          },
+          "cbeAccount": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 30,
+            "example": "1000234567890",
+            "description": "Commercial Bank of Ethiopia (CBE) or partner bank account number"
           },
           "gender": {
             "type": "string",
@@ -26521,6 +26697,37 @@
           "items"
         ]
       },
+      "HandoverFarmerDto": {
+        "type": "object",
+        "properties": {
+          "paymentMethod": {
+            "enum": [
+              "CASH",
+              "TELEBIRR",
+              "BANK_CREDIT"
+            ],
+            "type": "string"
+          },
+          "paymentReference": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "TB-SIM-2026-849201",
+            "description": "Auto-generated if omitted"
+          },
+          "settleArrears": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also settle existing credit arrears in this Cash/TeleBirr payment"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "paymentMethod"
+        ]
+      },
       "CreateChildAllocationDto": {
         "type": "object",
         "properties": {
@@ -27035,6 +27242,18 @@
           "priceETBPerQtl"
         ]
       },
+      "SimulateOnlineDto": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true = simulated ONLINE (server heartbeat), false = stop and mark OFFLINE"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
       "SimulatedPointDto": {
         "type": "object",
         "properties": {
@@ -27425,6 +27644,40 @@
           }
         }
       },
+      "InitialPositionDto": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "method": {
+            "enum": [
+              "BROWSER",
+              "WAREHOUSE",
+              "MAP"
+            ],
+            "type": "string",
+            "description": "How the position was chosen"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "e.g. the warehouse name"
+          }
+        },
+        "required": [
+          "lat",
+          "lng",
+          "method"
+        ]
+      },
       "AssignDeviceDto": {
         "type": "object",
         "properties": {
@@ -27436,6 +27689,14 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 500
+          },
+          "initialPosition": {
+            "description": "Manual starting position for a truck that has no position yet (does not mark the device as seen)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InitialPositionDto"
+              }
+            ]
           }
         },
         "required": [
@@ -27614,6 +27875,31 @@
           }
         }
       },
+      "IssueToPcItemDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Quantity of this product to issue (MT, > 0)"
+          },
+          "lotNumber": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._/-]+$",
+            "description": "Optional specific lot number (FEFO when omitted)"
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ]
+      },
       "IssueToPcDto": {
         "type": "object",
         "properties": {
@@ -27623,14 +27909,24 @@
             "maxLength": 80,
             "description": "Target PC QuotaAllocation id"
           },
+          "items": {
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "Several products in one handover (all-or-nothing). Use instead of productId/quantity.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueToPcItemDto"
+            }
+          },
           "productId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Single-product issue (required when items is omitted)"
           },
           "quantity": {
             "type": "number",
             "minimum": 1,
-            "description": "Quantity to issue to the PC (MT, > 0)"
+            "description": "Quantity to issue to the PC (MT, > 0), required when items is omitted"
           },
           "lotNumber": {
             "type": "string",
@@ -27646,9 +27942,7 @@
           }
         },
         "required": [
-          "allocationId",
-          "productId",
-          "quantity"
+          "allocationId"
         ]
       },
       "CreateProductDto": {
@@ -29472,6 +29766,14 @@
             "maxLength": 500,
             "nullable": true
           },
+          "priceEtbPerQtl": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1000000,
+            "example": 4900,
+            "description": "Price per quintal in ETB"
+          },
           "sort": {
             "type": "number",
             "minimum": 0
@@ -29512,6 +29814,10 @@
           "builtIn": {
             "type": "boolean",
             "description": "NPSB and urea cannot be switched off."
+          },
+          "priceEtbPerQtl": {
+            "type": "number",
+            "nullable": true
           }
         },
         "required": [
@@ -29522,7 +29828,8 @@
           "description",
           "active",
           "sort",
-          "builtIn"
+          "builtIn",
+          "priceEtbPerQtl"
         ]
       },
       "FertilizerBody": {
@@ -29548,6 +29855,14 @@
             "type": "string",
             "maxLength": 500,
             "nullable": true
+          },
+          "priceEtbPerQtl": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1000000,
+            "example": 4800,
+            "description": "Price per quintal in ETB"
           },
           "sort": {
             "type": "number",
