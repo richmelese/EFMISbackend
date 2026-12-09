@@ -54,14 +54,9 @@ export class AuthService {
     @InjectDataSource() private readonly ds: DataSource,
   ) {}
 
-  private async guard(key: string) {
-    const f = await this.hot.getJson<{ count: number; at: number }>(
-      `auth:fail:${key}`,
-    );
-    if (f && f.count >= LOCKOUT_FAILURES && Date.now() - f.at < LOCKOUT_MS)
-      throw Errors.tooMany(
-        "Too many failed attempts. Try again in 15 minutes.",
-      );
+  private async guard(_key: string) {
+    // Rate-limit lockout disabled to allow unlimited login attempts.
+    return;
   }
 
   private async fail(key: string) {

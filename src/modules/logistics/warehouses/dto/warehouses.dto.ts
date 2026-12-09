@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
-  IsBoolean, IsIn, IsInt, IsISO8601, IsLatitude, IsLongitude, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, MaxLength, Min,
-  MinLength, NotEquals, ValidateIf
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsLatitude, IsLongitude, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, MaxLength, Min,
+  MinLength, NotEquals, ValidateIf, ValidateNested
 } from 'class-validator';
 import { PageQueryDto } from '../../../../common/dto/pagination.dto';
 
@@ -92,12 +92,26 @@ export class CreateInventoryTransactionDto {
   @IsOptional() @IsIn(['PASSED', 'PENDING']) qcStatus?: 'PASSED' | 'PENDING';
 }
 
+export class IssueToPcItemDto {
+  @ApiProperty() @IsUUID() productId: string;
+  @ApiProperty({ description: 'Quantity of this product to issue (MT, > 0)' })
+  @IsNumber() @IsPositive() quantity: number;
+  @ApiPropertyOptional({ description: 'Optional specific lot number (FEFO when omitted)' })
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(64)
+  @Matches(/^[A-Za-z0-9._/-]+$/, { message: 'lotNumber may contain letters, digits and . _ / -' })
+  lotNumber?: string;
+}
+
 export class IssueToPcDto {
   @ApiProperty({ description: 'Target PC QuotaAllocation id' })
   @IsString() @Length(2, 80) allocationId: string;
-  @ApiProperty() @IsUUID() productId: string;
-  @ApiProperty({ description: 'Quantity to issue to the PC (MT, > 0)' })
-  @IsNumber() @IsPositive() quantity: number;
+  @ApiPropertyOptional({ type: [IssueToPcItemDto], description: 'Several products in one handover (all-or-nothing). Use instead of productId/quantity.' })
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => IssueToPcItemDto)
+  items?: IssueToPcItemDto[];
+  @ApiPropertyOptional({ description: 'Single-product issue (required when items is omitted)' })
+  @ValidateIf(o => !o.items) @IsUUID() productId?: string;
+  @ApiPropertyOptional({ description: 'Quantity to issue to the PC (MT, > 0), required when items is omitted' })
+  @ValidateIf(o => !o.items) @IsNumber() @IsPositive() quantity?: number;
   @ApiPropertyOptional({ description: 'Optional specific lot number (FEFO when omitted)' })
   @IsOptional() @IsString() @MinLength(2) @MaxLength(64)
   @Matches(/^[A-Za-z0-9._/-]+$/, { message: 'lotNumber may contain letters, digits and . _ / -' })

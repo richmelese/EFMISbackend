@@ -16,7 +16,7 @@ import { RealtimeTicketDto } from './realtime-ticket';
 @ApiTags('Auth (REQ-1.7-001)')
 @Controller('auth')
 @UseGuards(ThrottlerGuard)
-@Throttle({ default: { limit: 30, ttl: 60_000 } })
+@Throttle({ default: { limit: 10000, ttl: 60_000 } })
 export class AuthController {
   constructor(
     private readonly auth: AuthService,

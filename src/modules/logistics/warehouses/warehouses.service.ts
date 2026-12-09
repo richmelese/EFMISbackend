@@ -389,9 +389,21 @@ export class WarehousesService {
       receivedMt: number;
       status: string;
     }>;
+    const issuedRows = rows.length
+      ? ((await this.ds.query(
+          `SELECT t.reference_id AS "allocationId", p.sku, SUM(-t.on_hand_delta)::float8 AS qty
+             FROM inventory_transactions t
+             JOIN products p ON p.id = t.product_id
+            WHERE t.reference_type = 'PC_ISSUE' AND t.reference_id = ANY($1)
+            GROUP BY t.reference_id, p.sku`,
+          [rows.map(r => r.allocationId)]
+        )) as Array<{ allocationId: string; sku: string; qty: number }>)
+      : [];
     return rows.map(r => {
       const totalMt = round(r.npsbMt + r.ureaMt + r.otherMt, 3);
-      return { ...r, totalMt, remainingMt: round(Math.max(0, totalMt - r.receivedMt), 3) };
+      const issuedBySku: Record<string, number> = {};
+      for (const i of issuedRows) if (i.allocationId === r.allocationId) issuedBySku[i.sku] = round(Number(i.qty) || 0, 3);
+      return { ...r, totalMt, remainingMt: round(Math.max(0, totalMt - r.receivedMt), 3), issuedBySku };
     });
   }
 
@@ -402,9 +414,17 @@ export class WarehousesService {
     if (wh.kind !== 'UNION_STORE' || !wh.adminUnitId) {
       throw Errors.unprocessable('Only Union Store warehouses can issue stock directly to member PCs');
     }
+    const lines = dto.items?.length
+      ? dto.items.map(i => ({ productId: i.productId, quantity: i.quantity, lotNumber: i.lotNumber ?? null }))
+      : [{ productId: dto.productId as string, quantity: dto.quantity as number, lotNumber: dto.lotNumber ?? null }];
+    if (new Set(lines.map(l => l.productId)).size !== lines.length) {
+      throw Errors.unprocessable('Each product can appear only once per issue; combine the quantities into one line');
+    }
+    const totalQty = round(lines.reduce((s, l) => s + l.quantity, 0), 3);
     return this.ds.transaction(async m => {
-      const product = await m.getRepository(Product).findOneBy({ id: dto.productId });
-      if (!product) throw Errors.notFound('Product');
+      const products = await m.getRepository(Product).findBy({ id: In(lines.map(l => l.productId)) });
+      const productById = new Map(products.map(p => [p.id, p]));
+      if (products.length !== lines.length) throw Errors.notFound('Product');
       const qaRepo = m.getRepository(QuotaAllocation);
       const qa = await qaRepo.findOne({ where: { id: dto.allocationId }, lock: { mode: 'pessimistic_write' } });
       if (!qa || qa.level !== 'PC') throw Errors.notFound('PC quota allocation');
@@ -418,25 +438,31 @@ export class WarehousesService {
       const qaTotal = round((qa.npsbMt || 0) + (qa.ureaMt || 0) + (qa.otherMt || 0), 3);
       const already = round(qa.receivedMt || 0, 3);
       const remaining = round(Math.max(0, qaTotal - already), 3);
-      if (dto.quantity > remaining + 0.001) {
+      if (totalQty > remaining + 0.001) {
         throw Errors.unprocessable(
-          `Cannot issue ${dto.quantity} MT to ${qa.recipientName}: only ${remaining} MT remaining of ${qaTotal} MT quota`,
+          `Cannot issue ${totalQty} MT to ${qa.recipientName}: only ${remaining} MT remaining of ${qaTotal} MT quota`,
           { remainingMt: remaining, totalMt: qaTotal }
         );
       }
       const noteText = `Issued to ${qa.recipientName} (${qa.id})${dto.notes?.trim() ? ` · ${dto.notes.trim()}` : ''}`;
-      const moved = await this.inventory.withdraw(
-        wh.id,
-        product.id,
-        dto.quantity,
-        'DISPATCH',
-        { type: 'PC_ISSUE', id: qa.id },
-        user.name,
-        { lotNumber: dto.lotNumber ?? null },
-        m,
-        noteText
-      );
-      const qaReceived = round(already + dto.quantity, 3);
+      const issued: Array<{ productId: string; productSku: string; quantity: number; lots: unknown }> = [];
+      // Lock balances in a stable order so concurrent multi-product issues cannot deadlock.
+      for (const l of [...lines].sort((a, b) => a.productId.localeCompare(b.productId))) {
+        const product = productById.get(l.productId)!;
+        const lots = await this.inventory.withdraw(
+          wh.id,
+          product.id,
+          l.quantity,
+          'DISPATCH',
+          { type: 'PC_ISSUE', id: qa.id },
+          user.name,
+          { lotNumber: l.lotNumber },
+          m,
+          noteText
+        );
+        issued.push({ productId: product.id, productSku: product.sku, quantity: l.quantity, lots });
+      }
+      const qaReceived = round(already + totalQty, 3);
       const qaStatus = qaReceived >= qaTotal - 0.001 ? 'Delivered' : qaReceived > 0 ? 'Partially Delivered' : qa.status;
       const qaRecon = Math.abs(qaReceived - qaTotal) < 0.01 ? 'Reconciled' : 'Pending';
       await qaRepo.update(
@@ -447,7 +473,14 @@ export class WarehousesService {
         user,
         'STOCK_ISSUED_TO_PC',
         qa.id,
-        { warehouseId: wh.id, warehouseCode: wh.code, productSku: product.sku, quantity: dto.quantity, receivedMt: qaReceived, status: qaStatus },
+        {
+          warehouseId: wh.id,
+          warehouseCode: wh.code,
+          items: issued.map(i => ({ productSku: i.productSku, quantity: i.quantity })),
+          quantity: totalQty,
+          receivedMt: qaReceived,
+          status: qaStatus
+        },
         ctx,
         m
       );
@@ -455,12 +488,13 @@ export class WarehousesService {
         warehouseId: wh.id,
         allocationId: qa.id,
         pcName: qa.recipientName,
-        productSku: product.sku,
-        quantity: dto.quantity,
+        productSku: issued.map(i => i.productSku).join(', '),
+        quantity: totalQty,
+        items: issued,
         receivedMt: qaReceived,
         remainingMt: round(Math.max(0, qaTotal - qaReceived), 3),
         status: qaStatus,
-        lots: moved
+        lots: issued.flatMap(i => i.lots as unknown[])
       };
     });
   }

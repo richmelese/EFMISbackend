@@ -23,7 +23,7 @@ const WAREHOUSES: Array<{ code: string; name: string; kind: string; lat: number;
   { code: 'WH-ASELLA-UNION', name: 'Asella Union Store (Oromia PC Hub)', kind: 'UNION_STORE', lat: 7.9500, lng: 39.1330, capacity: 5000, regionId: 'REG-OROMIA', adminUnitId: 'UNI-OR-ASELLA', address: 'Asella, Arsi Zone, Oromia' },
   { code: 'WH-KOMBOLCHA', name: 'Kombolcha Regional Hub', kind: 'REGIONAL_DEPOT', lat: 11.0849, lng: 39.7292, capacity: 80000, regionId: 'REG-AMHARA', adminUnitId: 'REG-AMHARA', address: 'Kombolcha, South Wollo' },
   { code: 'WH-DEBREM-UNION', name: 'Debre Markos Union Store (Amhara PC Hub)', kind: 'UNION_STORE', lat: 10.3340, lng: 37.7270, capacity: 5000, regionId: 'REG-AMHARA', adminUnitId: 'UNI-AM-DEBREM', address: 'Debre Markos Zuria, East Gojjam, Amhara' },
-  { code: 'WH-ALEFA-UNION', name: 'Alefa Union Store (Amhara PC Hub)', kind: 'UNION_STORE', lat: 11.8830, lng: 36.9330, capacity: 4000, regionId: 'REG-AMHARA', adminUnitId: 'UNI-AM-ALEFA', address: 'Alefa, Central Gondar, Amhara' },
+  { code: 'WH-ALEFA-UNION', name: 'Alefa Union Store (Amhara PC Hub)', kind: 'UNION_STORE', lat: 11.8830, lng: 36.9330, capacity: 4000, regionId: 'REG-AMHARA', adminUnitId: 'UNI-WD-ALEFA', address: 'Alefa, Central Gondar, Amhara' },
   { code: 'WH-DJIBOUTI', name: 'Djibouti DMP Port Terminal', kind: 'PORT', lat: 11.5951, lng: 43.1253, capacity: 300000, regionId: null, adminUnitId: 'ET', address: 'Doraleh Multipurpose Port, Djibouti' }
 ];
 
