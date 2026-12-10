@@ -216,7 +216,8 @@ export class DrilldownService {
   }
 
   private async childUnits(user: AuthUser, unit: AdminUnit, seasonId: string, stage: TotalStage, type: string | null): Promise<DrilldownChildDto[]> {
-    const children = (await this.adminUnits.children(unit.id)).filter(c => c.active);
+    // Unions only deliver fertilizer; they never carry demand, so they are left out of the demand breakdown.
+    const children = (await this.adminUnits.children(unit.id)).filter(c => c.active && c.type !== 'UNION');
     const visible: AdminUnit[] = [];
     for (const c of children) if (isNational(user) || unitVisible(user, (await this.adminUnits.unitRef(c))!)) visible.push(c);
     if (!visible.length) return [];

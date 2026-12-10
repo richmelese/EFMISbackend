@@ -46,7 +46,7 @@ export const PERMISSIONS = {
   'region:review': [Role.REGION, Role.ADMIN],
   'region:approve': [Role.REGION, Role.ADMIN],
   'review:comment': [...FIELD, Role.MOA, Role.FTWG, Role.ADMIN],
-  'region:analyze': [Role.REGION, Role.ZONE, ...NATIONAL_VIEW],
+  'region:analyze': [Role.REGION, ...NATIONAL_VIEW],
   'region:submit': [Role.REGION, Role.ADMIN],
   'national:read': [Role.REGION, Role.EABC, ...NATIONAL_VIEW],
   'national:edit': [Role.MOA, Role.ADMIN],
