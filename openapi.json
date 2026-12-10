@@ -3005,7 +3005,42 @@
             "bearer": []
           }
         ],
-        "summary": "All seasons, newest first",
+        "summary": "All seasons, newest first, with live days-remaining metrics",
+        "tags": [
+          "Seasons"
+        ]
+      },
+      "post": {
+        "operationId": "SeasonsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSeasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a new planting season in PLANNING state (audited)",
         "tags": [
           "Seasons"
         ]
@@ -3069,6 +3104,261 @@
           }
         ],
         "summary": "One season",
+        "tags": [
+          "Seasons"
+        ]
+      },
+      "patch": {
+        "operationId": "SeasonsController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSeasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit season name or extend/adjust dates (audited)",
+        "tags": [
+          "Seasons"
+        ]
+      },
+      "delete": {
+        "operationId": "SeasonsController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an unused PLANNING season (audited)",
+        "tags": [
+          "Seasons"
+        ]
+      }
+    },
+    "/api/v1/seasons/{id}/activate": {
+      "post": {
+        "operationId": "SeasonsController_activate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateSeasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch active current season (OPEN) and optionally close the outgoing season (audited)",
+        "tags": [
+          "Seasons"
+        ]
+      }
+    },
+    "/api/v1/seasons/{id}/hold": {
+      "post": {
+        "operationId": "SeasonsController_hold_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldSeasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Put a season on hold (pauses new demand capture; audited)",
+        "tags": [
+          "Seasons"
+        ]
+      }
+    },
+    "/api/v1/seasons/{id}/resume": {
+      "post": {
+        "operationId": "SeasonsController_resume_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeasonActionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume an ON_HOLD or CLOSED season back to OPEN (audited)",
+        "tags": [
+          "Seasons"
+        ]
+      }
+    },
+    "/api/v1/seasons/{id}/close": {
+      "post": {
+        "operationId": "SeasonsController_close_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeasonActionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close a non-current season (locks demand submissions; audited)",
         "tags": [
           "Seasons"
         ]
@@ -9621,6 +9911,14 @@
             }
           },
           {
+            "name": "season",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "lang",
             "required": false,
             "in": "query",
@@ -9649,7 +9947,7 @@
             "bearer": []
           }
         ],
-        "summary": "Allocation lines (filters: level, parentId, regionId, status; lang=en|am)",
+        "summary": "Allocation lines (filters: level, parentId, regionId, status, season; lang=en|am)",
         "tags": [
           "Quota Allocation (REQ-1.4)"
         ]
@@ -9669,6 +9967,14 @@
           },
           {
             "name": "lang",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "season",
             "required": false,
             "in": "query",
             "schema": {
@@ -12772,6 +13078,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "season",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12902,6 +13216,45 @@
           }
         ],
         "summary": "Create a product (SKU unique, upper-case)",
+        "tags": [
+          "Logistics · Warehouses & inventory"
+        ]
+      }
+    },
+    "/api/v1/products/{id}": {
+      "patch": {
+        "operationId": "ProductsController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a product: name, unit, cargo type, active (SKU is fixed; audited)",
         "tags": [
           "Logistics · Warehouses & inventory"
         ]
@@ -16406,6 +16759,53 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Search trip number, shipment number / waybill, truck plate, driver name",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "required": false,
+            "in": "query",
+            "description": "Trips with a shipment from or to this warehouse",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "delayed",
+            "required": false,
+            "in": "query",
+            "description": "Only trips carrying a delayed shipment",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "plannedStartAt ≥ from (ISO date/time)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "plannedStartAt ≤ to (ISO date/time)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19521,6 +19921,7 @@
             "enum": [
               "PLANNING",
               "OPEN",
+              "ON_HOLD",
               "CLOSED"
             ],
             "type": "string"
@@ -19528,6 +19929,44 @@
           "isCurrent": {
             "type": "boolean",
             "description": "The season new records default to"
+          },
+          "holdReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "heldAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "dayOfSeason": {
+            "type": "number",
+            "description": "Days elapsed since startsOn (live)"
+          },
+          "daysToDeadline": {
+            "type": "number",
+            "description": "Days remaining until collectionDeadline (live)"
+          },
+          "daysToEnd": {
+            "type": "number",
+            "description": "Days remaining until endsOn (live)"
+          },
+          "phase": {
+            "enum": [
+              "UPCOMING",
+              "BASAL_WINDOW",
+              "TOP_DRESS_WINDOW",
+              "WINDOW_CLOSED",
+              "ENDED"
+            ],
+            "type": "string"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "description": "True when the season is PLANNING, not current, and has no linked demand/quota records"
           }
         },
         "required": [
@@ -19540,6 +19979,132 @@
           "collectionDeadline",
           "status",
           "isCurrent"
+        ]
+      },
+      "CreateSeasonDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "MEHER",
+              "BELG",
+              "IRRIGATION"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "type": "number",
+            "minimum": 2020,
+            "maximum": 2100,
+            "example": 2027
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 60,
+            "example": "Belg 2027"
+          },
+          "startsOn": {
+            "type": "string",
+            "example": "2027-02-01"
+          },
+          "endsOn": {
+            "type": "string",
+            "example": "2027-05-31"
+          },
+          "collectionDeadline": {
+            "type": "string",
+            "example": "2027-04-30"
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "example": "Create upcoming Belg 2027 planning season"
+          }
+        },
+        "required": [
+          "type",
+          "year"
+        ]
+      },
+      "UpdateSeasonDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 60,
+            "example": "Meher 2026"
+          },
+          "startsOn": {
+            "type": "string",
+            "example": "2026-06-01"
+          },
+          "endsOn": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "collectionDeadline": {
+            "type": "string",
+            "example": "2026-12-15"
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "example": "Extended deadline due to late onset of rainfall"
+          }
+        },
+        "required": [
+          "justification"
+        ]
+      },
+      "ActivateSeasonDto": {
+        "type": "object",
+        "properties": {
+          "closePrevious": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also mark the outgoing current season CLOSED"
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "example": "Opening Belg 2027 demand collection and planning"
+          }
+        },
+        "required": [
+          "justification"
+        ]
+      },
+      "HoldSeasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "example": "Temporarily pausing demand submissions pending MoA deadline extension"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SeasonActionDto": {
+        "type": "object",
+        "properties": {
+          "justification": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "example": "Closing completed season after distribution"
+          }
+        },
+        "required": [
+          "justification"
         ]
       },
       "WorkflowCaseDto": {
@@ -27980,6 +28545,29 @@
           "sku",
           "name"
         ]
+      },
+      "UpdateProductDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10
+          },
+          "cargoType": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 30
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
       },
       "LotQcDto": {
         "type": "object",

@@ -25,6 +25,7 @@ export interface AllocationFilter {
   parentId?: string;
   regionId?: string;
   status?: string;
+  season?: string;
 }
 
 @Injectable()
@@ -255,13 +256,16 @@ export class QuotaService {
     if (f.parentId) where.parentId = f.parentId;
     if (f.regionId) where.regionId = f.regionId;
     if (f.status) where.status = f.status;
+    if (f.season) where.season = f.season;
     const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
     return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang, user));
   }
 
-  async downward(user: AuthUser, regionIdQ?: string, lang?: string) {
+  async downward(user: AuthUser, regionIdQ?: string, lang?: string, season?: string) {
     const regionId = regionIdQ || user.regionId || 'REG-OROMIA';
-    const rows = await this.allocations.find({ where: { regionId, level: Not('REGION') }, order: { sort: 'ASC', createdAt: 'ASC' } });
+    const where: any = { regionId, level: Not('REGION') };
+    if (season) where.season = season;
+    const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
     return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang, user));
   }
 

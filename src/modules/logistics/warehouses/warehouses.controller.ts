@@ -66,8 +66,8 @@ export class WarehousesController {
   @Get(':id/member-pcs')
   @RequirePermissions('warehouses:read', 'inventory:transact')
   @ApiOperation({ summary: 'Member PC quotas linked to a Union Store warehouse' })
-  memberPcs(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.svc.memberPcs(user, id);
+  memberPcs(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Query('season') season?: string) {
+    return this.svc.memberPcs(user, id, season);
   }
 
   @Post(':id/issue-to-pc')

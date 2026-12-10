@@ -30,26 +30,31 @@ export class UssdService {
     private readonly audit: AuditService
   ) {}
 
-  private async pcAllocation(phone?: string) {
+  /** Unit ids (most specific first) of the user registered on this phone. */
+  private async unitsForPhone(phone?: string): Promise<string[]> {
+    if (!phone) return [];
+    const [u] = await this.ds.query(
+      `SELECT admin_unit_id AS "adminUnitId", kebele_id AS "kebeleId", woreda_id AS "woredaId", region_id AS "regionId"
+       FROM users WHERE phone = $1 LIMIT 1`,
+      [phone.replace(/\s+/g, '')]
+    );
+    return [u?.adminUnitId, u?.kebeleId, u?.woredaId, u?.regionId].filter(Boolean);
+  }
+
+  /** Signed-in caller's units come first; otherwise look the caller up by phone. */
+  private async pcAllocation(phone?: string, callerUnits?: string[]) {
     let a: QuotaAllocation | null = null;
-    if (phone) {
-      const clean = phone.replace(/\s+/g, '');
-      const [u] = await this.ds.query(
-        `SELECT admin_unit_id AS "adminUnitId", kebele_id AS "kebeleId", woreda_id AS "woredaId", region_id AS "regionId"
-         FROM users WHERE phone = $1 LIMIT 1`,
-        [clean]
-      );
-      const unitIds = [u?.adminUnitId, u?.kebeleId, u?.woredaId, u?.regionId].filter(Boolean);
-      if (unitIds.length) {
-        a = await this.allocations
-          .createQueryBuilder('a')
-          .where('a.unitId IN (:...unitIds)', { unitIds })
-          .orderBy("CASE WHEN a.level = 'PC' THEN 0 ELSE 1 END", 'ASC')
-          .addOrderBy('a.sort', 'ASC')
-          .getOne();
-      }
+    const unitIds = callerUnits?.length ? callerUnits : await this.unitsForPhone(phone);
+    if (unitIds.length) {
+      a = await this.allocations
+        .createQueryBuilder('a')
+        .where('a.unitId IN (:...unitIds)', { unitIds })
+        .orderBy("CASE WHEN a.level = 'PC' THEN 0 ELSE 1 END", 'ASC')
+        .addOrderBy('a.sort', 'ASC')
+        .getOne();
     }
-    if (!a) {
+    // A signed-in caller must only ever see their own cooperative — never another one as a stand-in.
+    if (!a && !callerUnits?.length) {
       a = await this.allocations.findOne({ where: { level: 'PC' }, order: { sort: 'ASC' } });
     }
     if (!a) return null;
@@ -66,7 +71,7 @@ export class UssdService {
     };
   }
 
-  async reply(steps: string[], phone: string | undefined, lang: string): Promise<string> {
+  async reply(steps: string[], phone: string | undefined, lang: string, callerUnits?: string[]): Promise<string> {
     const l = lang === 'am' ? 'am' : lang === 'om' ? 'om' : 'en';
     const am = l === 'am';
     const om = l === 'om';
@@ -75,7 +80,7 @@ export class UssdService {
     if (!steps.length || last === '0' || last === '*804#' || last === '') return `CON ${MENU[l]}`;
     const first = steps[0];
     if (first === '1') {
-      const a = await this.pcAllocation(phone);
+      const a = await this.pcAllocation(phone, callerUnits);
       if (a) {
         const pending = Math.round(Math.max(a.totalMT - a.receivedMT, 0) * 10);
         if (am) {
@@ -94,7 +99,7 @@ export class UssdService {
     }
     if (first === '3') {
       const w = (await this.warehouses.findOne({ where: { name: ILike('Nazret%') } })) || (await this.warehouses.findOne({ where: {}, order: { sort: 'ASC' } }));
-      const a = await this.pcAllocation();
+      const a = await this.pcAllocation(phone, callerUnits);
       const recQ = a ? Math.round(a.receivedMT * 10) : 0;
       let hub = '';
       if (w) {
@@ -126,7 +131,7 @@ export class UssdService {
     return this.reply(steps, phone, lang);
   }
 
-  async simulator(input: string, sessionId: string | undefined, phone: string | undefined, lang: string) {
+  async simulator(input: string, sessionId: string | undefined, phone: string | undefined, lang: string, callerUnits?: string[]) {
     const sid = `sim:${sessionId || 'simulator'}`;
     const s = await this.sessions.findOneBy({ sessionId: sid });
     let prev: string[] = [];
@@ -138,7 +143,7 @@ export class UssdService {
     if (value === '0' || value === '*804#' || value === '') steps = [];
     else if (prev.length === 1 && prev[0] === '4') steps = ['4', value];
     else steps = [value];
-    const reply = await this.reply(steps, phone, lang);
+    const reply = await this.reply(steps, phone, lang, callerUnits);
     if (reply.startsWith('END')) await this.sessions.delete({ sessionId: sid });
     else await this.sessions.save({ sessionId: sid, phone: phone || null, state: steps.length ? JSON.stringify(steps) : 'MAIN' });
     return { screen: reply.replace(/^(CON|END) /, ''), sessionEnded: reply.startsWith('END') };

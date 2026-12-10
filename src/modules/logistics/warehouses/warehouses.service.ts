@@ -378,11 +378,14 @@ export class WarehousesService {
     return dto.type === 'TRANSFER' || items.length > 1 ? { items } : items[0];
   }
 
-  async memberPcs(user: AuthUser, warehouseId: string) {
+  async memberPcs(user: AuthUser, warehouseId: string, season?: string) {
     this.assertWarehouseAccess(user, warehouseId);
     const wh = await this.warehouses.findOneBy({ id: warehouseId });
     if (!wh) throw Errors.notFound('Warehouse');
     if (wh.kind !== 'UNION_STORE' || !wh.adminUnitId) return [];
+    const params: unknown[] = [wh.adminUnitId];
+    const seasonClause = season ? `AND a.season = $2` : '';
+    if (season) params.push(season);
     const rows = (await this.ds.query(
       `SELECT a.id AS "allocationId", a.unit_id AS "pcId", a.recipient_name AS "pcName",
               a.season, COALESCE(a.npsb_mt, 0)::float8 AS "npsbMt",
@@ -392,9 +395,9 @@ export class WarehousesService {
               a.status
        FROM admin_units u
        JOIN quota_allocations a ON a.unit_id = u.id AND a.level = 'PC'
-       WHERE u.type = 'PC' AND u.union_id = $1 AND u.active = true
+       WHERE u.type = 'PC' AND u.union_id = $1 AND u.active = true ${seasonClause}
        ORDER BY a.season DESC, u.sort ASC, u.name ASC`,
-      [wh.adminUnitId]
+      params
     )) as Array<{
       allocationId: string;
       pcId: string;

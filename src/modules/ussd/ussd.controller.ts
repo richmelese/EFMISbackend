@@ -2,7 +2,8 @@ import { Body, Controller, Headers, HttpCode, Post, Query, Res } from '@nestjs/c
 import { ConfigService } from '@nestjs/config';
 import { ApiConsumes, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { Public } from '../../common/decorators';
+import { CurrentUser, Public } from '../../common/decorators';
+import type { AuthUser } from '../../common/types/auth-user';
 import { Errors } from '../../common/utils/errors';
 import { UssdRequestDto } from './dto/ussd.dto';
 import { UssdService } from './ussd.service';
@@ -29,5 +30,14 @@ export class UssdController {
       return reply;
     }
     return this.svc.simulator(dto.input, dto.sessionId, dto.phoneNumber, lang);
+  }
+
+  @Post('simulator')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'In-app *804# simulator for the signed-in user: answers for their own cooperative / unit' })
+  simulator(@Body() dto: UssdRequestDto, @CurrentUser() user: AuthUser) {
+    const lang = String(dto.lang || user.preferredLanguage || 'en').toLowerCase();
+    const units = [user.adminUnitId, user.kebeleId, user.woredaId, user.regionId].filter((u): u is string => !!u);
+    return this.svc.simulator(dto.input ?? '', dto.sessionId, dto.phoneNumber || user.phone || undefined, lang, units);
   }
 }

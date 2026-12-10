@@ -6,7 +6,7 @@ import type { SeasonStatus, SeasonType } from '../season-calendar';
 @Index('UQ_seasons_type_year', ['type', 'year'], { unique: true })
 @Index('UQ_seasons_current', ['isCurrent'], { unique: true, where: 'is_current' })
 @Check('CHK_seasons_type', `type IN ('MEHER', 'BELG', 'IRRIGATION')`)
-@Check('CHK_seasons_status', `status IN ('PLANNING', 'OPEN', 'CLOSED')`)
+@Check('CHK_seasons_status', `status IN ('PLANNING', 'OPEN', 'ON_HOLD', 'CLOSED')`)
 @Check('CHK_seasons_dates', 'ends_on >= starts_on')
 export class Season {
   /** e.g. MEHER-2026 */
@@ -40,6 +40,15 @@ export class Season {
   /** The season new records default to (exactly one) */
   @Column({ type: 'boolean', default: false })
   isCurrent: boolean;
+
+  @Column({ type: 'text', nullable: true })
+  holdReason: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  heldAt: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  closedAt: Date | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

@@ -155,6 +155,7 @@ export class DemandService implements OnModuleInit {
       season = await this.seasons.current();
       if (!season) throw Errors.badRequest('No active agricultural season found');
     }
+    this.assertSeasonWritable(season);
 
     const farms = await this.farmsRepo.find({ where: { farmerId: farmer.id, active: true } });
     // The crop chosen on the form is the one the recommendation (and the farmer record) use.
@@ -252,6 +253,8 @@ export class DemandService implements OnModuleInit {
     if (unitRef) assertInScope(user, unitRef, 'demand submission');
 
     this.assertChangeable(sub);
+    const subSeason = await this.seasonsRepo.findOne({ where: { id: sub.seasonId } });
+    if (subSeason) this.assertSeasonWritable(subSeason);
     await this.ds.transaction(async m => {
       if (dto.notes !== undefined) sub.notes = dto.notes;
       if (dto.status !== undefined) {
@@ -517,6 +520,17 @@ export class DemandService implements OnModuleInit {
       notes: `Cloned from previous season (${previous.season?.name || previous.seasonId})`,
       lines: clonedLines
     });
+  }
+
+  private assertSeasonWritable(season: Season) {
+    if (season.status === 'ON_HOLD') {
+      throw Errors.conflict(
+        `Season ${season.name} is currently ON HOLD${season.holdReason ? `: ${season.holdReason}` : ''}. Demand submissions are paused.`
+      );
+    }
+    if (season.status === 'CLOSED') {
+      throw Errors.conflict(`Season ${season.name} is CLOSED and no longer accepts demand changes.`);
+    }
   }
 
   async findByFarmer(farmerId: string): Promise<DemandSubmission[]> {

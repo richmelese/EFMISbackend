@@ -702,10 +702,18 @@ export class FarmersService {
         });
       }
       if (lines.length) {
-        await m.getRepository(FarmerDemand).insert(lines.map(l => ({ ...l, farmerId: id })));
         const seasonRow = await m.getRepository(Season).findOne({
           where: [{ name: season }, { id: season }]
         });
+        if (seasonRow?.status === 'ON_HOLD') {
+          throw Errors.conflict(
+            `Season ${seasonRow.name} is currently ON HOLD${seasonRow.holdReason ? `: ${seasonRow.holdReason}` : ''}. Demand submissions are paused.`
+          );
+        }
+        if (seasonRow?.status === 'CLOSED') {
+          throw Errors.conflict(`Season ${seasonRow.name} is CLOSED and no longer accepts demand submissions.`);
+        }
+        await m.getRepository(FarmerDemand).insert(lines.map(l => ({ ...l, farmerId: id })));
         const seasonId = seasonRow?.id || 'MEHER-2026';
         const subId = submissionId(seasonId, id);
         const totalReq = round(lines.reduce((s, l) => s + l.requestedQtl, 0));

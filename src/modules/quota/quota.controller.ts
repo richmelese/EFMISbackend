@@ -281,13 +281,13 @@ export class QuotaController {
 
   @Get('allocations')
   @RequirePermissions('quota:read', 'shipments:manage')
-  @ApiOperation({ summary: 'Allocation lines (filters: level, parentId, regionId, status; lang=en|am)' })
+  @ApiOperation({ summary: 'Allocation lines (filters: level, parentId, regionId, status, season; lang=en|am)' })
   async allocations(
     @CurrentUser() user: AuthUser, @Req() req: Request, @Res({ passthrough: true }) res: Response,
     @Query('level') level?: string, @Query('parentId') parentId?: string, @Query('regionId') regionId?: string,
-    @Query('status') status?: string, @Query('lang') lang?: string
+    @Query('status') status?: string, @Query('season') season?: string, @Query('lang') lang?: string
   ) {
-    return paginate(req, res, await this.quota.list(user, { level, parentId, regionId, status }, lang));
+    return paginate(req, res, await this.quota.list(user, { level, parentId, regionId, status, season }, lang));
   }
 
   @Get('allocations/downward')
@@ -295,9 +295,9 @@ export class QuotaController {
   @ApiOperation({ summary: 'Downward dispatch table: every line below the regional line' })
   async downward(
     @CurrentUser() user: AuthUser, @Req() req: Request, @Res({ passthrough: true }) res: Response,
-    @Query('regionId') regionId?: string, @Query('lang') lang?: string
+    @Query('regionId') regionId?: string, @Query('lang') lang?: string, @Query('season') season?: string
   ) {
-    return paginate(req, res, await this.quota.downward(user, regionId, lang));
+    return paginate(req, res, await this.quota.downward(user, regionId, lang, season));
   }
 
   @Get('my-allocation')

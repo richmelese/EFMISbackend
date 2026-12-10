@@ -100,8 +100,11 @@ export class QuotaLettersService {
       }
 
       for (const r of regions) {
+        const regionLine = await m.getRepository(QuotaAllocation).findOne({
+          where: { regionId: r.id, level: 'REGION', season }
+        });
         const lines = await m.getRepository(QuotaAllocation).find({
-          where: { regionId: r.id, parentId: `QA-${r.code}-REGION` },
+          where: { regionId: r.id, parentId: regionLine?.id || `QA-${r.code}-REGION`, season },
           order: { id: 'ASC', createdAt: 'ASC' }
         });
         const count = await m.getRepository(QuotaLetter).count();

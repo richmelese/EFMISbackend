@@ -15,6 +15,8 @@ import { AuthService } from '../auth/auth.service';
 import { WorkflowService } from '../workflow/workflow.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { StorageService } from '../storage/storage.service';
+import { SeasonsService } from '../seasons/seasons.service';
+import { seasonMetrics } from '../seasons/season-calendar';
 
 export interface SchedulerSummary {
   kebeleEscalations: number;
@@ -31,6 +33,7 @@ export interface SchedulerSummary {
   allocationReminders: number;
   allocationEscalations: number;
   staleFeeds: number;
+  seasonDeadlines: number;
 }
 
 const age = (d: Date | string) => daysSince(typeof d === 'string' ? parseStamp(d) : d);
@@ -55,7 +58,8 @@ export class SchedulerService {
     private readonly auth: AuthService,
     private readonly workflow: WorkflowService,
     private readonly outbox: OutboxService,
-    private readonly storage: StorageService
+    private readonly storage: StorageService,
+    private readonly seasons: SeasonsService
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR, { name: 'efmis-workflow-scheduler' })
@@ -79,7 +83,7 @@ export class SchedulerService {
   }
 
   private async execute(): Promise<SchedulerSummary> {
-    const summary: SchedulerSummary = { kebeleEscalations: 0, reminders: 0, signatureEscalations: 0, letterReminders: 0, poEscalations: 0, slaEscalations: 0, unsnoozed: 0, workflowReminders: 0, workflowEscalations: 0, outboxAckOverdue: 0, storageRetentionApplied: 0, allocationReminders: 0, allocationEscalations: 0, staleFeeds: 0 };
+    const summary: SchedulerSummary = { kebeleEscalations: 0, reminders: 0, signatureEscalations: 0, letterReminders: 0, poEscalations: 0, slaEscalations: 0, unsnoozed: 0, workflowReminders: 0, workflowEscalations: 0, outboxAckOverdue: 0, storageRetentionApplied: 0, allocationReminders: 0, allocationEscalations: 0, staleFeeds: 0, seasonDeadlines: 0 };
     const escalationDays = Number(await this.settings.get('kebeleEscalationDays', this.config.get<number>('kebeleEscalationDays') ?? 7)) || 7;
     const today = nowStamp().slice(0, 10);
     const lastRun = await this.settings.get<any>('schedulerLastRun', null);
@@ -240,6 +244,62 @@ export class SchedulerService {
     }
 
     summary.storageRetentionApplied = (await this.storage.applyPendingRetention()).applied;
+
+    // Season deadline & expiry checks (alerts Admin/MoA to extend, hold, or close)
+    const activeSeasons = (await this.seasons.list()).filter(s => s.status === 'OPEN' || s.isCurrent);
+    for (const s of activeSeasons) {
+      if (s.status !== 'OPEN') continue;
+      const m = seasonMetrics(s, now);
+      if (m.daysToDeadline < 0) {
+        await this.alerts.raise({
+          severity: 'HIGH_ORANGE',
+          title: `Season collection deadline passed: ${s.name}`,
+          category: 'Governance',
+          trigger: `Collection deadline ${s.collectionDeadline} passed (${Math.abs(m.daysToDeadline)} day(s) overdue)`,
+          affectedArea: 'National',
+          actionRequired: 'Extend season dates, put the season on hold, or close and activate the next season in System Settings',
+          sourceType: 'SEASON',
+          sourceId: s.id,
+          dedupeKey: `SEASON-DEADLINE-PASSED-${s.id}-${today}`
+        });
+        if (daily) {
+          await this.notifications.notify({
+            role: 'ADMIN',
+            title: `Action needed: ${s.name} collection deadline passed`,
+            message: `Collection closed on ${s.collectionDeadline}. Extend dates, hold, or switch season in Configurations > System Settings.`,
+            channels: ['IN_APP']
+          });
+        }
+        summary.seasonDeadlines++;
+      } else if (m.daysToDeadline <= 7 && daily) {
+        await this.alerts.raise({
+          severity: 'MEDIUM_YELLOW',
+          title: `${s.name} demand collection closes in ${m.daysToDeadline} day(s)`,
+          category: 'Governance',
+          trigger: `Collection deadline ${s.collectionDeadline}`,
+          affectedArea: 'National',
+          actionRequired: 'Review pending kebele/woreda demand packages or extend deadline if needed',
+          sourceType: 'SEASON',
+          sourceId: s.id,
+          dedupeKey: `SEASON-DEADLINE-SOON-${s.id}-${today}`
+        });
+        summary.seasonDeadlines++;
+      }
+      if (m.daysToEnd < 0) {
+        await this.alerts.raise({
+          severity: 'HIGH_ORANGE',
+          title: `Season end date passed while still OPEN: ${s.name}`,
+          category: 'Governance',
+          trigger: `Ended on ${s.endsOn}`,
+          affectedArea: 'National',
+          actionRequired: 'Close the season or activate the next planting season in System Settings',
+          sourceType: 'SEASON',
+          sourceId: s.id,
+          dedupeKey: `SEASON-ENDED-${s.id}-${today}`
+        });
+        summary.seasonDeadlines++;
+      }
+    }
 
     await this.auth.purgeExpired();
     await this.settings.set('schedulerLastRun', { at: nowStamp(), date: today, summary }, 'scheduler');
