@@ -102,6 +102,17 @@ export class StageCardDto {
   @ApiPropertyOptional({ example: true, description: 'Kebele stage: the package was submitted automatically at the deadline' }) auto?: boolean;
 }
 
+export class AllocationCardDto {
+  @ApiProperty({ example: 6, description: 'Allocated MT (all types, or the `type` asked for), carry-over not included' }) mt: number;
+  @ApiProperty({ example: 60 }) quintals: number;
+  @ApiProperty({ example: 3 }) npsbMt: number;
+  @ApiProperty({ example: 3 }) ureaMt: number;
+  @ApiProperty({ example: 0 }) otherMt: number;
+  @ApiProperty({ example: 0, description: 'MT already received by the unit' }) receivedMt: number;
+  @ApiProperty({ example: 'Kebele Signed', description: 'Status of the allocation (or of the latest one, for a whole country)' }) status: string;
+  @ApiProperty({ example: 1, description: 'How many allocations were summed (several regions at country level)' }) count: number;
+}
+
 export class UnitTotalsDto {
   @ApiProperty({ example: 2100, description: 'All fertilizer types (or the `type` asked for)' }) quintals: number;
   @ApiProperty({ example: 210 }) mt: number;
@@ -141,6 +152,7 @@ export class DrilldownDto {
   @ApiProperty({ example: { KEBELE_APPROVED: { quintals: 2100, mt: 210, farmers: 400 } }, description: 'The unit at every stage' })
   stages: Record<string, StageTotalDto>;
   @ApiProperty({ type: [StageCardDto], description: 'The unit’s own approval and the next level’s, with state and approver; the cards of the screen' }) cards: StageCardDto[];
+  @ApiProperty({ type: AllocationCardDto, nullable: true, description: 'The quota allocated to this unit for the season; null until one exists' }) allocation: AllocationCardDto | null;
   @ApiProperty({ example: 'KEBELE', description: 'What the children are: a unit type, or FARMER' }) childLevel: string;
   @ApiProperty({ type: [DrilldownChildDto] }) children: DrilldownChildDto[];
   @ApiPropertyOptional({ example: 236, description: 'Farmer level: requests in the season (all pages)' }) totalChildren?: number;

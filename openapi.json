@@ -14242,6 +14242,31 @@
         ]
       }
     },
+    "/api/ussd/simulator": {
+      "post": {
+        "operationId": "UssdController_simulator",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UssdRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "In-app *804# simulator for the signed-in user: answers for their own cooperative / unit",
+        "tags": [
+          "USSD *804# (REQ-1.4-008)"
+        ]
+      }
+    },
     "/api/meta": {
       "get": {
         "operationId": "DashboardController_meta",
@@ -23503,6 +23528,57 @@
           "total"
         ]
       },
+      "AllocationCardDto": {
+        "type": "object",
+        "properties": {
+          "mt": {
+            "type": "number",
+            "example": 6,
+            "description": "Allocated MT (all types, or the `type` asked for), carry-over not included"
+          },
+          "quintals": {
+            "type": "number",
+            "example": 60
+          },
+          "npsbMt": {
+            "type": "number",
+            "example": 3
+          },
+          "ureaMt": {
+            "type": "number",
+            "example": 3
+          },
+          "otherMt": {
+            "type": "number",
+            "example": 0
+          },
+          "receivedMt": {
+            "type": "number",
+            "example": 0,
+            "description": "MT already received by the unit"
+          },
+          "status": {
+            "type": "string",
+            "example": "Kebele Signed",
+            "description": "Status of the allocation (or of the latest one, for a whole country)"
+          },
+          "count": {
+            "type": "number",
+            "example": 1,
+            "description": "How many allocations were summed (several regions at country level)"
+          }
+        },
+        "required": [
+          "mt",
+          "quintals",
+          "npsbMt",
+          "ureaMt",
+          "otherMt",
+          "receivedMt",
+          "status",
+          "count"
+        ]
+      },
       "DrilldownChildDto": {
         "type": "object",
         "properties": {
@@ -23679,6 +23755,16 @@
               "$ref": "#/components/schemas/StageCardDto"
             }
           },
+          "allocation": {
+            "nullable": true,
+            "description": "The quota allocated to this unit for the season; null until one exists",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AllocationCardDto"
+              }
+            ]
+          },
           "childLevel": {
             "type": "string",
             "example": "KEBELE",
@@ -23725,6 +23811,7 @@
           "totals",
           "stages",
           "cards",
+          "allocation",
           "childLevel",
           "children"
         ]

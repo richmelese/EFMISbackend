@@ -14,7 +14,7 @@ import { COUNTRY_UNIT_ID } from '../admin-units/admin-unit-backfill';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
 import { SeasonsService } from '../seasons/seasons.service';
-import { DrilldownChildDto, DrilldownDto, StageCardDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
+import { AllocationCardDto, DrilldownChildDto, DrilldownDto, StageCardDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
 
 import { ALL_TYPES, DemandTotal, DemandTotalsCheck, TOTAL_STAGES, TotalStage } from './entities/demand-total.entity';
 
@@ -115,6 +115,7 @@ export class DrilldownService {
       return [s, { quintals: r?.quintals ?? 0, mt: mt(r?.quintals ?? 0), farmers: r?.farmerCount ?? 0 }];
     }));
     const cards = await this.stageCards(unit, seasonId, type, at);
+    const allocation = await this.allocationOf(unit, seasonId, type);
     const times = (k: 'lastEventAt' | 'lastRebuildAt') => rows.map(r => r[k]).filter((d): d is Date => !!d).sort((a, b) => +b - +a)[0] ?? null;
 
     const base = {
@@ -127,6 +128,7 @@ export class DrilldownService {
       totals: { quintals: shown?.quintals ?? 0, mt: mt(shown?.quintals ?? 0), farmers: shown?.farmerCount ?? 0, byType },
       stages,
       cards,
+      allocation,
       lastEventAt: times('lastEventAt'),
       lastRebuildAt: times('lastRebuildAt')
     };
@@ -143,6 +145,30 @@ export class DrilldownService {
     };
     const stages: Array<[TotalStage, 'OWN' | 'NEXT']> = [[ladder.own, 'OWN'], ...(ladder.next ? [[ladder.next, 'NEXT'] as [TotalStage, 'NEXT']] : [])];
     return Promise.all(stages.map(async ([stage, role]) => ({ stage, role, ...figures(stage), ...(await this.approvalOf(unit, seasonId, stage)) })));
+  }
+
+  /**
+   * The quota allocated to the unit this season: its own allocation (latest version), or at country level the regions'.
+   * Allocations store the season by name ("Meher 2026"), so both the name and the id are matched.
+   */
+  private async allocationOf(unit: AdminUnit, seasonId: string, type: string | null): Promise<AllocationCardDto | null> {
+    const season = await this.seasons.byId(seasonId);
+    const country = unit.id === COUNTRY_UNIT_ID;
+    const rows: Array<{ npsb: number; urea: number; other: number; received: number; status: string }> = await this.ds.query(
+      `SELECT DISTINCT ON (COALESCE(unit_id, id)) npsb_mt AS npsb, urea_mt AS urea, other_mt AS other, received_mt AS received, status
+         FROM quota_allocations
+        WHERE season IN ($1, $2) AND ${country ? `level = 'REGION'` : 'unit_id = $3'}
+        ORDER BY COALESCE(unit_id, id), version DESC, created_at DESC`,
+      country ? [season.name, season.id] : [season.name, season.id, unit.id]
+    );
+    if (!rows.length) return null;
+    const sum = (k: 'npsb' | 'urea' | 'other' | 'received') => roundTo(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0), 3);
+    const npsbMt = sum('npsb');
+    const ureaMt = sum('urea');
+    const otherMt = sum('other');
+    const forType = !type ? npsbMt + ureaMt + otherMt : /^NPS/i.test(type) ? npsbMt : /^UREA$/i.test(type) ? ureaMt : otherMt;
+    const mtTotal = roundTo(forType, 3);
+    return { mt: mtTotal, quintals: roundTo(mtTotal * 10, 2), npsbMt, ureaMt, otherMt, receivedMt: sum('received'), status: rows[0].status, count: rows.length };
   }
 
   private async approvalOf(unit: AdminUnit, seasonId: string, stage: TotalStage): Promise<Pick<StageCardDto, 'state' | 'done' | 'total' | 'by' | 'at' | 'auto'>> {

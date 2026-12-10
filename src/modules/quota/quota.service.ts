@@ -133,6 +133,33 @@ export class QuotaService {
     return { npsb: Number(r?.npsb) || 0, urea: Number(r?.urea) || 0, other: Number(r?.other) || 0 };
   }
 
+  /** MT each of these allocations has already passed down to the level below. */
+  private async subAllocated(ids: string[]): Promise<Map<string, number>> {
+    if (!ids.length) return new Map();
+    const r: Array<{ pid: string; mt: string }> = await this.allocations.createQueryBuilder('a')
+      .select('a.parentId', 'pid').addSelect('COALESCE(SUM(a.npsbMt + a.ureaMt + a.otherMt), 0)', 'mt')
+      .where('a.parentId IN (:...ids)', { ids }).groupBy('a.parentId').getRawMany();
+    return new Map(r.map(x => [x.pid, Number(x.mt) || 0]));
+  }
+
+  /** Rows for the screen, each with how much of it has been cascaded down (null for PCs, the last level). */
+  private async withCascade(rows: QuotaAllocation[], lang?: string, user?: AuthUser) {
+    const sub = await this.subAllocated(rows.filter(a => a.level !== 'PC').map(a => a.id));
+    return rows.map(a => ({ ...this.allocationToFrontend(a, lang, user), subAllocatedMT: a.level === 'PC' ? null : round(sub.get(a.id) ?? 0, 3) }));
+  }
+
+  /** A unit gets one allocation per parent line: a second one must go through Amend instead. */
+  private async assertUnitsFree(m: EntityManager, parentId: string, unitIds: Array<string | null | undefined>) {
+    const ids = unitIds.filter((u): u is string => !!u);
+    const twice = [...new Set(ids.filter((u, i) => ids.indexOf(u) !== i))];
+    if (twice.length) throw Errors.unprocessable(`The same unit appears more than once: ${twice.join(', ')}`);
+    if (!ids.length) return;
+    const existing = await m.getRepository(QuotaAllocation).find({ where: { parentId, unitId: In(ids) } });
+    if (existing.length) {
+      throw Errors.conflict(`Already allocated under this line: ${existing.map(e => e.recipientName).join(', ')}. Use Amend to change an existing allocation.`);
+    }
+  }
+
   async remainingUnder(parent: QuotaAllocation, excludeId: string | null = null, manager?: EntityManager) {
     const k = await this.childTotals(parent.id, excludeId, manager);
     return { npsbMT: parent.npsbMt - k.npsb, ureaMT: parent.ureaMt - k.urea, otherMT: parent.otherMt - k.other };
@@ -258,7 +285,7 @@ export class QuotaService {
     if (f.status) where.status = f.status;
     if (f.season) where.season = f.season;
     const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
-    return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang, user));
+    return this.withCascade(await this.visibleOnly(user, rows), lang, user);
   }
 
   async downward(user: AuthUser, regionIdQ?: string, lang?: string, season?: string) {
@@ -266,7 +293,7 @@ export class QuotaService {
     const where: any = { regionId, level: Not('REGION') };
     if (season) where.season = season;
     const rows = await this.allocations.find({ where, order: { sort: 'ASC', createdAt: 'ASC' } });
-    return (await this.visibleOnly(user, rows)).map(a => this.allocationToFrontend(a, lang, user));
+    return this.withCascade(await this.visibleOnly(user, rows), lang, user);
   }
 
   async detail(user: AuthUser, id: string, lang?: string) {
@@ -274,10 +301,16 @@ export class QuotaService {
     await this.assertAllocationScope(user, a, false);
     const children = await this.allocations.find({ where: { parentId: a.id }, order: { sort: 'ASC', createdAt: 'ASC' } });
     const amendments = await this.amendments.find({ where: { allocationId: a.id }, order: { createdAt: 'ASC' } });
+    let unallocatedChildUnits: number | null = null;
+    if (a.level !== 'PC') {
+      const rec = await this.recommendChildren(a);
+      unallocatedChildUnits = rec.allChildrenAllocated ? 0 : rec.recommendations.length;
+    }
     return {
       ...this.allocationToFrontend(a, lang, user),
       remainingForSubAllocation: a.level === 'PC' ? null : await this.remainingUnder(a),
-      children: children.map(c => this.allocationToFrontend(c, lang, user)),
+      unallocatedChildUnits,
+      children: await this.withCascade(children, lang, user),
       amendments: amendments.map(m => this.amendmentToFrontend(m)),
       history: await this.audit.list({ target: a.id })
     };
@@ -298,6 +331,7 @@ export class QuotaService {
     const otherMT = dto.otherMT ?? 0;
     const id = shortId(`QA-${level}`);
     await this.ds.transaction(async m => {
+      await this.assertUnitsFree(m, parent.id, [dto.unitId]);
       const remaining = await this.remainingUnder(parent, null, m);
       if (dto.npsbMT > remaining.npsbMT + 0.001 || dto.ureaMT > remaining.ureaMT + 0.001 || otherMT > remaining.otherMT + 0.001) {
         throw Errors.unprocessable('Allocation exceeds the remaining quota under the parent line', [{ remaining }]);
@@ -343,6 +377,7 @@ export class QuotaService {
 
     const createdIds: string[] = [];
     await this.ds.transaction(async m => {
+      await this.assertUnitsFree(m, parent.id, dto.items.map(i => i.unitId));
       const remaining = await this.remainingUnder(parent, null, m);
       if (sumNpsb > remaining.npsbMT + 0.01 || sumUrea > remaining.ureaMT + 0.01 || sumOther > remaining.otherMT + 0.01) {
         throw Errors.unprocessable('Bulk allocation exceeds the remaining quota under the parent line', [{ remaining }]);
