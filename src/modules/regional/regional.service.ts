@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { RegionalSubmission, RegionalSubmissionStatus } from './entities/regional-submission.entity';
 import { RegionalSubmissionDocument } from './entities/regional-submission-document.entity';
 import { Farmer } from '../farmers/entities/farmer.entity';
@@ -32,6 +32,12 @@ import {
   SubmitRegionDto,
   WithdrawSubmissionDto
 } from './dto/regional.dto';
+
+/**
+ * A region sends MoA one submission per season. While a version is waiting for the Bureau Head, on its way to MoA
+ * or acknowledged by MoA, no other version may be prepared or sent. Only a returned or withdrawn version frees the season.
+ */
+const LOCKING_STATUSES: RegionalSubmissionStatus[] = ['PENDING_APPROVAL', 'SUBMITTED', 'RECEIVED', 'ACKNOWLEDGED', 'DELIVERY_FAILED'];
 
 export interface DataQualityIssue {
   severity: 'BLOCKING' | 'WARNING';
@@ -238,6 +244,10 @@ export class RegionalService {
     const seasonId = await this.seasonOf(dto.seasonId);
 
     return this.ds.transaction(async (m) => {
+      // One preparation at a time per region and season, so two clicks cannot create two versions
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`regional-submission:${r.id}:${seasonId}`]);
+      await this.assertSeasonFree(m, r.id, seasonId);
+
       // Find active or latest submission
       const existing = await m.getRepository(RegionalSubmission).findOne({
         where: { regionId: r.id, seasonId, status: 'DRAFT' }
@@ -302,12 +312,28 @@ export class RegionalService {
     });
   }
 
+  /** Refuses when another version of the season is pending, on its way to MoA or acknowledged (see LOCKING_STATUSES). */
+  private async assertSeasonFree(m: EntityManager, regionId: string, seasonId: string, exceptId?: string) {
+    const live = await m.getRepository(RegionalSubmission).findOne({
+      where: { regionId, seasonId, status: In(LOCKING_STATUSES), ...(exceptId ? { id: Not(exceptId) } : {}) },
+      order: { version: 'DESC' }
+    });
+    if (!live) return;
+    throw Errors.conflict(
+      live.status === 'ACKNOWLEDGED'
+        ? `MoA has already acknowledged version ${live.version} (${live.receiptNo}) for this season. Only one submission per season is allowed.`
+        : `Version ${live.version} is already ${live.status.toLowerCase().replace(/_/g, ' ')}. Withdraw it before preparing or sending another version.`,
+      { submissionId: live.id, status: live.status }
+    );
+  }
+
   async sendForApproval(id: string, sid: string, dto: SendForApprovalDto, user: AuthUser, ctx: RequestContext) {
     const r = await this.regionRow(id, user, true);
     return this.ds.transaction(async (m) => {
       const sub = await m.getRepository(RegionalSubmission).findOne({ where: { id: sid, regionId: r.id } });
       if (!sub) throw Errors.notFound('Regional submission');
       if (sub.status !== 'DRAFT' && sub.status !== 'RETURNED') throw Errors.conflict(`Cannot send for approval when status is ${sub.status}`);
+      await this.assertSeasonFree(m, r.id, sub.seasonId, sub.id);
 
       // Data quality checks
       const dq = await this.dataQuality(r.id, sub.seasonId);
@@ -350,6 +376,7 @@ export class RegionalService {
       if (sub.status !== 'PENDING_APPROVAL') {
         throw Errors.conflict(`Cannot approve when status is ${sub.status}`);
       }
+      await this.assertSeasonFree(m, r.id, sub.seasonId, sub.id);
 
       // Re-evaluate payload with latest frozen totals and documents
       const docs = await m.getRepository(RegionalSubmissionDocument).find({ where: { submissionId: sub.id } });

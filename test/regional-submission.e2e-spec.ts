@@ -310,32 +310,64 @@ describe('Regional Submission Lifecycle (Stage B e2e)', () => {
     expect(msg.acked_at).toBeDefined();
   });
 
+  /**
+   * One submission per season: once a version is pending, sent or acknowledged no other may be prepared.
+   * The later tests still need extra versions (withdraw, compare, fallback), so they run with the locking
+   * versions set aside for a moment and put back afterwards.
+   */
+  const withSeasonUnlocked = async (run: () => Promise<void>) => {
+    const locked: Array<{ id: string; status: string }> = await ds.query(
+      `SELECT id, status FROM regional_submissions WHERE region_id = 'REG-OROMIA' AND season_id = $1
+         AND status IN ('PENDING_APPROVAL', 'SUBMITTED', 'RECEIVED', 'ACKNOWLEDGED', 'DELIVERY_FAILED')`,
+      [SEASON]
+    );
+    await ds.query(`UPDATE regional_submissions SET status = 'WITHDRAWN' WHERE id = ANY($1)`, [locked.map((l) => l.id)]);
+    try {
+      await run();
+    } finally {
+      for (const l of locked) await ds.query(`UPDATE regional_submissions SET status = $2 WHERE id = $1`, [l.id, l.status]);
+    }
+  };
+
+  it('10b. Only one submission per season: no new version once MoA has acknowledged one', async () => {
+    const prep = await api('post', '/regions/REG-OROMIA/submissions/prepare', 'OROMIA_EXPERT').send({ seasonId: SEASON });
+    expect(prep.status).toBe(409);
+    expect(prep.body.error?.message).toMatch(/already acknowledged version 1/);
+    const [{ n }] = await ds.query(`SELECT count(*)::int AS n FROM regional_submissions WHERE region_id = 'REG-OROMIA' AND season_id = $1`, [SEASON]);
+    expect(n).toBe(1);
+  });
+
   it('11. Withdrawal: Bureau Head withdraws a submission draft/pending approval', async () => {
-    // Prepare version 2
-    const prep = await api('post', '/regions/REG-OROMIA/submissions/prepare', 'OROMIA_EXPERT').send({
-      seasonId: SEASON,
-      comments: 'Revision 2 test draft'
-    });
-    expect(prep.status).toBe(201);
-    expect(prep.body.version).toBe(2);
-    v2SubId = prep.body.id;
+    await withSeasonUnlocked(async () => {
+      // Prepare version 2
+      const prep = await api('post', '/regions/REG-OROMIA/submissions/prepare', 'OROMIA_EXPERT').send({
+        seasonId: SEASON,
+        comments: 'Revision 2 test draft'
+      });
+      expect(prep.status).toBe(201);
+      expect(prep.body.version).toBe(2);
+      v2SubId = prep.body.id;
 
-    // Send for approval
-    const send = await api('post', `/regions/REG-OROMIA/submissions/${v2SubId}/send-for-approval`, 'OROMIA_EXPERT').send({});
-    expect(send.status).toBe(200);
-    expect(send.body.status).toBe('PENDING_APPROVAL');
-    // The Bureau Head sees the notification in the bell (matched on the base role REGION and the region)
-    const bell = await api('get', '/notifications', 'OROMIA_HEAD');
-    expect(JSON.stringify(bell.body)).toMatch(/regional demand ready for approval/);
+      // Send for approval
+      const send = await api('post', `/regions/REG-OROMIA/submissions/${v2SubId}/send-for-approval`, 'OROMIA_EXPERT').send({});
+      expect(send.status).toBe(200);
+      expect(send.body.status).toBe('PENDING_APPROVAL');
+      // The Bureau Head sees the notification in the bell (matched on the base role REGION and the region)
+      const bell = await api('get', '/notifications', 'OROMIA_HEAD');
+      expect(JSON.stringify(bell.body)).toMatch(/regional demand ready for approval/);
 
-    // Bureau Head withdraws
-    const withdrawRes = await api('post', `/regions/REG-OROMIA/submissions/${v2SubId}/withdraw`, 'OROMIA_HEAD').send({
-      reason: 'Withdrawn by BoA due to updated land registry census data.'
+      // While version 2 waits for the Bureau Head, no third version can be prepared
+      expect((await api('post', '/regions/REG-OROMIA/submissions/prepare', 'OROMIA_EXPERT').send({ seasonId: SEASON })).status).toBe(409);
+
+      // Bureau Head withdraws
+      const withdrawRes = await api('post', `/regions/REG-OROMIA/submissions/${v2SubId}/withdraw`, 'OROMIA_HEAD').send({
+        reason: 'Withdrawn by BoA due to updated land registry census data.'
+      });
+      expect(withdrawRes.status).toBe(200);
+      expect(withdrawRes.body.status).toBe('WITHDRAWN');
+      expect(withdrawRes.body.withdrawnAt).toBeDefined();
+      expect(withdrawRes.body.withdrawnReason).toBe('Withdrawn by BoA due to updated land registry census data.');
     });
-    expect(withdrawRes.status).toBe(200);
-    expect(withdrawRes.body.status).toBe('WITHDRAWN');
-    expect(withdrawRes.body.withdrawnAt).toBeDefined();
-    expect(withdrawRes.body.withdrawnReason).toBe('Withdrawn by BoA due to updated land registry census data.');
   });
 
   it('12. Version comparison between version 1 and version 2', async () => {
@@ -404,17 +436,19 @@ describe('Regional Submission Lifecycle (Stage B e2e)', () => {
   });
 
   it('13. Manual fallback records physical/courier delivery when electronic delivery fails', async () => {
-    // Prepare version 3
-    const prep = await api('post', '/regions/REG-OROMIA/submissions/prepare', 'OROMIA_EXPERT').send({
-      seasonId: SEASON,
-      comments: 'Revision 3 for fallback test'
-    });
-    expect(prep.status).toBe(201);
-    expect(prep.body.version).toBe(3);
-    v3SubId = prep.body.id;
+    await withSeasonUnlocked(async () => {
+      // Prepare version 3
+      const prep = await api('post', '/regions/REG-OROMIA/submissions/prepare', 'OROMIA_EXPERT').send({
+        seasonId: SEASON,
+        comments: 'Revision 3 for fallback test'
+      });
+      expect(prep.status).toBe(201);
+      expect(prep.body.version).toBe(3);
+      v3SubId = prep.body.id;
 
-    await api('post', `/regions/REG-OROMIA/submissions/${v3SubId}/send-for-approval`, 'OROMIA_EXPERT').send({});
-    await api('post', `/regions/REG-OROMIA/submissions/${v3SubId}/approve`, 'OROMIA_HEAD').send({ pin: DEMO_PIN });
+      await api('post', `/regions/REG-OROMIA/submissions/${v3SubId}/send-for-approval`, 'OROMIA_EXPERT').send({});
+      await api('post', `/regions/REG-OROMIA/submissions/${v3SubId}/approve`, 'OROMIA_HEAD').send({ pin: DEMO_PIN });
+    });
 
     // Mark manual fallback
     const fallbackRes = await api('post', `/regions/REG-OROMIA/submissions/${v3SubId}/manual-fallback`, 'OROMIA_HEAD').send({
