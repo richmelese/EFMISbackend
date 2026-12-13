@@ -4,13 +4,46 @@ import type { Response } from 'express';
 import { CurrentUser, ReqCtx, RequirePermissions } from '../../common/decorators';
 import { AuthUser, RequestContext } from '../../common/types/auth-user';
 import { ReportsService } from './reports.service';
-import { AddLotUnionDto, CreateLotDto, CreateReportDateDto, DailySummaryQuery, DispatchEntryDto, LotDateDto, UnionLoadDto, UpdateDailyRecordDto } from './dto/reports.dto';
+import { SeasonReportsService } from './season-reports.service';
+import { AddLotUnionDto, CreateLotDto, CreateReportDateDto, DailySummaryQuery, DispatchEntryDto, LotDateDto, SeasonReportQuery, UnionLoadDto, UpdateDailyRecordDto } from './dto/reports.dto';
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 @ApiTags('Daily Reports')
 @ApiBearerAuth()
 @Controller('reports')
 export class ReportsController {
-  constructor(private readonly svc: ReportsService) {}
+  constructor(private readonly svc: ReportsService, private readonly live: SeasonReportsService) {}
+
+  @Get('union-dispatch')
+  @RequirePermissions('reports:read')
+  @ApiOperation({ summary: 'Live union dispatch by region for a season (?seasonId, ?date=YYYY-MM-DD for one day)' })
+  unionDispatch(@Query() q: SeasonReportQuery, @CurrentUser() user: AuthUser) {
+    return this.live.unionDispatch(user, q.seasonId, q.date);
+  }
+
+  @Get('union-dispatch/export')
+  @RequirePermissions('reports:read')
+  @ApiOperation({ summary: 'Union dispatch report as Excel (?seasonId, ?date)' })
+  async unionDispatchExport(@Query() q: SeasonReportQuery, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const { filename, buffer } = await this.live.unionDispatchXlsx(user, q.seasonId, q.date);
+    res.type(XLSX).attachment(filename).send(buffer);
+  }
+
+  @Get('fertilizer-demand')
+  @RequirePermissions('reports:read')
+  @ApiOperation({ summary: 'Fertilizer demand by region and type for a season (?seasonId)' })
+  fertilizerDemand(@Query() q: SeasonReportQuery, @CurrentUser() user: AuthUser) {
+    return this.live.fertilizerDemand(user, q.seasonId);
+  }
+
+  @Get('fertilizer-demand/export')
+  @RequirePermissions('reports:read')
+  @ApiOperation({ summary: 'Fertilizer demand report as Excel (?seasonId)' })
+  async fertilizerDemandExport(@Query() q: SeasonReportQuery, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const { filename, buffer } = await this.live.fertilizerDemandXlsx(user, q.seasonId);
+    res.type(XLSX).attachment(filename).send(buffer);
+  }
 
   @Get('daily-summary/dates')
   @RequirePermissions('reports:read')

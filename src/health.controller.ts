@@ -19,6 +19,7 @@ export class HealthController {
 
   @Public()
   @Get()
+  
   async health() {
     let db = 'UP';
     try { await this.ds.query('SELECT 1'); } catch { db = 'DOWN'; }
@@ -34,4 +35,6 @@ export class HealthController {
       scheduler: await this.settings.get('schedulerLastRun', null)
     };
   }
+
+
 }

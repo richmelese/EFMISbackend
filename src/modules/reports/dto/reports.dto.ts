@@ -64,3 +64,10 @@ export class AddLotUnionDto {
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() destination?: string;
   @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsNumber() @Min(0) shareMT?: number;
 }
+
+/** Season-based live reports: ?seasonId (defaults to the current season) and an optional ?date (YYYY-MM-DD) inside it. */
+export class SeasonReportQuery {
+  @ApiPropertyOptional({ example: 'MEHER-2026' }) @IsOptional() @IsString() seasonId?: string;
+  @ApiPropertyOptional({ example: '2026-07-14', description: 'One day of the season; omit for the whole season' })
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) date?: string;
+}
