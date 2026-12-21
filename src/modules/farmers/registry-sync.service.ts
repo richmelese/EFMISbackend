@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
 import ExcelJS from "exceljs";
+import { recommendationChanges } from "../demand/recommendation-changes";
 import { DataSource, EntityManager, Repository } from "typeorm";
 import { AuthUser, RequestContext } from "../../common/types/auth-user";
 import { Errors } from "../../common/utils/errors";
@@ -931,14 +932,13 @@ export class FarmerRegistrySyncService {
           seasonId: season.id,
           status: (sub.status as any) || "PENDING_KEBELE_REVIEW",
           notes: sub.notes,
+          // The server works out the recommendation itself: a number from the phone may be an offline estimate.
           lines: lines.map((l) => ({
             fertilizerType: l.fertilizerType,
             requestedQtl: Number(l.requestedQtl) || 0,
-            recommendedQtl: l.recommendedQtl
-              ? Number(l.recommendedQtl)
-              : undefined,
           })),
         });
+        const warnings = recommendationChanges(lines, saved.lines ?? []);
 
         await this.audit.record(
           user,
@@ -959,6 +959,7 @@ export class FarmerRegistrySyncService {
           seasonId: season.id,
           submissionId: saved.id,
           status: existing ? "UPDATED" : "CREATED",
+          ...(warnings.length ? { warnings } : {}),
         });
       } catch (err: any) {
         results.push({

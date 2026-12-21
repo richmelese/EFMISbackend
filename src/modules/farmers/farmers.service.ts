@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { AgronomyService } from '../agronomy/agronomy.service';
+import { recommendationChanges } from '../demand/recommendation-changes';
 import { approvalLevelSql } from './approval-level';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
@@ -654,6 +655,11 @@ export class FarmersService {
       return { type: d.type, requestedQtl: round(requested), recommendedQtl: recommended, approvedQtl: null, status: this.classifyDemand(requested, recommended, threshold), basis: rec.basis as unknown as Record<string, any>, recommendedAt };
     });
     const anomalies = lines.filter(l => l.status === 'FLAGGED_ANOMALY');
+    // A phone without signal sends its own estimate: say which amounts the server's calculation changed.
+    const recChanges = recommendationChanges(
+      demandInput.map(d => ({ fertilizerType: d.type, recommendedQtl: (d as { recommendedQtl?: number }).recommendedQtl })),
+      lines.map(l => ({ fertilizerType: l.type, recommendedQtl: l.recommendedQtl }))
+    );
     const at = input.clientTimestamp ? parseStamp(input.clientTimestamp) : null;
     const timestamps = at && !Number.isNaN(at.getTime()) ? { createdAt: at, updatedAt: at } : {};
     const daName = user.role === 'DA'
@@ -762,7 +768,7 @@ export class FarmersService {
       return out;
     });
 
-    return { farmer, warnings: checks.warnings };
+    return { farmer, warnings: [...checks.warnings, ...recChanges] };
   }
 
   private async identityChecks(user: AuthUser, input: RegisterFarmerDto, kebeleId: string, fullName: string) {
