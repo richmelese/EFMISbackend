@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NsisSoilCache } from '../entities/nsis-soil-cache.entity';
-import { NsisSoilProfile } from '../../admin-units/entities/nsis-soil-profile.entity';
 import { AdminUnitsService } from '../../admin-units/admin-units.service';
 import { stamp } from '../../../common/utils/helpers';
 import { AgronomyService } from '../../agronomy/agronomy.service';
@@ -37,7 +36,6 @@ export class NsisAdapter {
     private readonly config: ConfigService,
     private readonly adminUnits: AdminUnitsService,
     @InjectRepository(NsisSoilCache) private readonly cacheRepo: Repository<NsisSoilCache>,
-    @InjectRepository(NsisSoilProfile) private readonly legacyProfileRepo: Repository<NsisSoilProfile>,
     @Optional() private readonly agronomy?: AgronomyService
   ) {}
 
@@ -218,34 +216,7 @@ export class NsisAdapter {
       return this.mapFromCache(cached, isLiveApiConfigured ? 'NSIS_API' : 'NSIS_CACHE');
     }
 
-    // 2. Check legacy region table if unitId is a region
-    const legacy = await this.legacyProfileRepo.findOne({ where: { regionId: unitId } });
-    if (legacy) {
-      const saved = await this.saveToCache({
-        unitId,
-        unitType: 'REGION',
-        nDeficiencyPct: legacy.nDeficiencyPct,
-        pDeficiencyPct: legacy.pDeficiencyPct,
-        sDeficiencyPct: legacy.sDeficiencyPct,
-        bDeficiencyPct: legacy.bDeficiencyPct,
-        znDeficiencyPct: legacy.znDeficiencyPct,
-        kDeficiencyPct: legacy.kDeficiencyPct,
-        acidicAreaPct: legacy.acidicAreaPct,
-        avgPh: legacy.avgPh,
-        organicMatterPct: legacy.organicMatterPct,
-        recommendedNpsbKgHa: legacy.recommendedNpsbKgHa,
-        recommendedUreaKgHa: legacy.recommendedUreaKgHa,
-        confidence: legacy.confidence,
-        verifiedPct: legacy.verifiedPct,
-        soilCores: legacy.soilCores,
-        soilType: 'Nitisol / Vertisol',
-        dataVersion: legacy.dataVersion,
-        fetchedAt: legacy.updatedAt || new Date()
-      });
-      return this.mapFromCache(saved, 'NSIS_CACHE');
-    }
-
-    // 3. Hierarchical fallback: look up unit in admin hierarchy
+    // 2. Hierarchical fallback: look up unit in admin hierarchy
     const unit = await this.adminUnits.byId(unitId);
     const parentId = unit?.parentId;
 

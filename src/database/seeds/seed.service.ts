@@ -76,6 +76,7 @@ export class SeedService {
       await seedReference(m, this.config.get<number>('kebeleEscalationDays') ?? 7);
       const units = await this.seedHierarchy(m);
       await backfillAdminUnits(m);
+      await this.seedSoilProfiles(m);
       await applyRegionBoundaries(m);
       await this.seedUsers(m, units);
       await backfillUserUnits(m);
@@ -122,6 +123,25 @@ export class SeedService {
       }
     }
     return units;
+  }
+
+  /** Each region's seed soil values become its own soil profile, visible and editable on the Agronomy screen. */
+  private async seedSoilProfiles(m: EntityManager) {
+    for (const r of REGION_BASE) {
+      const s = r.soil;
+      const profile = {
+        deficiencies: { N: s[0], P: s[1], S: s[2], B: s[3], Zn: s[4], K: s[5] },
+        acidity: { averagePh: s[7], acidicAreaPct: s[6] },
+        organicMatterPct: s[8],
+        recommendedRatesKgHa: { NPSB: s[11], UREA: s[12] },
+        soilType: 'Nitisol / Vertisol',
+        confidence: s[13]
+      };
+      await m.query(
+        `INSERT INTO admin_unit_soil_profiles (unit_id, profile, updated_by) VALUES ($1, $2::jsonb, 'system') ON CONFLICT (unit_id) DO NOTHING`,
+        [r.id, JSON.stringify(profile)]
+      );
+    }
   }
 
   private async seedUsers(m: EntityManager, units: Units) {

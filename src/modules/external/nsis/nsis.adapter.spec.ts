@@ -6,7 +6,7 @@ const UNITS: Record<string, { id: string; type: string; parentId: string | null 
   'WOR-X1': { id: 'WOR-X1', type: 'WOREDA', parentId: 'ZONE-X1' }
 };
 
-const setup = (legacy: any = null, live = false) => {
+const setup = (live = false) => {
   const store = new Map<string, any>();
   const cache = {
     findOne: async ({ where }: any) => store.get(where.unitId) ?? null,
@@ -16,8 +16,7 @@ const setup = (legacy: any = null, live = false) => {
   const adapter = new NsisAdapter(
     { get: () => (live ? 'https://nsis.example' : undefined) } as any,
     { byId: async (id: string) => UNITS[id] } as any,
-    cache as any,
-    { findOne: async () => legacy } as any
+    cache as any
   );
   return { adapter, store };
 };
@@ -48,15 +47,10 @@ describe('NsisAdapter (simulated source, cache with fallback)', () => {
     expect(['HIGH', 'MEDIUM', 'LOW']).toContain(w.confidence);
   });
 
-  it('seeds a region from the legacy soil profile and keeps its version', async () => {
-    const legacy = {
-      nDeficiencyPct: 80, pDeficiencyPct: 81, sDeficiencyPct: 50, bDeficiencyPct: 30, znDeficiencyPct: 20, kDeficiencyPct: 5, acidicAreaPct: 40, avgPh: 5.5, organicMatterPct: 2,
-      recommendedNpsbKgHa: 120, recommendedUreaKgHa: 90, confidence: 'HIGH', verifiedPct: 90, soilCores: 300, dataVersion: 'NSIS-LEGACY', updatedAt: new Date()
-    };
-    const p = await setup(legacy).adapter.getProfile('REG-X');
-    expect(p.deficiencies.P).toBe(81);
-    expect(p.dataVersion).toBe('NSIS-LEGACY');
-    expect(p.recommendedRatesKgHa).toEqual({ NPSB: 120, UREA: 90 });
+  it('a region without a soil profile uses the national default, not the old seed table', async () => {
+    const p = await setup().adapter.getProfile('REG-X');
+    expect(p.deficiencies).toEqual({ N: 70, P: 75, S: 50, B: 30, Zn: 25, K: 5 });
+    expect(p.recommendedRatesKgHa).toEqual({ NPSB: 100, UREA: 100 });
   });
 
   it('cached() answers from the stored row only: null before, the row after', async () => {
