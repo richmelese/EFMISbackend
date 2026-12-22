@@ -13,6 +13,10 @@ export class SeasonDto {
   @ApiProperty({ example: '2026-06-01', format: 'date' }) startsOn: string;
   @ApiProperty({ example: '2026-12-31', format: 'date' }) endsOn: string;
   @ApiProperty({ example: '2026-12-31', format: 'date' }) collectionDeadline: string;
+  @ApiPropertyOptional({ example: '2026-08-20', format: 'date', nullable: true, description: 'Fertilizer application period ends on (null on older seasons)' })
+  applicationEndsOn: string | null;
+  @ApiProperty({ example: '2026-08-20', format: 'date', description: 'System suggestion: start + 80 (Meher) / 90 (Belg) / 75 (Irrigation) days' })
+  recommendedApplicationEndsOn: string;
   @ApiProperty({ enum: SEASON_STATUSES }) status: SeasonStatus;
   @ApiProperty({ description: 'The season new records default to' }) isCurrent: boolean;
   @ApiPropertyOptional({ nullable: true }) holdReason?: string | null;
@@ -33,6 +37,8 @@ export class CreateSeasonDto {
   @ApiPropertyOptional({ example: '2027-02-01' }) @IsOptional() @IsDateString() startsOn?: string;
   @ApiPropertyOptional({ example: '2027-05-31' }) @IsOptional() @IsDateString() endsOn?: string;
   @ApiPropertyOptional({ example: '2027-04-30' }) @IsOptional() @IsDateString() collectionDeadline?: string;
+  @ApiPropertyOptional({ example: '2027-05-01', description: 'Defaults to the system suggestion for the season type' })
+  @IsOptional() @IsDateString() applicationEndsOn?: string;
   @ApiPropertyOptional({ example: 'Create upcoming Belg 2027 planning season' })
   @IsOptional() @Transform(trim) @IsString() @MinLength(3) @MaxLength(500) justification?: string;
 }
@@ -42,6 +48,8 @@ export class UpdateSeasonDto {
   @ApiPropertyOptional({ example: '2026-06-01' }) @IsOptional() @IsDateString() startsOn?: string;
   @ApiPropertyOptional({ example: '2026-12-31' }) @IsOptional() @IsDateString() endsOn?: string;
   @ApiPropertyOptional({ example: '2026-12-15' }) @IsOptional() @IsDateString() collectionDeadline?: string;
+  @ApiPropertyOptional({ example: '2026-08-20', description: 'Omit to keep the current date' })
+  @IsOptional() @IsDateString() applicationEndsOn?: string;
   @ApiProperty({ example: 'Extended deadline due to late onset of rainfall' })
   @Transform(trim) @IsString() @MinLength(5) @MaxLength(500) justification: string;
 }

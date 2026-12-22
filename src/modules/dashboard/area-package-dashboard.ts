@@ -43,7 +43,7 @@ export interface AreaDashboardDeps {
 export async function buildAreaPackageDashboard(u: AuthUser, cfg: AreaDashboardConfig, deps: AreaDashboardDeps) {
   const season = await deps.seasons.findOneBy({ isCurrent: true });
   const timeline = season
-    ? seasonTimeline({ id: season.id, name: season.name, type: season.type, startsOn: season.startsOn, endsOn: season.endsOn }, new Date())
+    ? seasonTimeline({ id: season.id, name: season.name, type: season.type, startsOn: season.startsOn, endsOn: season.endsOn, applicationEndsOn: season.applicationEndsOn }, new Date())
     : null;
   const unitId = ownUnit(u);
   const unitRow = unitId ? await deps.adminUnits.byId(unitId).catch(() => null) : null;

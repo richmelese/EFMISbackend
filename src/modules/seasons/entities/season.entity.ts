@@ -34,6 +34,10 @@ export class Season {
   @Column({ type: 'date' })
   collectionDeadline: string;
 
+  /** Last day fertilizer should be applied. Null on older seasons: the fixed day counts per season type apply. */
+  @Column({ type: 'date', nullable: true })
+  applicationEndsOn: string | null;
+
   @Column({ type: 'varchar', length: 20, default: 'PLANNING' })
   status: SeasonStatus;
 

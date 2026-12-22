@@ -61,7 +61,7 @@ export class DaDashboardService {
     const farmersInScope = (): FarmerQuery => this.farmers.createQueryBuilder('f').where('f.deleted = false').andWhere(scope.sql, scope.params);
 
     const season = await this.seasons.findOneBy({ isCurrent: true });
-    const timeline = season ? seasonTimeline({ id: season.id, name: season.name, type: season.type, startsOn: season.startsOn, endsOn: season.endsOn }, new Date()) : null;
+    const timeline = season ? seasonTimeline({ id: season.id, name: season.name, type: season.type, startsOn: season.startsOn, endsOn: season.endsOn, applicationEndsOn: season.applicationEndsOn }, new Date()) : null;
     const unit = ownUnit(u);
     const kebele = unit ? await this.adminUnits.byId(unit).catch(() => null) : null;
 

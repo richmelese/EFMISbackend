@@ -8,7 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
 import { ActivateSeasonDto, CreateSeasonDto, SeasonDto, UpdateSeasonDto } from './dto/season.dto';
 import { Season } from './entities/season.entity';
-import { seasonFromName, seasonMetrics, seasonSeedFor } from './season-calendar';
+import { recommendedApplicationEndsOn, seasonFromName, seasonMetrics, seasonSeedFor } from './season-calendar';
 
 @Injectable()
 export class SeasonsService {
@@ -77,13 +77,23 @@ export class SeasonsService {
     return this.toDto(s, !s.isCurrent && s.status === 'PLANNING' && !used.has(s.id) && !used.has(s.name));
   }
 
-  private validateDates(startsOn: string, endsOn: string, collectionDeadline: string) {
+  private validateDates(startsOn: string, endsOn: string, collectionDeadline: string, applicationEndsOn: string | null) {
     if (endsOn < startsOn) {
       throw Errors.unprocessable('End date cannot be before start date', [{ field: 'endsOn', message: 'Must be on or after start date' }]);
     }
     if (collectionDeadline < startsOn) {
       throw Errors.unprocessable('Collection deadline cannot be before start date', [
         { field: 'collectionDeadline', message: 'Must be on or after start date' }
+      ]);
+    }
+    if (applicationEndsOn && applicationEndsOn < startsOn) {
+      throw Errors.unprocessable('Fertilizer application period cannot end before the season starts', [
+        { field: 'applicationEndsOn', message: 'Must be on or after start date' }
+      ]);
+    }
+    if (applicationEndsOn && applicationEndsOn > endsOn) {
+      throw Errors.unprocessable('Fertilizer application period cannot end after the season ends', [
+        { field: 'applicationEndsOn', message: 'Must be on or before end date' }
       ]);
     }
   }
@@ -135,7 +145,8 @@ export class SeasonsService {
     const startsOn = (dto.startsOn ?? seed.startsOn).slice(0, 10);
     const endsOn = (dto.endsOn ?? seed.endsOn).slice(0, 10);
     const collectionDeadline = (dto.collectionDeadline ?? seed.collectionDeadline).slice(0, 10);
-    this.validateDates(startsOn, endsOn, collectionDeadline);
+    const applicationEndsOn = (dto.applicationEndsOn ?? recommendedApplicationEndsOn(seed.type, startsOn, endsOn)).slice(0, 10);
+    this.validateDates(startsOn, endsOn, collectionDeadline, applicationEndsOn);
 
     const saved = await this.tx(async (m) => {
       const repo = m.getRepository(Season);
@@ -153,6 +164,7 @@ export class SeasonsService {
           startsOn,
           endsOn,
           collectionDeadline,
+          applicationEndsOn,
           status: 'PLANNING',
           isCurrent: false
         })
@@ -163,7 +175,7 @@ export class SeasonsService {
           user,
           'SEASON_CREATED',
           created.id,
-          { new: { name: created.name, startsOn, collectionDeadline, endsOn, status: created.status }, reason: dto.justification || 'Created season' },
+          { new: { name: created.name, startsOn, collectionDeadline, applicationEndsOn, endsOn, status: created.status }, reason: dto.justification || 'Created season' },
           ctx,
           m
         );
@@ -177,7 +189,13 @@ export class SeasonsService {
     const updated = await this.tx(async (m) => {
       const repo = m.getRepository(Season);
       const s = await this.byId(id, m);
-      const before = { name: s.name, startsOn: s.startsOn, endsOn: s.endsOn, collectionDeadline: s.collectionDeadline };
+      const before = {
+        name: s.name,
+        startsOn: s.startsOn,
+        endsOn: s.endsOn,
+        collectionDeadline: s.collectionDeadline,
+        applicationEndsOn: s.applicationEndsOn ?? null
+      };
       const name = dto.name?.trim() || s.name;
       if (name !== s.name) {
         const clash = await repo.findOne({ where: { name } });
@@ -186,12 +204,15 @@ export class SeasonsService {
       const startsOn = (dto.startsOn ?? s.startsOn).slice(0, 10);
       const endsOn = (dto.endsOn ?? s.endsOn).slice(0, 10);
       const collectionDeadline = (dto.collectionDeadline ?? s.collectionDeadline).slice(0, 10);
-      this.validateDates(startsOn, endsOn, collectionDeadline);
+      // Omitted: keep the stored date (older seasons stay without one and keep the fixed day counts)
+      const applicationEndsOn = dto.applicationEndsOn ? dto.applicationEndsOn.slice(0, 10) : (s.applicationEndsOn ?? null);
+      this.validateDates(startsOn, endsOn, collectionDeadline, applicationEndsOn);
 
       s.name = name;
       s.startsOn = startsOn;
       s.endsOn = endsOn;
       s.collectionDeadline = collectionDeadline;
+      s.applicationEndsOn = applicationEndsOn;
       const saved = await repo.save(s);
       await this.syncMetadata(m, user.name);
       if (this.audit) {
@@ -199,7 +220,7 @@ export class SeasonsService {
           user,
           'SEASON_UPDATED',
           s.id,
-          { old: before, new: { name, startsOn, endsOn, collectionDeadline }, reason: dto.justification },
+          { old: before, new: { name, startsOn, endsOn, collectionDeadline, applicationEndsOn }, reason: dto.justification },
           ctx,
           m
         );
@@ -308,6 +329,8 @@ export class SeasonsService {
       startsOn: s.startsOn,
       endsOn: s.endsOn,
       collectionDeadline: s.collectionDeadline,
+      applicationEndsOn: s.applicationEndsOn ?? null,
+      recommendedApplicationEndsOn: recommendedApplicationEndsOn(s.type, s.startsOn, s.endsOn),
       status: s.status,
       isCurrent: s.isCurrent,
       holdReason: s.holdReason ?? null,

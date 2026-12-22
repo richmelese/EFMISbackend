@@ -22,6 +22,8 @@ export interface SeasonRef {
   type: SeasonType;
   startsOn: string;
   endsOn: string;
+  /** Season's own last application day; when missing the fixed day counts above apply. */
+  applicationEndsOn?: string | null;
 }
 
 export interface SeasonTimeline {
@@ -48,11 +50,16 @@ export function seasonTimeline(season: SeasonRef, today: Date): SeasonTimeline {
   const w = SEASON_WINDOWS[season.type];
   const day = Math.round((today0(today) - utcDay(season.startsOn)) / DAY);
   const daysToEnd = Math.round((utcDay(season.endsOn) - today0(today)) / DAY);
+  // The season's own application end date wins; older seasons without it keep the fixed day counts.
+  const applicationEndDay = season.applicationEndsOn
+    ? Math.round((utcDay(season.applicationEndsOn) - utcDay(season.startsOn)) / DAY)
+    : w.topDress[1];
+  const basalEndDay = Math.min(w.basal[1], applicationEndDay);
   let phase: SeasonPhase;
   if (daysToEnd < 0) phase = 'ENDED';
   else if (day < 0) phase = 'UPCOMING';
-  else if (day <= w.basal[1]) phase = 'BASAL_WINDOW';
-  else if (day <= w.topDress[1]) phase = 'TOP_DRESS_WINDOW';
+  else if (day <= basalEndDay) phase = 'BASAL_WINDOW';
+  else if (day <= applicationEndDay) phase = 'TOP_DRESS_WINDOW';
   else phase = 'WINDOW_CLOSED';
   return {
     seasonId: season.id,
@@ -63,8 +70,8 @@ export function seasonTimeline(season: SeasonRef, today: Date): SeasonTimeline {
     phase,
     dayOfSeason: day,
     daysToEnd,
-    basalClosesOn: addDays(season.startsOn, w.basal[1]),
-    topDressClosesOn: addDays(season.startsOn, w.topDress[1])
+    basalClosesOn: addDays(season.startsOn, basalEndDay),
+    topDressClosesOn: addDays(season.startsOn, applicationEndDay)
   };
 }
 

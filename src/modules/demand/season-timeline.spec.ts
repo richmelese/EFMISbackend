@@ -48,3 +48,21 @@ describe('seasonTimeline', () => {
     expect(timelineAdvisories(null)).toEqual([]);
   });
 });
+
+describe('seasonTimeline with an application end date', () => {
+  const withDate: SeasonRef = { ...meher, applicationEndsOn: '2026-09-10' };
+
+  it('uses the season date for the window close', () => {
+    expect(seasonTimeline(withDate, on('2026-09-10')).phase).toBe('TOP_DRESS_WINDOW');
+    expect(seasonTimeline(withDate, on('2026-09-11')).phase).toBe('WINDOW_CLOSED');
+    expect(seasonTimeline(withDate, on('2026-09-11')).topDressClosesOn).toBe('2026-09-10');
+  });
+
+  it('closes the basal window early when the application period is shorter', () => {
+    const short: SeasonRef = { ...meher, applicationEndsOn: '2026-07-01' };
+    const t = seasonTimeline(short, on('2026-07-01'));
+    expect(t.phase).toBe('BASAL_WINDOW');
+    expect(t.basalClosesOn).toBe('2026-07-01');
+    expect(seasonTimeline(short, on('2026-07-02')).phase).toBe('WINDOW_CLOSED');
+  });
+});

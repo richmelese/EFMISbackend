@@ -16,6 +16,21 @@ const WINDOWS: Record<SeasonType, { basalEnd: number; topDressEnd: number }> = {
   IRRIGATION: { basalEnd: 30, topDressEnd: 75 }
 };
 
+/** Days from the season start until the fertilizer application period ends (system suggestion). */
+export const APPLICATION_DAYS: Record<SeasonType, number> = {
+  MEHER: WINDOWS.MEHER.topDressEnd,
+  BELG: WINDOWS.BELG.topDressEnd,
+  IRRIGATION: WINDOWS.IRRIGATION.topDressEnd
+};
+
+const isoPlusDays = (iso: string, n: number) => new Date(utcDay(iso) + n * DAY_MS).toISOString().slice(0, 10);
+
+/** Suggested last application day: start + 80 (Meher) / 90 (Belg) / 75 (Irrigation) days, never after the season end. */
+export function recommendedApplicationEndsOn(type: SeasonType, startsOn: string, endsOn?: string): string {
+  const suggested = isoPlusDays(startsOn, APPLICATION_DAYS[type] ?? APPLICATION_DAYS.MEHER);
+  return endsOn && suggested > endsOn ? endsOn : suggested;
+}
+
 export interface SeasonSeed {
   id: string;
   name: string;
@@ -66,7 +81,7 @@ export function seasonStatusRelativeTo(s: SeasonSeed, current: SeasonSeed | null
 }
 
 export function seasonMetrics(
-  s: { type: SeasonType; startsOn: string; endsOn: string; collectionDeadline: string },
+  s: { type: SeasonType; startsOn: string; endsOn: string; collectionDeadline: string; applicationEndsOn?: string | null },
   now = new Date()
 ): { dayOfSeason: number; daysToDeadline: number; daysToEnd: number; phase: SeasonPhase } {
   const t = todayUtc(now);
@@ -74,11 +89,14 @@ export function seasonMetrics(
   const daysToDeadline = Math.round((utcDay(s.collectionDeadline) - t) / DAY_MS);
   const daysToEnd = Math.round((utcDay(s.endsOn) - t) / DAY_MS);
   const w = WINDOWS[s.type] ?? WINDOWS.MEHER;
+  // A season with its own application end date uses it; older seasons keep the fixed day counts.
+  const applicationEndDay = s.applicationEndsOn ? Math.round((utcDay(s.applicationEndsOn) - utcDay(s.startsOn)) / DAY_MS) : w.topDressEnd;
+  const basalEndDay = Math.min(w.basalEnd, applicationEndDay);
   let phase: SeasonPhase;
   if (daysToEnd < 0) phase = 'ENDED';
   else if (dayOfSeason < 0) phase = 'UPCOMING';
-  else if (dayOfSeason <= w.basalEnd) phase = 'BASAL_WINDOW';
-  else if (dayOfSeason <= w.topDressEnd) phase = 'TOP_DRESS_WINDOW';
+  else if (dayOfSeason <= basalEndDay) phase = 'BASAL_WINDOW';
+  else if (dayOfSeason <= applicationEndDay) phase = 'TOP_DRESS_WINDOW';
   else phase = 'WINDOW_CLOSED';
   return { dayOfSeason, daysToDeadline, daysToEnd, phase };
 }
