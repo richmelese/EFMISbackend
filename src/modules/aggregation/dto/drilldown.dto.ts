@@ -89,7 +89,7 @@ export class StageTotalDto {
 export const CARD_STATES = ['APPROVED', 'PARTIAL', 'RETURNED', 'WAITING', 'NOT_SUBMITTED'] as const;
 
 export class StageCardDto {
-  @ApiProperty({ enum: TOTAL_STAGES, example: 'WOREDA_APPROVED' }) stage: string;
+  @ApiProperty({ enum: [...TOTAL_STAGES, 'MOA_APPROVED'], example: 'WOREDA_APPROVED', description: 'MOA_APPROVED: the Ministry signing the national demand document (next card of a region or the country)' }) stage: string;
   @ApiProperty({ example: 'OWN', description: 'OWN: the approval of the unit’s own level; NEXT: what the level above made of it' }) role: 'OWN' | 'NEXT';
   @ApiProperty({ example: 2100, description: 'Quintals at this stage (all types, or the `type` asked for)' }) quintals: number;
   @ApiProperty({ example: 210 }) mt: number;

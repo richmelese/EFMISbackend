@@ -13684,6 +13684,170 @@
         ]
       }
     },
+    "/api/reports/union-dispatch": {
+      "get": {
+        "operationId": "ReportsController_unionDispatch",
+        "parameters": [
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "One day of the season; omit for the whole season",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-07-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live union dispatch by region for a season (?seasonId, ?date=YYYY-MM-DD for one day)",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
+    "/api/reports/union-dispatch/export": {
+      "get": {
+        "operationId": "ReportsController_unionDispatchExport",
+        "parameters": [
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "One day of the season; omit for the whole season",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-07-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Union dispatch report as Excel (?seasonId, ?date)",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
+    "/api/reports/fertilizer-demand": {
+      "get": {
+        "operationId": "ReportsController_fertilizerDemand",
+        "parameters": [
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "One day of the season; omit for the whole season",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-07-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Fertilizer demand by region and type for a season (?seasonId)",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
+    "/api/reports/fertilizer-demand/export": {
+      "get": {
+        "operationId": "ReportsController_fertilizerDemandExport",
+        "parameters": [
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "MEHER-2026",
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "One day of the season; omit for the whole season",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-07-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Fertilizer demand report as Excel (?seasonId)",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
     "/api/reports/daily-summary/dates": {
       "get": {
         "operationId": "ReportsController_dates",
@@ -19942,6 +20106,19 @@
             "example": "2026-12-31",
             "format": "date"
           },
+          "applicationEndsOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-08-20",
+            "format": "date",
+            "description": "Fertilizer application period ends on (null on older seasons)"
+          },
+          "recommendedApplicationEndsOn": {
+            "type": "string",
+            "example": "2026-08-20",
+            "format": "date",
+            "description": "System suggestion: start + 80 (Meher) / 90 (Belg) / 75 (Irrigation) days"
+          },
           "status": {
             "enum": [
               "PLANNING",
@@ -20002,6 +20179,7 @@
           "startsOn",
           "endsOn",
           "collectionDeadline",
+          "recommendedApplicationEndsOn",
           "status",
           "isCurrent"
         ]
@@ -20041,6 +20219,11 @@
             "type": "string",
             "example": "2027-04-30"
           },
+          "applicationEndsOn": {
+            "type": "string",
+            "example": "2027-05-01",
+            "description": "Defaults to the system suggestion for the season type"
+          },
           "justification": {
             "type": "string",
             "minLength": 3,
@@ -20073,6 +20256,11 @@
           "collectionDeadline": {
             "type": "string",
             "example": "2026-12-15"
+          },
+          "applicationEndsOn": {
+            "type": "string",
+            "example": "2026-08-20",
+            "description": "Omit to keep the current date"
           },
           "justification": {
             "type": "string",
@@ -23451,9 +23639,11 @@
               "KEBELE_APPROVED",
               "WOREDA_APPROVED",
               "ZONE_APPROVED",
-              "REGION_APPROVED"
+              "REGION_APPROVED",
+              "MOA_APPROVED"
             ],
-            "example": "WOREDA_APPROVED"
+            "example": "WOREDA_APPROVED",
+            "description": "MOA_APPROVED: the Ministry signing the national demand document (next card of a region or the country)"
           },
           "role": {
             "enum": [

@@ -19,6 +19,24 @@ const LARGE_PCT = 10;
 const NOT_SUPERSEDED = `NOT (p.status = 'RETURNED' AND EXISTS (SELECT 1 FROM demand_packages nx WHERE nx.admin_unit_id = p.admin_unit_id
   AND nx.season_id = p.season_id AND nx.revision > p.revision AND nx.status <> 'OPEN'))`;
 
+/** Distinct farmers under each package, following child packages down to the kebele packages' farmer members. */
+async function countFarmers(packages: Repository<DemandPackage>, ids: string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const rows: Array<{ root: string; farmers: number }> = await packages.manager.query(
+    `WITH RECURSIVE tree(root, package_id) AS (
+       SELECT id, id FROM demand_packages WHERE id = ANY($1)
+       UNION
+       SELECT t.root, m.child_package_id FROM tree t
+       JOIN demand_package_members m ON m.package_id = t.package_id AND m.child_package_id IS NOT NULL
+     )
+     SELECT t.root, COUNT(DISTINCT m.farmer_id)::int AS farmers
+     FROM tree t JOIN demand_package_members m ON m.package_id = t.package_id AND m.farmer_id IS NOT NULL
+     GROUP BY t.root`,
+    [ids]
+  );
+  return new Map(rows.map((r) => [r.root, Number(r.farmers)]));
+}
+
 export type ChildUnitState = 'NOT_SUBMITTED' | 'SUBMITTED' | 'HELD' | 'RETURNED' | 'APPROVED';
 /** Which state describes a child unit that has several live packages: the one that needs the officer most wins. */
 const PRIORITY: ChildUnitState[] = ['SUBMITTED', 'HELD', 'RETURNED', 'APPROVED', 'NOT_SUBMITTED'];
@@ -72,6 +90,10 @@ export async function buildAreaPackageDashboard(u: AuthUser, cfg: AreaDashboardC
         .getMany()
     : [];
 
+  // memberCount counts direct members (child packages above kebele level), not farmers: walk down to the farmers instead
+  const farmerCounts = await countFarmers(deps.packages, live.map((p) => p.id));
+  const farmersOf = (p: DemandPackage) => farmerCounts.get(p.id) ?? 0;
+
   const finalOf = (p: DemandPackage) => round2((p.lines ?? []).reduce((s, l) => s + Number(l.finalQtl), 0));
   const now = Date.now();
   const statusCounts = (status: string) => live.filter((p) => p.status === status).length;
@@ -103,7 +125,7 @@ export async function buildAreaPackageDashboard(u: AuthUser, cfg: AreaDashboardC
       state,
       packageId: target?.id ?? null,
       revision: target?.revision ?? null,
-      farmers: pkgs.reduce((s, p) => s + p.memberCount, 0),
+      farmers: pkgs.filter((p) => p.status !== 'RETURNED').reduce((s, p) => s + farmersOf(p), 0),
       quantityQtl: round2(pkgs.filter((p) => p.status !== 'RETURNED').reduce((s, p) => s + finalOf(p), 0))
     };
   });
@@ -196,7 +218,7 @@ export async function buildAreaPackageDashboard(u: AuthUser, cfg: AreaDashboardC
       packageId: p.id,
       unitName: p.adminUnit?.name ?? p.adminUnitId,
       revision: p.revision,
-      farmers: p.memberCount,
+      farmers: farmersOf(p),
       quantityQtl: finalOf(p),
       submittedAt: stamp(p.submittedAt),
       waitingHours: p.submittedAt ? round1((now - new Date(p.submittedAt).getTime()) / HOUR) : null
@@ -204,7 +226,7 @@ export async function buildAreaPackageDashboard(u: AuthUser, cfg: AreaDashboardC
     demand: {
       approvedQtl: round2(byFertilizer.reduce((s, r) => s + r.approvedQtl, 0)),
       finalQtl: round2(byFertilizer.reduce((s, r) => s + r.finalQtl, 0)),
-      farmers: live.filter((p) => p.status !== 'RETURNED').reduce((s, p) => s + p.memberCount, 0),
+      farmers: live.filter((p) => p.status !== 'RETURNED').reduce((s, p) => s + farmersOf(p), 0),
       byFertilizer
     },
     recentAdjustments: adjustments.slice(0, 5).map((a) => ({

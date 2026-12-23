@@ -1,7 +1,7 @@
 import { DEMAND_DEFINITIONS } from '../../common/constants/demand-definitions';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { AuthUser } from '../../common/types/auth-user';
 import { roundTo } from '../../common/utils/decimal';
 import { nowStamp } from '../../common/utils/helpers';
@@ -13,6 +13,7 @@ import { assertInScope, assertUnitVisible, isNational, pathWithin, scopeUnitId, 
 import { COUNTRY_UNIT_ID } from '../admin-units/admin-unit-backfill';
 import { AdminUnitsService } from '../admin-units/admin-units.service';
 import { AdminUnit } from '../admin-units/entities/admin-unit.entity';
+import { DemandDocument, DocumentSignature } from '../national/entities/demand-document.entities';
 import { SeasonsService } from '../seasons/seasons.service';
 import { AllocationCardDto, DrilldownChildDto, DrilldownDto, StageCardDto, DrilldownQueryDto, DemandReconciliationDto, RequestGroupDto, TypeTotalDto } from './dto/drilldown.dto';
 
@@ -144,7 +145,38 @@ export class DrilldownService {
       return { quintals: r?.quintals ?? 0, mt: mt(r?.quintals ?? 0), farmers: r?.farmerCount ?? 0 };
     };
     const stages: Array<[TotalStage, 'OWN' | 'NEXT']> = [[ladder.own, 'OWN'], ...(ladder.next ? [[ladder.next, 'NEXT'] as [TotalStage, 'NEXT']] : [])];
-    return Promise.all(stages.map(async ([stage, role]) => ({ stage, role, ...figures(stage), ...(await this.approvalOf(unit, seasonId, stage)) })));
+    const cards: StageCardDto[] = await Promise.all(stages.map(async ([stage, role]) => ({ stage, role, ...figures(stage), ...(await this.approvalOf(unit, seasonId, stage)) })));
+    // Above the region, the next level is the Ministry signing the national demand document
+    if (!ladder.next) cards.push(await this.moaCard(unit, seasonId, type, figures('REGION_APPROVED')));
+    return cards;
+  }
+
+  /**
+   * The Ministry's approval: the season's latest national demand document. FINAL (every signature in) is approved,
+   * SIGNING is waiting and REJECTED is returned. The quantity is what the signed document holds for the unit
+   * (the document has no split by type per region, so with a type filter the region-approved figure is shown).
+   */
+  private async moaCard(unit: AdminUnit, seasonId: string, type: string | null, regionFigures: { quintals: number; mt: number; farmers: number }): Promise<StageCardDto> {
+    const season = await this.seasons.byId(seasonId);
+    const doc = await this.ds.getRepository(DemandDocument).findOne({ where: { season: In([season.name, season.id]) }, order: { createdAt: 'DESC' } });
+    const signatures = doc ? await this.ds.getRepository(DocumentSignature).find({ where: { documentId: doc.id }, order: { step: 'ASC' } }) : [];
+    const signed = signatures.filter(s => s.status === 'SIGNED');
+    const last = [...signatures].reverse().find(s => s.status !== 'PENDING');
+    const state = !doc ? 'NOT_SUBMITTED' : doc.status === 'FINAL' ? 'APPROVED' : doc.status === 'REJECTED' ? 'RETURNED' : 'WAITING';
+
+    let quintals = state === 'APPROVED' ? regionFigures.quintals : 0;
+    if (state === 'APPROVED' && !type) {
+      const content = doc!.content ?? {};
+      const docMt = unit.id === COUNTRY_UNIT_ID
+        ? Number(content.nationalDemand?.grossMT)
+        : Number((content.regionalBreakdown ?? []).find((r: { id: string }) => r.id === unit.id)?.demandMT);
+      if (Number.isFinite(docMt)) quintals = roundTo(docMt * 10, 2);
+    }
+    return {
+      stage: 'MOA_APPROVED', role: 'NEXT', quintals, mt: mt(quintals), farmers: state === 'APPROVED' ? regionFigures.farmers : 0,
+      state, done: signed.length, total: signatures.length, by: last?.signerName ?? null,
+      at: doc?.finalizedAt ? new Date(doc.finalizedAt) : last?.signedAt ? new Date(last.signedAt) : null
+    };
   }
 
   /**
